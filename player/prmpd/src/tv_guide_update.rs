@@ -6,7 +6,8 @@
 //! 0.6.13 the apps fetched the guide and sent it (`PUT /tv/guide`, still
 //! accepted).
 
-use crate::net::{Net, NetError};
+use crate::files::Keep;
+use crate::net::{Net, NetError, short_url};
 use crate::tv::Channels;
 use crate::tv_guide::{Stats, Upload, now};
 use crate::xmltv::{self, Limited, Matcher};
@@ -288,10 +289,7 @@ impl SourceStore {
         let mut s = self.saved.lock().unwrap();
         f(&mut s);
         s.version = FILE_VERSION;
-        let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&*s)?)?;
-        std::fs::rename(&tmp, &self.path)?;
-        Ok(())
+        Ok(crate::files::write_json(&self.path, &*s, Keep::Settings)?)
     }
 
     pub fn set(&self, src: Source) -> anyhow::Result<()> {
@@ -478,7 +476,7 @@ fn update_blocking(
             g.format = old.format;
         }
         anyhow::ensure!(!g.channels.is_empty(), "no programmes for the player's channels in the guide");
-        ch.guide.put_update(g, &known, (!changed).then_some(at))
+        ch.guide.put_update(g, &known, &ch.ids()?, (!changed).then_some(at))
     };
     let xmltv = match xmltv {
         Ok(n) => Ok(n),
@@ -647,12 +645,13 @@ pub fn start(
             Ok(Got { stats, xmltv, ard, dvb }) => {
                 match &xmltv {
                     Ok(n) => tracing::info!(
-                        "tv guide from {url}: {} programmes for {} channels ({n} in the guide)",
+                        "tv guide from {}: {} programmes for {} channels ({n} in the guide)",
+                        short_url(&url),
                         stats.programmes,
                         stats.channels
                     ),
                     Err(e) => {
-                        tracing::warn!("tv guide from {url}: {e}; the ARD guide goes on top of the one from before")
+                        tracing::warn!("tv guide: {e}; the ARD guide goes on top of the one from before")
                     }
                 }
                 match &ard {
@@ -682,7 +681,7 @@ pub fn start(
                 }
             }
             Err(e) => {
-                tracing::warn!("tv guide from {url}: {e:#}");
+                tracing::warn!("tv guide from {}: {e:#}", short_url(&url));
                 let error: String = format!("{e:#}").chars().take(500).collect();
                 Attempt {
                     at,

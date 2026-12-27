@@ -81,7 +81,7 @@ Während ein Sender läuft, zeigt **OK** auf der TV-Fernbedienung die Sender und
 - Unter der Liste stehen die Zeit der gewählten Sendung, der Anfang ihrer Beschreibung und was danach kommt.
 - **Info** oder die **gelbe** Taste zeigt alles, was das TV-Programm über die gewählte Sendung enthält: die ganze Beschreibung, das Genre, das Jahr, die Mitwirkenden und ob es Untertitel oder eine Audiodeskription gibt. **Nach oben** und **Nach unten** blättern im Text. Darunter stehen die Schaltflächen **Ansehen** (oder **Zum Sender**) und **Aufnehmen**: **Links** und **Rechts** wählen eine davon und führen weiter zur Sendung davor oder danach, **OK** drückt sie. **Zurück** führt wieder zur Liste. Wie viel dort steht und für wie viele Tage, hängt von der Quelle des TV-Programms ab. Was vorbei ist, bleibt etwa einen Tag lang erhalten.
 - **OK** schaltet auf den gewählten Sender, auch von einer späteren Sendung aus. **Zurück** oder **Exit** führt von einer anderen Zeit zurück zu jetzt und schließt dann das Programm. Die meisten anderen Tasten schließen es ebenfalls. Es schließt sich auch von selbst: nach einer halben Minute, bei einer anderen Zeit oder den Sendungen eines Senders nach einer Minute, bei einer Beschreibung nach 3 Minuten.
-- Die Programm-Taste der Fernbedienung öffnet es ebenfalls, wenn der Fernseher diese Taste weitergibt (bei Samsung die Senderlisten-Taste). Läuft nichts, startet sie das Fernsehen. Unter [Einstellungen](settings) → TV & Video → **Tasten der Fernbedienung** kannst du außerdem jeder Taste *TV-Programm auf dem Fernseher* zuweisen.
+- Die Programm-Taste der Fernbedienung öffnet es ebenfalls, wenn der Fernseher diese Taste weitergibt (bei Samsung die Senderlisten-Taste), und schließt beide Programme. Läuft nichts, startet sie das Fernsehen. Unter [Einstellungen](settings) → TV & Video → **Tasten der Fernbedienung** kannst du außerdem jeder Taste *TV-Programm auf dem Fernseher* zuweisen.
 
 Die wenigen Wörter darin sind deutsch, wenn die bevorzugte Tonsprache in der Konfiguration des Players (**[mpv] audio_languages**) Deutsch ist. Ohne TV-Programm (siehe unten) zeigt es nur die Sender.
 
@@ -124,7 +124,7 @@ Die Sender schicken mit ihrem Signal im Kabel ein Programm mit, meist eine Woche
 - **Details aus dem Kabelsignal** in den [Einstellungen](settings) → TV & Video → **TV-Programm** schaltet es aus und ein (anfangs ein).
 
 ## Aufnehmen
-Ist das Aufnehmen auf dem Player eingerichtet, hat das TV-Programm neben jeder Sendung eine Aufnahme-Schaltfläche. Auch [Läuft gerade](now-playing) hat eine für die laufende Sendung. Auf dem Fernseher nimmt die rote Taste die Sendung auf, die im Programm ausgewählt ist. Siehe [Aufnahmen](recordings).
+Ist das Aufnehmen auf dem Player eingerichtet, hat das TV-Programm neben jeder Sendung eine Aufnahme-Schaltfläche. Auch [Läuft gerade](now-playing) hat eine für die laufende Sendung. Auf dem Fernseher nimmt die rote Taste die Sendung auf, die im Programm ausgewählt ist, und die Aufnahmetaste die laufende. Siehe [Aufnahmen](recordings).
 
 ## Kein Bild?
 Zeigt ein Sender „kein Signal“, erreicht der Stream den Player nicht.

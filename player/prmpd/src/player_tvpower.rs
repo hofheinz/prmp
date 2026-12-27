@@ -321,12 +321,12 @@ impl Player {
         tokio::spawn(async move {
             for delay in [5, 15] {
                 tokio::time::sleep(Duration::from_secs(delay)).await;
-                let taken = match was {
-                    WasOn::Stored => p.state.lock().unwrap().status != Status::Paused,
-                    WasOn::Live | WasOn::Radio | WasOn::Web | WasOn::Nothing => p.something_plays(),
-                };
-                if taken {
-                    return; // someone else took over
+                // Someone else took over, or ended what was paused.
+                let gone = was == WasOn::Stored
+                    && p.active_video().is_none()
+                    && p.state.lock().unwrap().status != Status::Paused;
+                if p.something_plays() || gone {
+                    return;
                 }
                 let result = match was {
                     WasOn::Live => p.tv_play(Pick::Last, true).await,
@@ -399,14 +399,16 @@ impl Player {
         });
     }
 
-    /// The TV shows our input (`ours`) or another one.
-    pub(super) async fn on_tv_input(self: &Arc<Self>, ours: bool) {
+    /// The TV shows our input (`ours`) or another one. Starts in a task of
+    /// its own: the bus is read meanwhile (0.8.57).
+    pub(super) fn on_tv_input(self: &Arc<Self>, ours: bool) {
         let idle = self.tv_on_idle();
         if !self.tv_back.lock().unwrap().input(ours, idle) {
             return;
         }
         if ours {
-            self.tv_comeback().await;
+            let p = self.clone();
+            tokio::spawn(async move { p.tv_comeback().await });
         } else {
             tracing::info!("TV on, showing another input: starting once it shows ours");
         }

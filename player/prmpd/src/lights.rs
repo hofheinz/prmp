@@ -99,6 +99,8 @@ pub struct LightsCtl {
     applied_fades: Mutex<Option<BTreeMap<u32, prmp_lights::routine::FadeRun>>>,
     /// Whether the clock is synchronised, as last looked at.
     clock: Mutex<Option<bool>>,
+    /// Presses of remotes, per room: the lights are asked after the last.
+    presses: Mutex<HashMap<u32, u64>>,
 }
 
 /// Debug mode ends by itself after this long.
@@ -159,6 +161,7 @@ impl LightsCtl {
             runs: Mutex::new(BTreeMap::new()),
             applied_fades: Mutex::new(None),
             clock: Mutex::new(routines::clock_synced()),
+            presses: Mutex::default(),
         })))
     }
 
@@ -230,10 +233,6 @@ impl LightsCtl {
         }
     }
 
-    fn save_setup(&self, s: &Setup) -> Res<()> {
-        s.save(&self.setup_path).map_err(|e| LightsError::Io(e.to_string()))
-    }
-
     /// Give the effects the music settings, with the room's lights.
     fn apply_music(&self) {
         let st = self.stored();
@@ -294,12 +293,15 @@ impl LightsCtl {
         }
     }
 
-    /// Change the setup (cloned, saved, then put in place).
+    /// Change the setup: a copy is changed and saved, then put in place. The
+    /// setup is held meanwhile, so that no other change is lost (0.8.57);
+    /// `f` must not ask for it.
     fn change_setup<T>(&self, f: impl FnOnce(&mut Setup) -> Res<T>) -> Res<T> {
-        let mut setup = self.setup.lock().unwrap().clone();
-        let r = f(&mut setup)?;
-        self.save_setup(&setup)?;
-        *self.setup.lock().unwrap() = setup;
+        let mut setup = self.setup.lock().unwrap();
+        let mut new = setup.clone();
+        let r = f(&mut new)?;
+        new.save(&self.setup_path).map_err(|e| LightsError::Io(e.to_string()))?;
+        *setup = new;
         Ok(r)
     }
 
@@ -338,10 +340,7 @@ impl LightsCtl {
         }
         // The room's atmosphere: off stops it, the brightness buttons set
         // its brightness (the scenes stop it too, in `send_scene`).
-        let any_on = || {
-            let z = self.lights.z2m();
-            g.members.iter().any(|m| z.state(m).is_some_and(|s| s["state"] == "ON"))
-        };
+        let any_on = || self.lights.z2m().any_on(&g.members);
         match action {
             "off" => {
                 self.stop_atmosphere(group);
@@ -421,12 +420,16 @@ impl LightsCtl {
     }
 
     fn ask_soon(self: &Arc<Self>, group: u32) {
-        static PRESSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let press = PRESSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let press = {
+            let mut presses = self.presses.lock().unwrap();
+            let n = presses.entry(group).or_default();
+            *n += 1;
+            *n
+        };
         let me = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            if PRESSES.load(std::sync::atomic::Ordering::SeqCst) != press {
+            if me.presses.lock().unwrap().get(&group) != Some(&press) {
                 return;
             }
             let Some(g) = me.lights.z2m().group(group) else { return };
@@ -452,7 +455,7 @@ impl LightsCtl {
     /// Whether a light of the group is on.
     pub fn any_on(&self, group: u32) -> bool {
         let z = self.lights.z2m();
-        z.group(group).is_some_and(|g| g.members.iter().any(|m| z.state(m).is_some_and(|s| s["state"] == "ON")))
+        z.group(group).is_some_and(|g| z.any_on(&g.members))
     }
 
     /// The rooms and the other groups: ID, name, whether a room.
@@ -479,11 +482,11 @@ impl LightsCtl {
         let r = self.req("device/bind", json!({"from": d.name, "to": COORDINATOR})).await;
         match &r {
             Ok(_) => {
-                let mut setup = self.setup.lock().unwrap().clone();
-                if setup.rebind.iter().any(|x| x == ieee) {
-                    setup.rebind.retain(|x| x != ieee);
-                    self.save_setup(&setup)?;
-                    *self.setup.lock().unwrap() = setup;
+                if self.setup.lock().unwrap().rebind.iter().any(|x| x == ieee) {
+                    self.change_setup(|s| {
+                        s.rebind.retain(|x| x != ieee);
+                        Ok(())
+                    })?;
                 }
                 tracing::info!("lights: remote {ieee} bound to prmp");
             }
@@ -713,8 +716,7 @@ impl LightsCtl {
             }
         }
         let Some(g) = groups.iter().find(|g| g.name == target) else { return };
-        let any_on = || g.members.iter().any(|m| z.state(m).is_some_and(|s| s["state"] == "ON"));
-        let off = p["state"] == "OFF" || (p["state"] == "TOGGLE" && any_on());
+        let off = p["state"] == "OFF" || (p["state"] == "TOGGLE" && z.any_on(&g.members));
         if off || !p["color"].is_null() || !p["color_temp"].is_null() {
             self.stop_atmosphere(g.id);
         } else if let Some(b) = p["brightness"].as_u64() {
@@ -750,11 +752,10 @@ impl LightsCtl {
         let _op = self.ops.lock().await;
         let d = self.device(ieee)?;
         self.req("device/remove", json!({"id": d.ieee, "force": force})).await?;
-        let mut setup = self.setup.lock().unwrap().clone();
-        setup.forget_device(ieee);
-        self.save_setup(&setup)?;
-        *self.setup.lock().unwrap() = setup;
-        Ok(())
+        self.change_setup(|s| {
+            s.forget_device(ieee);
+            Ok(())
+        })
     }
 
     /// Put a light into a room (out of any other room), or a remote: prmp
@@ -771,22 +772,22 @@ impl LightsCtl {
         }
         let groups = self.lights.z2m().groups();
         if d.kind == Kind::Remote {
-            let old = self.setup.lock().unwrap().remote_group(ieee);
-            let mut setup = self.setup.lock().unwrap().clone();
-            setup.set_remote_group(ieee, room);
-            self.save_setup(&setup)?;
-            *self.setup.lock().unwrap() = setup;
+            let old = self.change_setup(|s| {
+                let old = s.remote_group(ieee);
+                s.set_remote_group(ieee, room);
+                Ok(old)
+            })?;
             for g in groups.iter().filter(|g| Some(g.id) == old || Some(g.id) == room) {
                 let _ = self.req("device/unbind", json!({"from": d.name, "to": g.name})).await;
             }
             let bind = self.req("device/bind", json!({"from": d.name, "to": COORDINATOR})).await.err();
-            let mut setup = self.setup.lock().unwrap().clone();
-            setup.rebind.retain(|r| r != ieee);
-            if bind.is_some() {
-                setup.rebind.push(ieee.to_string());
-            }
-            self.save_setup(&setup)?;
-            *self.setup.lock().unwrap() = setup;
+            self.change_setup(|s| {
+                s.rebind.retain(|r| r != ieee);
+                if bind.is_some() {
+                    s.rebind.push(ieee.to_string());
+                }
+                Ok(())
+            })?;
             return Ok(json!({"bind_error": bind.map(|e| e.to_string())}));
         }
         let rooms: Vec<&Group> = {
@@ -824,10 +825,10 @@ impl LightsCtl {
         }
         let data = self.req("group/add", json!({"friendly_name": name})).await?;
         let id = data["id"].as_u64().ok_or_else(|| LightsError::Bad("the network gave no group ID".into()))? as u32;
-        let mut setup = self.setup.lock().unwrap().clone();
-        setup.meta_mut(id).room = room;
-        self.save_setup(&setup)?;
-        *self.setup.lock().unwrap() = setup;
+        self.change_setup(|s| {
+            s.meta_mut(id).room = room;
+            Ok(())
+        })?;
         self.emit(json!({"type": "lights"}));
         Ok(id)
     }
@@ -844,6 +845,12 @@ impl LightsCtl {
         let _op = self.ops.lock().await;
         let g = self.group(id)?;
         let z = self.lights.z2m();
+        // All is looked at before anything is changed.
+        let want: Option<Vec<Device>> =
+            members.map(|l| l.iter().map(|m| self.device(m)).collect::<Res<_>>()).transpose()?;
+        if want.iter().flatten().any(|d| d.kind == Kind::Remote) {
+            return bad("remotes are assigned to a room, not made members");
+        }
         if let Some(n) = name.filter(|n| *n != g.name) {
             if !valid_name(n) {
                 return bad("names need 1 to 64 characters, without / + # and not starting with 0x");
@@ -852,24 +859,18 @@ impl LightsCtl {
         }
         let gname = name.unwrap_or(&g.name).to_string();
         if let Some(r) = room {
-            let mut setup = self.setup.lock().unwrap().clone();
-            setup.meta_mut(id).room = r;
-            // Atmospheres (and their shortcuts) and routines are for rooms only.
-            if !r {
-                setup.meta_mut(id).atmosphere = None;
-                setup.meta_mut(id).shortcuts.clear();
-                for rt in &mut setup.routines {
-                    rt.rooms.retain(|g| *g != id);
+            self.change_setup(|s| {
+                s.meta_mut(id).room = r;
+                // Atmospheres (and their shortcuts) and routines are for rooms only.
+                if !r {
+                    s.meta_mut(id).atmosphere = None;
+                    s.meta_mut(id).shortcuts.clear();
+                    s.forget_room(id);
                 }
-            }
-            self.save_setup(&setup)?;
-            *self.setup.lock().unwrap() = setup;
+                Ok(())
+            })?;
         }
-        if let Some(members) = members {
-            let want: Vec<Device> = members.iter().map(|m| self.device(m)).collect::<Res<_>>()?;
-            if want.iter().any(|d| d.kind == Kind::Remote) {
-                return bad("remotes are assigned to a room, not made members");
-            }
+        if let Some(want) = want {
             for d in want.iter().filter(|d| !g.members.contains(&d.name)) {
                 if self.setup.lock().unwrap().is_room(id) {
                     let others: Vec<Group> = {
@@ -895,14 +896,10 @@ impl LightsCtl {
         let _op = self.ops.lock().await;
         let g = self.group(id)?;
         self.req("group/remove", json!({"id": g.name, "force": false})).await?;
-        let mut setup = self.setup.lock().unwrap().clone();
-        let remotes = setup.meta(id).remotes;
-        setup.groups.remove(&id);
-        for rt in &mut setup.routines {
-            rt.rooms.retain(|g| *g != id);
-        }
-        self.save_setup(&setup)?;
-        *self.setup.lock().unwrap() = setup;
+        let remotes = self.change_setup(|s| {
+            s.forget_room(id);
+            Ok(s.groups.remove(&id).unwrap_or_default().remotes)
+        })?;
         // The room's remotes keep their binding to a group that is gone: drop it.
         for r in remotes {
             if let Some(d) = self.lights.z2m().device(&r) {
@@ -947,10 +944,7 @@ impl LightsCtl {
         if states.is_empty() {
             return bad("no light of this group has reported its state yet");
         }
-        let mut setup = self.setup.lock().unwrap().clone();
-        let id = setup.add_scene(group, name, states).map_err(|e| LightsError::Bad(e.into()))?;
-        self.save_setup(&setup)?;
-        *self.setup.lock().unwrap() = setup;
+        let id = self.change_setup(|s| s.add_scene(group, name, states).map_err(|e| LightsError::Bad(e.into())))?;
         self.emit(json!({"type": "lights"}));
         Ok(id)
     }
@@ -960,31 +954,26 @@ impl LightsCtl {
         let _op = self.ops.lock().await;
         let g = self.group(group)?;
         let states = recapture.then(|| self.capture(&g));
-        let mut setup = self.setup.lock().unwrap().clone();
-        let sc = setup.scene_mut(group, id).ok_or(LightsError::NotFound("scene"))?;
-        if let Some(n) = name.map(str::trim) {
-            if n.is_empty() || n.chars().count() > 64 {
-                return bad("scene names need 1 to 64 characters");
+        self.change_setup(|s| {
+            let sc = s.scene_mut(group, id).ok_or(LightsError::NotFound("scene"))?;
+            if let Some(n) = name.map(str::trim) {
+                if n.is_empty() || n.chars().count() > 64 {
+                    return bad("scene names need 1 to 64 characters");
+                }
+                sc.name = n.to_string();
             }
-            sc.name = n.to_string();
-        }
-        if let Some(st) = states.filter(|s| !s.is_empty()) {
-            sc.states = st;
-        }
-        self.save_setup(&setup)?;
-        *self.setup.lock().unwrap() = setup;
+            if let Some(st) = states.filter(|s| !s.is_empty()) {
+                sc.states = st;
+            }
+            Ok(())
+        })?;
         self.emit(json!({"type": "lights"}));
         Ok(())
     }
 
     pub async fn delete_scene(&self, group: u32, id: u32) -> Res<()> {
         let _op = self.ops.lock().await;
-        let mut setup = self.setup.lock().unwrap().clone();
-        if !setup.remove_scene(group, id) {
-            return Err(LightsError::NotFound("scene"));
-        }
-        self.save_setup(&setup)?;
-        *self.setup.lock().unwrap() = setup;
+        self.change_setup(|s| if s.remove_scene(group, id) { Ok(()) } else { Err(LightsError::NotFound("scene")) })?;
         self.emit(json!({"type": "lights"}));
         Ok(())
     }

@@ -116,10 +116,13 @@ struct RoleQuery {
 /// `prmp://pair?h=HOST&p=PORT&fp=SHA256&c=CODE` that the app's QR scanner
 /// reads.
 async fn pair(State(s): State<AdminState>, Query(q): Query<RoleQuery>) -> R {
+    if let Some(why) = s.filter.trouble() {
+        return Err((StatusCode::CONFLICT, why));
+    }
     let (code, role) = s.app.auth.start_pairing(s.pairing_minutes, q.role).map_err(internal)?;
     debug_assert_eq!(code.len(), CODE_LEN);
     let addrs = s.filter.local_addresses();
-    let host = addrs.first().map(host_for_uri).unwrap_or_else(|| "prmp.local".into());
+    let host = addrs.first().map(host_for_uri).unwrap_or_default();
     let uri = format!("prmp://pair?h={host}&p={}&fp={}&c={code}", s.port, s.identity.fingerprint);
     Ok(Json(json!({
         "code": code,

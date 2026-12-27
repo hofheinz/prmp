@@ -97,6 +97,21 @@ pub fn interface_networks(interface: &str) -> Vec<IfNet> {
     out
 }
 
+fn no_address(interface: &str, others: &[String]) -> String {
+    let which =
+        if interface == "*" { "no network interface".into() } else { format!("the network interface {interface}") };
+    let has = if interface == "*" { "has an" } else { "has no" };
+    let hint = match others {
+        [] => "connect the player to the network".to_string(),
+        [one] => format!("{one} has one: set interface = \"{one}\" under [network] in prmp.toml and restart prmpd"),
+        l => format!(
+            "these have one: {}; set interface (or \"*\" for all) under [network] in prmp.toml and restart prmpd",
+            l.join(", ")
+        ),
+    };
+    format!("no app can connect: {which} {has} address; {hint}")
+}
+
 /// Decides whether a connection is allowed. Interface data is cached briefly
 /// so DHCP/SLAAC changes are picked up without a restart.
 pub struct NetFilter {
@@ -120,6 +135,17 @@ impl NetFilter {
             *c = (Instant::now(), interface_networks(&self.interface));
         }
         c.1.clone()
+    }
+
+    /// Why no app can connect, if so: the interface has no address.
+    pub fn trouble(&self) -> Option<String> {
+        if !self.nets().is_empty() {
+            return None;
+        }
+        let mut others: Vec<String> = interface_networks("*").into_iter().map(|n| n.interface).collect();
+        others.sort();
+        others.dedup();
+        Some(no_address(&self.interface, &others))
     }
 
     /// `peer` = client address, `local` = our address the client connected to.
@@ -161,6 +187,14 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn says_why_no_app_can_connect() {
+        let m = no_address("eth0", &["wlan0".into()]);
+        assert!(m.contains("eth0 has no address; wlan0 has one: set interface = \"wlan0\""), "{m}");
+        assert!(no_address("*", &[]).contains("no network interface has an address; connect"));
+        assert!(NetFilter::new("none9", &[]).trouble().unwrap().contains("none9"));
     }
 
     #[test]

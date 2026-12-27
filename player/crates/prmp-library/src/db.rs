@@ -681,6 +681,11 @@ impl Library {
             .ok_or(Error::NotFound)
     }
 
+    /// Whether the index knows any track.
+    pub fn has_tracks(&self) -> Result<bool> {
+        Ok(self.conn().query_row("SELECT EXISTS(SELECT 1 FROM tracks)", [], |r| r.get(0))?)
+    }
+
     /// Numbers of tracks, albums and album artists, in that order.
     pub fn counts(&self) -> Result<(i64, i64, i64)> {
         let conn = self.conn();

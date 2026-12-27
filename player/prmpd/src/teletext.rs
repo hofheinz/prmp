@@ -156,7 +156,11 @@ impl Session {
     }
 
     fn idle(&self) -> bool {
-        self.used.lock().unwrap().elapsed() >= IDLE
+        self.unused_for(IDLE)
+    }
+
+    fn unused_for(&self, time: Duration) -> bool {
+        self.used.lock().unwrap().elapsed() >= time
     }
 
     fn stop(&self) {
@@ -355,6 +359,17 @@ impl Teletext {
         Ok(s)
     }
 
+    /// Whether whoever reads from `s` should ask for a new session: its
+    /// stream ended a while ago, or another channel took its place and is
+    /// not looked at any more.
+    pub fn renew(&self, s: &Arc<Session>) -> bool {
+        match self.current.lock().unwrap().as_ref() {
+            Some(c) if Arc::ptr_eq(c, s) => s.ended_at.lock().unwrap().is_some_and(|t| t.elapsed() >= RETRY),
+            Some(c) => c.unused_for(RETRY),
+            None => true,
+        }
+    }
+
     /// Stop the session unless it was used lately or its channel plays.
     pub fn sweep(&self, playing: Option<i64>) {
         let mut cur = self.current.lock().unwrap();
@@ -510,9 +525,6 @@ fn web_view(name: &str, number: u16, p: WebPage) -> View {
     View { number, found: true, sub, subpages, rows, links: [p.prev, p.next, None, None, None], version, next: None }
 }
 
-/// The stream's teletext: ffmpeg copies the channel's subtitle and
-/// teletext tracks to us; restarted once with the teletext PID added if
-/// the URL leaves it out.
 /// Whether a channel's stream can carry teletext: DVB as MPEG-TS (rtsp,
 /// rtp, udp, http without a playlist). HLS and DASH from the internet
 /// carry none.
@@ -600,6 +612,9 @@ async fn probe(ffprobe: &Path, url: &str) -> Result<Probe, String> {
     })
 }
 
+/// The stream's teletext: ffmpeg copies the channel's subtitle and
+/// teletext tracks to us; restarted once with the teletext PID added if
+/// the URL leaves it out.
 async fn run_stream(
     s: Arc<Session>,
     ffmpeg: PathBuf,

@@ -109,8 +109,11 @@ internal fun dayStart(t: Long): Long = Calendar.getInstance().run {
     timeInMillis / 1000
 }
 
+/** Days from [today] to [day], both midnights; a change to or from summer time in between does not matter. */
+internal fun daysBetween(today: Long, day: Long): Long = Math.floorDiv(day - today + 7200, 86400L)
+
 @Composable
-internal fun dayLabel(day: Long, today: Long): String = when ((day - today + 3600) / 86400) {
+internal fun dayLabel(day: Long, today: Long): String = when (daysBetween(today, day)) {
     0L -> stringResource(R.string.tv_guide_today)
     1L -> stringResource(R.string.tv_guide_tomorrow)
     else -> androidx.compose.ui.platform.LocalLocale.current.platformLocale.let { locale ->

@@ -285,7 +285,7 @@ missed because of a script bug (now fixed).
 **The last B experiment (optional, low odds).** It would show whether the Pi
 can keep its side of the link alive while the soundbar has hotplug down:
 force the connector on (`video=HDMI-A-1:1920x1080@24D`, note the `D`), load
-the soundbar's EDID as firmware (`drm.edid_firmware=HDMI-A-1:edid/q800b.bin`),
+the soundbar's EDID as firmware (`drm.edid_firmware=HDMI-A-1:edid/soundbar.bin`),
 then, with the TV off, switch the soundbar on with its own remote, choose
 HDMI and play. Even if audio then works, the CEC physical address would still
 be invalid while hotplug is down, so waking the soundbar would need a
@@ -4223,7 +4223,7 @@ another channel's teletext is asked for).
   its home page), n-tv (since November 2025); KiKA and the private
   channels show pictures only.
 
-*On the TV* (`player_teletext.rs`): an mpv OSD overlay (ASS, id 48; the
+*On the TV* (`player_teletext.rs`): an mpv OSD overlay (ASS, id 45; the
 guide is 47) of 40×25 cells, 32×40 px on 1920×1080, drawn again only
 when the page changes, checked every second. `page` mode on black,
 `mix` over the picture (backgrounds translucent, text outlined). Keys
@@ -5845,6 +5845,89 @@ followed.
   information pages. `prmpctl keys actions` shows them the same way.
 - Channels, stations, playlists, bookmarks, rooms and scenes stay behind their
   one line: there can be a hundred of them, and that choice has a search.
+
+### 8.13zzzg Audit before 1.0.0, first part: faults (0.8.57)
+
+The whole project was read once more, by area, for faults, for things done in
+several ways, and for copies. A search for copied code finds little (0.8 % of
+the player, 1.2 % of the app); what grew apart is one level higher, where the
+same kind of thing was written again for each new source. This version corrects
+the faults that were found on the way; 0.8.58 to 0.8.61 bring the parts
+together (the player, the interfaces, the app, the documents).
+
+*Stored data*
+
+- *One way to write a file* (`files.rs`): a temporary file of its own name
+  beside it, then a rename; for settings and secrets it is on the disk before
+  the old contents go. There were nine versions, most of them without that:
+  after a power cut, the bookmarks or the TV guide's address could be empty.
+- *TLS*: a certificate without its key is an error that says what to do (put
+  the key back, or remove the certificate and pair every app again). A key
+  alone, as a power cut at the first start leaves it, is made again.
+- *A disk that is not there*: an empty folder no longer empties the index of a
+  library that has entries, and what lies in a folder that cannot be read
+  stays. (0.8.32 did that for a missing folder; a mount point exists without
+  its disk.)
+- *A disc's key changes* when an .nfo adds an IMDb ID: the numbers and names
+  given to its titles now move along, as the resume positions did.
+- *Details of videos*: a passing failure (TVmaze, Wikipedia or a poster not
+  reached) is an error and is tried again next time. It used to be stored as
+  "has no episodes".
+- *Channel ids* are never used again: a new channel cannot inherit the guide
+  or the planned recording of a removed one. The guide keeps only channels
+  that exist.
+- *Sound settings* (`replaygain`, `layout`, `upmix`): the player copied them
+  from prmp.toml at the first start, after which changing the file had no
+  effect. They are now stored only once chosen in the app. At the start, the log
+  names the settings of the file that do not count for that reason.
+
+*Playing*
+
+- Radio: a station that broke off and was opened again showed "reconnecting"
+  for ever; a film that could not be started left the state of the one before.
+- The player's own volume and mute did nothing on web pages since 0.8.33: the
+  message card had taken the name of the volume's command.
+- `Job` (`job.rs`): "fetch all" for artist pictures and for video details are
+  one job now. It stops after five failures in a row without an answer from
+  the network, rather than trying a whole library without a connection.
+- Downloads: 30 s for an answer (120 s only for the TV guide, whose file is
+  large), and a refusal (403, 410) is told from a missing connection.
+- Files of recordings: no characters that a FAT, exFAT or NTFS disk refuses.
+
+*On the TV*
+
+- *What goes on beside an open view* is one rule for the guides, teletext and
+  the information pages (`Meaning::beside`): play and pause, the skip keys,
+  record, volume and power, assigned to a key or not. There were two, from 0.7.18
+  and 0.8.40.
+- *Record* does the same everywhere: a planned recording is cancelled at the
+  first press, a running one ends at the second within 8 seconds, also in
+  live TV, where the first press ended it. Two quick presses planned two.
+- The guide key closes the illustrated guide, too. It opened the list, which
+  starts live TV and so ended a film behind the guide.
+- Teletext: Back removes a digit typed before it closes the page, half a
+  number is given up after 10 s, and the key that opened it closes it.
+
+*Lights*: removing a room keeps the routines of the others; routines that fade
+across midnight or a change of the clocks; "try it" gives the lights back as
+they were.
+
+*Interfaces*
+
+- `PUT /info` stores all of a request or nothing.
+- Pairing says why no app can connect when the network interface has no
+  address, and which one has: with the default `interface = "eth0"` on a
+  wireless network it showed a code that no app could use.
+- `prmpctl`: `--force` is named wherever another source is on the TV; an
+  expired pairing code and a job that stopped are errors (exit status 1).
+- Addresses in the log and in messages come without their query, user and
+  password (`net::short_url`): some carry an access key.
+
+*App*: "Today" was shown for yesterday in the guide; a recording planned from
+the details in the illustrated guide got the shortened description.
+
+*Tests* for all of this, 594 in the player. The radio by hand: a station that
+breaks off every 8 seconds, and one whose server goes away for half a minute.
 
 ### 8.14 Versions
 

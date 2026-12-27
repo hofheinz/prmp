@@ -64,9 +64,10 @@ tagged `vX.Y.Z`. Only the newest release is kept. The package is signed
 with a throwaway key, so install it with `--allow-untrusted`:
 
 ```sh
-wget https://github.com/hofheinz/prmp/releases/latest/download/prmp-alpine-aarch64.apk
-wget https://github.com/hofheinz/prmp/releases/latest/download/SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS
+url=https://github.com/hofheinz/prmp/releases/latest/download
+wget -O prmp-alpine-aarch64.apk $url/prmp-alpine-aarch64.apk
+wget -O SHA256SUMS $url/SHA256SUMS
+grep prmp-alpine-aarch64.apk SHA256SUMS | sha256sum -c
 doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
 ```
 
@@ -143,6 +144,11 @@ To try the API with curl, get a token with `POST /api/v1/pair` and
 `{"code":"…","device_name":"curl"}`, then e.g.
 `curl -k -H "Authorization: Bearer $TOKEN" https://pi:7443/api/v1/status`.
 [docs/API.md](../docs/API.md) describes the API.
+
+A few settings can be changed in the app as well as in the configuration
+file (the file's head lists them). What is chosen in the app goes before the
+file. When prmpd starts, its log names the settings of the file that do not
+count for that reason ("chosen in the app, so prmp.toml does not count for: …").
 
 ## Music
 

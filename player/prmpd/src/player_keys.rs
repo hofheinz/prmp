@@ -97,6 +97,32 @@ pub struct Meaning {
     pub act: Option<Do>,
 }
 
+impl Meaning {
+    /// Whether its work goes on beside what is open on the TV: a guide,
+    /// teletext or a page stays there (0.8.57: the same keys for all of
+    /// them, assigned or not).
+    pub fn beside(&self) -> bool {
+        match (&self.act, &self.key) {
+            (Some(d), _) => d.action.beside,
+            (None, Key::Cec(c)) => matches!(
+                *c,
+                key::PLAY
+                    | key::PAUSE
+                    | key::PAUSE_PLAY_FUNCTION
+                    | key::FORWARD
+                    | key::FAST_FORWARD
+                    | key::BACKWARD
+                    | key::REWIND
+                    | key::POWER_OFF_FUNCTION
+                    | key::POWER_ON_FUNCTION
+                    | keys::POWER_TOGGLE
+                    | keys::RECORD
+            ),
+            _ => false,
+        }
+    }
+}
+
 /// What `slot` stands for, following keys that act as another; `None`: a
 /// key held down that does nothing of its own then.
 pub fn meaning(slot: &Slot, assigned: impl Fn(&Slot) -> Option<Do>) -> Option<Meaning> {
@@ -407,7 +433,7 @@ impl Player {
             } else if self.guide_page_open() {
                 !opens(&["guide", "guide_page"]) && self.guide_page_takes(c)
             } else if self.teletext_open() {
-                ttx_ctl::ttx_key(c).is_some()
+                !opens(&["teletext"]) && ttx_ctl::ttx_key(c).is_some()
             } else if self.info_open() {
                 !opens(&["info_page"]) && self.info_takes(c)
             } else {
@@ -477,17 +503,17 @@ impl Player {
             self.number_forget();
         }
         let does = |name: &str| m.act.as_ref().is_some_and(|d| d.action.name == name);
-        let beside = m.act.as_ref().is_some_and(|d| d.action.beside);
+        let beside = m.beside();
         if !beside && !does("guide") && self.screen_guide_open() {
             self.screen_guide_close().await;
         }
         if !beside && !does("teletext") && self.teletext_open() {
             self.teletext_hide().await;
         }
-        if !beside && !does("info_page") && !info_ctl::beside_the_page(&m) {
+        if !beside && !does("info_page") {
             self.info_hide();
         }
-        if !beside && !does("guide_page") && !info_ctl::beside_the_page(&m) {
+        if !beside && !does("guide_page") {
             self.guide_page_hide();
         }
         let act = m.act.clone().or_else(|| m.key.usual().and_then(|a| Do::parse(a).ok()));
@@ -568,7 +594,7 @@ impl Player {
                 self.video_nudge(video.as_ref().unwrap(), code == key::RIGHT).await;
                 Ok(())
             }
-            keys::RECORD if tv_on => self.record_toggle().await,
+            keys::RECORD if tv_on => self.record_toggle(),
             // A remote control of the player's own (0.8.27): power and
             // volume (a TV keeps its own keys for these), subtitles.
             keys::POWER_TOGGLE | key::POWER_OFF_FUNCTION | key::POWER_ON_FUNCTION if from.is_some() => {

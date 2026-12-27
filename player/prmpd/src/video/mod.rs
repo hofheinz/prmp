@@ -63,7 +63,7 @@ pub struct Videos {
     /// One title probe at a time.
     probing: tokio::sync::Mutex<()>,
     /// The "fetch all missing details" job (0.6.14).
-    pub fill: Arc<lookup::Fill>,
+    pub fill: Arc<crate::job::Job>,
     /// The picture is switched off (sound only). Each mpv run plays one
     /// file, so what follows (the next episode, video of a list, channel)
     /// starts without picture too, until it is switched on again or the
@@ -199,7 +199,7 @@ impl Videos {
             active: Mutex::new(None),
             scanning: Default::default(),
             probing: Default::default(),
-            fill: Default::default(),
+            fill: Arc::new(crate::job::Job::new("video_lookup")),
             picture_off: Default::default(),
             subtitles: Default::default(),
             video_mode: Mutex::new(picture::AUTO.into()),
@@ -626,13 +626,7 @@ impl Videos {
             return Some(s.clone());
         }
         let _one = self.probing.lock().await;
-        let mut spec = self.spec(Target::File(path.to_path_buf()), 0, None);
-        spec.args = ["--vo=null", "--ao=null", "--pause", "--aid=no", "--sid=no"].map(String::from).to_vec();
-        spec.forced_subs = None;
-        spec.accessible_audio = None;
-        spec.window = false;
-        spec.socket = self.socket.with_file_name("mpv-probe.sock");
-        let mpv = Mpv::start(&spec).await.ok()?;
+        let mpv = self.probe(Target::File(path.to_path_buf()), &["--aid=no", "--sid=no"]).await?;
         // The track list comes at once (a file without a picture: none of
         // its tracks is video); `started` alone may come before it.
         let known = |s: &mpv::State| s.video_track.is_some() || s.end.is_some() || (s.started && !s.tracks.is_empty());
@@ -659,6 +653,18 @@ impl Videos {
             cache.insert(path.to_path_buf(), (modified, s.clone()));
         }
         found
+    }
+
+    /// mpv with `target` opened, but neither shown nor heard, to ask it
+    /// about it.
+    async fn probe(&self, target: Target, args: &[&str]) -> Option<Arc<Mpv>> {
+        let mut spec = self.spec(target, 0, None);
+        spec.args = ["--vo=null", "--ao=null", "--pause"].iter().chain(args).map(|s| s.to_string()).collect();
+        spec.forced_subs = None;
+        spec.accessible_audio = None;
+        spec.window = false;
+        spec.socket = self.socket.with_file_name("mpv-probe.sock");
+        Mpv::start(&spec).await.ok()
     }
 
     pub fn active(&self) -> Option<Active> {
@@ -691,12 +697,7 @@ impl Videos {
                 return Some(to_titles(&st.disc_titles));
             }
         }
-        let mut spec = self.spec(Target::Bluray(self.lib.absolute(v), None), 0, None);
-        spec.args = vec!["--vo=null".into(), "--ao=null".into(), "--pause".into()];
-        spec.forced_subs = None;
-        spec.accessible_audio = None;
-        spec.socket = self.socket.with_file_name("mpv-probe.sock");
-        let mpv = Mpv::start(&spec).await.ok()?;
+        let mpv = self.probe(Target::Bluray(self.lib.absolute(v), None), &[]).await?;
         let mut ch = mpv.changes();
         let found = tokio::time::timeout(std::time::Duration::from_secs(20), async {
             loop {

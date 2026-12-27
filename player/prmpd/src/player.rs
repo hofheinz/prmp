@@ -97,13 +97,24 @@ pub struct PState {
     /// Bumped by every change of the queue or its order (`queue_version`
     /// in the status, `version` in `GET /queue` and the `queue` event).
     pub version: u64,
-    /// `auto`, `album`, `track` or `off` (default: `[audio] replaygain`).
-    pub replaygain: String,
-    /// `stereo` or `5.1` (default: `[audio] layout`).
-    pub layout: String,
-    /// Upmix preset used with the 5.1 layout.
+    /// `auto`, `album`, `track` or `off` (`[audio] replaygain` unless set;
+    /// read with [`PState::replaygain`]).
     #[serde(default)]
-    pub upmix: String,
+    pub replaygain: Option<String>,
+    /// `stereo` or `5.1` (`[audio] layout` unless set).
+    #[serde(default)]
+    pub layout: Option<String>,
+    /// Upmix preset used with the 5.1 layout (`[audio] upmix` unless set).
+    #[serde(default)]
+    pub upmix: Option<String>,
+    /// What the configuration says of these three.
+    #[serde(skip)]
+    pub file: SoundFile,
+    /// The format of this state: before 0.8.57 (0) the three above were
+    /// filled from the configuration when the player first started, and
+    /// changing them there had no effect any more.
+    #[serde(default)]
+    pub format: u8,
     /// The user's own upmix settings ("custom"), field name → value.
     #[serde(default)]
     pub upmix_custom: std::collections::BTreeMap<String, f32>,
@@ -159,7 +170,70 @@ pub struct PState {
     pub online_autoplay: Option<bool>,
 }
 
+/// The sound settings of the configuration's `[audio]`.
+#[derive(Debug, Clone, Default)]
+pub struct SoundFile {
+    pub replaygain: String,
+    pub layout: String,
+    pub upmix: String,
+}
+
 impl PState {
+    pub fn replaygain(&self) -> &str {
+        self.replaygain.as_deref().unwrap_or(&self.file.replaygain)
+    }
+
+    pub fn layout(&self) -> &str {
+        self.layout.as_deref().unwrap_or(&self.file.layout)
+    }
+
+    pub fn upmix(&self) -> &str {
+        self.upmix.as_deref().unwrap_or(&self.file.upmix)
+    }
+
+    /// After reading: take over the configuration's part, and an older
+    /// format.
+    fn read_from(&mut self, a: &crate::config::AudioConfig) {
+        self.file = SoundFile { replaygain: a.replaygain.clone(), layout: a.layout.clone(), upmix: a.upmix.clone() };
+        if self.format == 0 {
+            let old = |v: &mut Option<String>, file: &str| {
+                if v.as_deref().is_some_and(|v| v.is_empty() || v == file) {
+                    *v = None;
+                }
+            };
+            old(&mut self.replaygain, &a.replaygain);
+            old(&mut self.layout, &a.layout);
+            old(&mut self.upmix, &a.upmix);
+            self.format = 1;
+        }
+        if self.upmix.as_deref().is_some_and(|u| u != "custom" && UpmixParams::preset(u).is_none()) {
+            self.upmix = None;
+        }
+    }
+
+    /// The configuration's settings that do not count, since another value
+    /// was chosen in the app.
+    fn chosen_in_the_app(&self, c: &Config) -> Vec<&'static str> {
+        fn other<T: PartialEq>(app: &Option<T>, file: T) -> bool {
+            app.as_ref().is_some_and(|v| *v != file)
+        }
+        let ms = |s: f64| (s * 1000.0).round() as u32;
+        [
+            ("[audio] replaygain", other(&self.replaygain, c.audio.replaygain.clone())),
+            ("[audio] layout", other(&self.layout, c.audio.layout.clone())),
+            ("[audio] upmix", other(&self.upmix, c.audio.upmix.clone())),
+            ("[audio] volume_on_tv", other(&self.volume_on_tv, c.audio.volume_on_tv)),
+            ("[cec] on_tv_standby", other(&self.tv_standby, c.cec.on_tv_standby)),
+            ("[cec] tv_on", other(&self.tv_on, c.cec.tv_on)),
+            ("[cec] tv_on_idle", other(&self.tv_on_idle, c.cec.tv_on_idle)),
+            ("[input] number_wait", other(&self.number_wait_ms, ms(c.input.number_wait))),
+            ("[input] long_press", other(&self.long_press_ms, ms(c.input.long_press))),
+        ]
+        .into_iter()
+        .filter_map(|(name, other)| other.then_some(name))
+        .collect()
+    }
+
     /// The player's own volume (level, muted): the software volume, or
     /// with CEC the level on top of the TV's.
     pub fn player_volume(&self, kind: VolumeKind) -> (u8, bool) {
@@ -210,14 +284,14 @@ pub fn volume_gain(level: u8, muted: bool) -> f32 {
 impl PState {
     /// The upmix settings in effect: a preset, or the custom values.
     pub fn upmix_params(&self) -> UpmixParams {
-        if self.upmix == "custom" {
+        if self.upmix() == "custom" {
             let mut p = UpmixParams::default();
             for (k, v) in &self.upmix_custom {
                 p.set(k, *v);
             }
             p
         } else {
-            UpmixParams::preset(&self.upmix).unwrap_or_default()
+            UpmixParams::preset(self.upmix()).unwrap_or_default()
         }
     }
 
@@ -308,7 +382,7 @@ impl QueueProvider {
         let track = st.track_of(item)?;
         let src = self.lib.track_source(track).ok()?;
         let gains = self.lib.gains(track).unwrap_or_default();
-        let gain_db = track_gain_db(&gains, &st.replaygain, st.shuffle, self.target_lufs, self.untagged_gain_db);
+        let gain_db = track_gain_db(&gains, st.replaygain(), st.shuffle, self.target_lufs, self.untagged_gain_db);
         Some(TrackSpec { seg_start: src.seg_start, seg_end: src.seg_end, ..TrackSpec::file(item, src.file, gain_db) })
     }
 }
@@ -629,16 +703,12 @@ impl Player {
         }
         st.remote_keys = keys;
         st.status = if st.current.is_some() && st.position_ms > 0 { Status::Paused } else { Status::Stopped };
-        if st.replaygain.is_empty() {
-            st.replaygain = cfg.audio.replaygain.clone();
+        st.read_from(&cfg.audio);
+        let own = st.chosen_in_the_app(cfg);
+        if !own.is_empty() {
+            tracing::info!("chosen in the app, so prmp.toml does not count for: {}", own.join(", "));
         }
-        if st.layout.is_empty() {
-            st.layout = cfg.audio.layout.clone();
-        }
-        if UpmixParams::preset(&st.upmix).is_none() && st.upmix != "custom" {
-            st.upmix = cfg.audio.upmix.clone();
-        }
-        let layout = layout_of(&st.layout);
+        let layout = layout_of(st.layout());
         let upmix = st.upmix_params();
         if let Some(v) = &videos {
             *v.subtitles.lock().unwrap() = st.subtitles.unwrap_or_default();
@@ -752,12 +822,19 @@ impl Player {
 
     /// Save the current position (e.g. at shutdown).
     pub fn save_position(&self) {
-        if let Some((item, ms)) = self.engine.position().filter(|p| p.0 != radio_ctl::RADIO_ITEM) {
+        if let Some((item, ms)) = self.music_position() {
             let mut st = self.state.lock().unwrap();
             st.current = Some(item);
             st.position_ms = ms;
         }
         self.save();
+    }
+
+    /// The queue item the engine plays and its position in ms. `None`
+    /// without music: the engine plays the radio too, as an item that is in
+    /// no queue.
+    pub(super) fn music_position(&self) -> Option<(u64, u64)> {
+        self.engine.position().filter(|p| p.0 != radio_ctl::RADIO_ITEM)
     }
 
     fn emit_status(&self) {
@@ -809,10 +886,12 @@ impl Player {
     /// known to be off: the TV shows the player. Until 0.7.16 a video
     /// paused because the TV was switched off with its remote still
     /// counted, so choosing another channel (or video) in the app did not
-    /// wake the TV.
+    /// wake the TV; until 0.8.57 one paused because the TV went to another
+    /// input did, so the next one played unseen.
     pub(super) fn on_screen(&self) -> bool {
         (self.active_video().is_some() || self.radio_session().is_some() || self.web_session().is_some())
             && !self.power.tv_off()
+            && !(self.cfg.cec.pause_on_source_change && self.power.tv_elsewhere())
     }
 
     fn emit_queue(&self) {
@@ -839,7 +918,7 @@ impl Player {
         let radio = if video.is_none() { self.radio_status() } else { None };
         let web = self.web_status();
         let st = self.state.lock().unwrap().clone();
-        let (current, position_ms) = match (st.status, self.engine.position()) {
+        let (current, position_ms) = match (st.status, self.music_position()) {
             (Status::Playing, Some((item, ms))) => (Some(item), ms),
             _ => (st.current, st.position_ms),
         };
@@ -862,9 +941,9 @@ impl Player {
             "duration_ms": track.as_ref().and_then(|t| t.duration_ms),
             "shuffle": st.shuffle,
             "repeat": st.repeat,
-            "replaygain": st.replaygain,
-            "layout": st.layout,
-            "upmix": st.upmix,
+            "replaygain": st.replaygain(),
+            "layout": st.layout(),
+            "upmix": st.upmix(),
             "upmix_params": upmix_json(&st.upmix_params()),
             "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
             "tv_on": st.tv_on.unwrap_or(self.cfg.cec.tv_on),
@@ -1021,7 +1100,10 @@ impl Player {
     /// Stop the engine and remember where it was. While the radio plays,
     /// the engine is the radio's: only the music's state changes.
     fn halt(&self, new_status: Status) {
-        let pos = if self.radio_active() { None } else { blocking(|| self.engine.stop()) };
+        let pos = self.music_position();
+        if self.radio_session().is_none() {
+            blocking(|| self.engine.stop());
+        }
         let mut st = self.state.lock().unwrap();
         if let Some((item, ms)) = pos {
             st.current = Some(item);
@@ -1032,7 +1114,17 @@ impl Player {
             st.position_ms = 0;
         }
         drop(st);
-        self.power.playback_idle();
+        self.idle_from_now();
+    }
+
+    /// The idle time counts from now, unless something plays or is about to
+    /// (0.8.57: the queue may be cleared while a film plays).
+    pub(super) fn idle_from_now(&self) {
+        let opens = self.starting.lock().unwrap().is_some()
+            || self.active_video().is_some_and(|a| !a.mpv.has_exited() && !a.mpv.state().started);
+        if !opens && !self.something_plays() {
+            self.power.playback_idle();
+        }
     }
 
     /// Play: `item` of the queue from its start, or (`None`) go on with
@@ -1101,7 +1193,7 @@ impl Player {
     pub fn upmix_state(&self) -> (String, UpmixParams, Option<Value>) {
         let st = self.state.lock().unwrap();
         let custom = (!st.upmix_custom.is_empty()).then(|| json!(st.upmix_custom));
-        (st.upmix.clone(), st.upmix_params(), custom)
+        (st.upmix().to_string(), st.upmix_params(), custom)
     }
 
     /// Pink noise on one speaker (`fl`, `fr`, `c`, `lfe`, `sl`, `sr`) or on
@@ -1113,7 +1205,7 @@ impl Player {
         }
         self.web_yield().await;
         self.radio_yield().await;
-        let surround = layout_of(&self.state.lock().unwrap().layout) == Layout::Surround51;
+        let surround = layout_of(self.state.lock().unwrap().layout()) == Layout::Surround51;
         // HDMI (CEA-861) order: FL FR LFE FC RL RR.
         let seq = match (channel, surround) {
             ("all", true) => vec![0, 3, 1, 5, 4, 2],
@@ -1279,7 +1371,7 @@ impl Player {
         }
         let (status, next) = {
             let st = self.state.lock().unwrap();
-            let cur = self.engine.position().map(|p| p.0).or(st.current);
+            let cur = self.music_position().map(|p| p.0).or(st.current);
             (st.status, cur.and_then(|c| st.next_of(c, true)))
         };
         match next {
@@ -1319,7 +1411,7 @@ impl Player {
         }
         let (status, cur, pos) = {
             let st = self.state.lock().unwrap();
-            match self.engine.position() {
+            match self.music_position() {
                 Some((i, ms)) if st.status == Status::Playing => (st.status, Some(i), ms),
                 _ => (st.status, st.current, st.position_ms),
             }
@@ -1349,9 +1441,12 @@ impl Player {
         if self.radio_session().is_some() {
             return Err(PlayerError::BadRequest("internet radio cannot seek".into()));
         }
+        if self.web_session().is_some() {
+            return Err(PlayerError::BadRequest("a web page cannot seek".into()));
+        }
         let (status, cur) = {
             let st = self.state.lock().unwrap();
-            (st.status, self.engine.position().map(|p| p.0).or(st.current))
+            (st.status, self.music_position().map(|p| p.0).or(st.current))
         };
         let cur = cur.ok_or(PlayerError::EmptyQueue)?;
         if status == Status::Playing {
@@ -1432,17 +1527,17 @@ impl Player {
                 st.repeat = r;
             }
             if let Some(r) = replaygain {
-                st.replaygain = r;
+                st.replaygain = Some(r);
             }
-            let layout_changed = layout.as_ref().is_some_and(|l| *l != st.layout);
+            let layout_changed = layout.as_ref().is_some_and(|l| l != st.layout());
             if let Some(l) = layout {
-                st.layout = l;
+                st.layout = Some(l);
             }
             if let Some(u) = upmix {
                 if u == "custom" && st.upmix_custom.is_empty() {
                     st.upmix_custom = upmix_map(&st.upmix_params());
                 }
-                st.upmix = u;
+                st.upmix = Some(u);
             }
             // Individual values: start from what is in effect, become "custom".
             if let Some(m) = upmix_params {
@@ -1451,7 +1546,7 @@ impl Player {
                     p.set(&k, v);
                 }
                 st.upmix_custom = upmix_map(&p);
-                st.upmix = "custom".into();
+                st.upmix = Some("custom".into());
             }
             if tv_standby.is_some() {
                 st.tv_standby = tv_standby;
@@ -1489,7 +1584,7 @@ impl Player {
             }
             layout_changed && st.status == Status::Playing
         };
-        let layout = layout_of(&self.state.lock().unwrap().layout);
+        let layout = layout_of(self.state.lock().unwrap().layout());
         self.engine.set_layout(layout);
         // Applied live by the running chain; no restart needed.
         let upmix = self.state.lock().unwrap().upmix_params();
@@ -1576,7 +1671,7 @@ impl Player {
         let (was_current, playing, next) = {
             let st = self.state.lock().unwrap();
             st.track_of(item).ok_or(PlayerError::NoSuchItem)?;
-            let cur = self.engine.position().map(|p| p.0).or(st.current);
+            let cur = self.music_position().map(|p| p.0).or(st.current);
             (cur == Some(item), st.status == Status::Playing, st.next_of(item, true))
         };
         if was_current && playing {
@@ -1666,13 +1761,15 @@ impl Player {
                 let _op = self.op.lock().await;
                 // The radio ends its sessions itself.
                 if !self.engine.is_active() && self.radio_session().is_none() {
+                    // It would go on naming the last track's end.
+                    blocking(|| self.engine.stop());
                     {
                         let mut st = self.state.lock().unwrap();
                         st.status = Status::Stopped;
                         st.current = st.first();
                         st.position_ms = 0;
                     }
-                    self.power.playback_idle();
+                    self.idle_from_now();
                     self.save();
                     self.emit_status();
                 }
@@ -1684,8 +1781,11 @@ impl Player {
             EngineEvent::OutputError(message) => {
                 tracing::error!("audio output: {message}");
                 let _op = self.op.lock().await;
-                self.radio_output_failed(&message).await;
-                self.halt(Status::Paused);
+                if self.radio_session().is_some() {
+                    self.radio_output_failed(&message).await;
+                } else {
+                    self.halt(Status::Paused);
+                }
                 self.emit(json!({"type": "error", "code": "output_error", "message": message}));
                 self.emit_status();
             }
@@ -1706,8 +1806,8 @@ impl Player {
         // The TV back on: what was on, or the default, starts again.
         match ev {
             BusEvent::TvPower(PowerStatus::On) => self.on_tv_on(),
-            BusEvent::StreamPathToUs | BusEvent::ActiveSource { ours: true, .. } => self.on_tv_input(true).await,
-            BusEvent::ActiveSource { ours: false, .. } => self.on_tv_input(false).await,
+            BusEvent::StreamPathToUs | BusEvent::ActiveSource { ours: true, .. } => self.on_tv_input(true),
+            BusEvent::ActiveSource { ours: false, .. } => self.on_tv_input(false),
             _ => {}
         }
         // The TV remote's keys (see `keys_ctl`).
@@ -1807,6 +1907,39 @@ mod tests {
 
     fn st(n: u64) -> PState {
         PState { items: (1..=n).map(|i| QueueItem { id: i, track_id: i as i64 * 10 }).collect(), ..Default::default() }
+    }
+
+    /// The configuration counts until something else is chosen in the app
+    /// (until 0.8.57, three settings were copied from it once).
+    #[test]
+    fn sound_settings_from_the_file() {
+        let mut c = Config::default();
+        let old = |layout: &str| -> PState {
+            serde_json::from_value(json!({
+                "items": [], "shuffled": [], "current": null, "position_ms": 0, "shuffle": false, "repeat": "off",
+                "next_id": 0, "version": 0, "replaygain": "auto", "layout": layout, "upmix": ""
+            }))
+            .unwrap()
+        };
+        let mut st = old("5.1");
+        st.read_from(&c.audio);
+        assert_eq!((st.replaygain(), st.layout(), st.upmix()), ("auto", "5.1", c.audio.upmix.as_str()));
+        assert_eq!(st.chosen_in_the_app(&c), ["[audio] layout"]);
+        let mut st = old(&c.audio.layout);
+        st.read_from(&c.audio);
+        assert!(st.chosen_in_the_app(&c).is_empty());
+        // Saved and read again, with another configuration.
+        let kept = serde_json::to_value(&st).unwrap();
+        (c.audio.layout, c.audio.replaygain) = ("5.1".into(), "off".into());
+        let mut st: PState = serde_json::from_value(kept).unwrap();
+        st.read_from(&c.audio);
+        assert_eq!((st.replaygain(), st.layout(), st.format), ("off", "5.1", 1));
+        // Chosen in the app, as the file has it now: stays when the file changes.
+        st.layout = Some("5.1".into());
+        c.audio.layout = "stereo".into();
+        let mut st: PState = serde_json::from_value(serde_json::to_value(&st).unwrap()).unwrap();
+        st.read_from(&c.audio);
+        assert_eq!(st.layout(), "5.1");
     }
 
     #[test]

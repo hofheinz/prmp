@@ -105,8 +105,7 @@ impl StreamFormats {
         }
         map.insert(url.to_string(), source);
         let json = serde_json::to_vec(&*map).unwrap_or_default();
-        let tmp = self.path.with_extension("tmp");
-        if let Err(e) = std::fs::write(&tmp, json).and_then(|_| std::fs::rename(&tmp, &self.path)) {
+        if let Err(e) = crate::files::write(&self.path, &json, crate::files::Keep::Again) {
             tracing::debug!("{}: {e}", self.path.display());
         }
     }

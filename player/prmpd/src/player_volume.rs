@@ -1,8 +1,8 @@
 //! The volume on the TV when it changes (0.8.33, `[audio] volume_on_tv`):
 //! a card over the video or the web page. The player's own volume has a
 //! level. With CEC the TV or soundbar is asked for its level; many do not
-//! answer, and then the card says only what was pressed. Music and radio
-//! have no picture to show it on.
+//! answer, and then the card says only what was pressed. Not on the black
+//! screen, with music and radio.
 
 use super::*;
 use crate::power::VolumeCmd;

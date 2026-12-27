@@ -34,11 +34,12 @@ Auch eine Zifferntaste kann eine eigene Funktion haben, etwa *Zu einem Sender* m
 
 ## Was die Tasten sonst bewirken
 Tasten ohne eigene Funktion bewirken, was sie immer bewirken:
-- Die **Pfeiltasten** springen in Filmen um 10 Sekunden und schalten beim [Fernsehen](tv) um. **OK** schaltet zwischen Abspielen und Pause um oder öffnet das Programm auf dem Fernseher, während ein Sender läuft. **Zurück** führt zum letzten Sender.
+- Die Pfeiltasten **Links** und **Rechts** springen in Filmen um 10 Sekunden, **Nach oben** und **Nach unten** schalten beim [Fernsehen](tv) und beim [Radio](radio) den Sender um. **OK** schaltet zwischen Abspielen und Pause um oder öffnet das Programm auf dem Fernseher, während ein Sender läuft. **Zurück** führt zum letzten Sender.
 - Die **Farbtasten** zeigen den [Videotext](teletext), während ein Sender läuft.
+- Die **Aufnahmetaste** nimmt die laufende Sendung auf. Um eine laufende Aufnahme zu beenden, drücke sie zweimal.
 - Eine Fernbedienung, die mit dem Player verbunden ist, schaltet außerdem mit ihrer Ein/Aus-Taste den Fernseher ein und aus und ändert die Lautstärke.
 
-Sind auf dem Fernseher das TV-Programm, der Videotext, eine Infoseite oder eine Webseite geöffnet, bewirken die Tasten, die dort gebraucht werden, nur das, was sie dort sollen, auch lang gedrückt.
+Sind auf dem Fernseher das TV-Programm, der Videotext, eine Infoseite oder eine Webseite geöffnet, bewirken die Tasten, die dort gebraucht werden, nur das, was sie dort sollen, auch lang gedrückt. Wiedergabe und Pause, Aufnahme, Lautstärke und Ein/Aus wirken daneben und lassen die Ansicht offen. Die Taste, die sie geöffnet hat, schließt sie auch wieder.
 
 Viele Fernseher behalten manche Tasten für sich, etwa die Lautstärketasten oder ihre eigene Programmtaste. Der Player erfährt von ihnen nichts, und **Taste drücken** findet sie dann nicht.
 

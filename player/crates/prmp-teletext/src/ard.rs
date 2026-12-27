@@ -134,7 +134,7 @@ fn mosaic_picture(src: &str, fg: u8, bg: u8) -> Cell {
     let name = src.rsplit('/').next().unwrap_or(src);
     let name = name.strip_suffix(".gif").unwrap_or(name);
     let parsed = name.strip_prefix("g1").and_then(|n| {
-        let (c, code) = n.split_at(n.len().checked_sub(2)?);
+        let (c, code) = n.split_at_checked(n.len().checked_sub(2)?)?;
         let c = match c {
             "b" | "bl" => Some(4),
             c => colour(c),

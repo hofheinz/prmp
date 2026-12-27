@@ -8,6 +8,7 @@
 //! after that the status shows the error.
 
 use super::*;
+use crate::net::short_url;
 use crate::radio::{Radio, Station};
 use crate::video::mpv::{Mpv, Spec, Target};
 use prmp_audio::{F32Frames, LiveSendError, LiveSender};
@@ -32,7 +33,7 @@ const PIPE_SIZE: i32 = 16 * 1024;
 enum RState {
     /// mpv runs (loading until the first sound is heard).
     Running,
-    /// The stream dropped; waiting to open it again.
+    /// The stream dropped; it is opened again, and sends nothing yet.
     Reconnecting,
     Paused,
     /// Given up; see `error`.
@@ -44,7 +45,7 @@ struct Inner {
     state: RState,
     error: Option<String>,
     mpv: Option<Arc<Mpv>>,
-    /// The engine has played the first sound of this run.
+    /// The engine has played the first sound.
     heard: bool,
 }
 
@@ -162,7 +163,6 @@ impl Player {
         {
             self.display.acquire();
             self.after_video();
-            self.emit(json!({"type": "videos"}));
         }
         // A web page ends.
         if self.web_end().await {
@@ -186,7 +186,7 @@ impl Player {
         blocking(|| self.engine.play_live(RADIO_ITEM, source, self.cfg.audio.untagged_gain_db));
         *self.radio_now.lock().unwrap() = Some(session.clone());
         self.power.playback_started();
-        tracing::info!("radio: \"{}\" ({})", station.name, station.url);
+        tracing::info!("radio: \"{}\" ({})", station.name, short_url(&station.url));
         // Recently played; the directory counts the click (as it asks).
         {
             let (r, s) = (radio.clone(), station.clone());
@@ -389,12 +389,11 @@ impl Player {
                 Err(e) => e,
             };
             if attempt >= MAX_ATTEMPTS {
-                tracing::warn!("radio: {}: {why}; giving up", url);
+                tracing::warn!("radio: {}: {why}; giving up", short_url(&url));
                 {
                     let mut i = s.inner.lock().unwrap();
                     i.state = RState::Error;
                     i.error = Some(why.clone());
-                    i.heard = false;
                 }
                 let current = self.radio_session().is_some_and(|c| Arc::ptr_eq(&c, &s));
                 if current {
@@ -408,20 +407,16 @@ impl Player {
             }
             let wait = BACKOFF_S[attempt];
             attempt += 1;
-            tracing::info!("radio: {}: {why}; opening it again in {wait} s (attempt {attempt})", url);
+            tracing::info!("radio: {}: {why}; opening it again in {wait} s (attempt {attempt})", short_url(&url));
             {
                 let mut i = s.inner.lock().unwrap();
                 i.state = RState::Reconnecting;
                 i.error = Some(why);
-                i.heard = false;
             }
             self.emit_status();
             let until = Instant::now() + Duration::from_secs(wait);
             while Instant::now() < until && !s.stopped() {
                 tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-            if !s.stopped() {
-                s.inner.lock().unwrap().state = RState::Running;
             }
         }
         // A pipe reader may still hold the sender: it ends with the stop flag.
@@ -442,11 +437,31 @@ impl Player {
             Err(e) => return (Err(format!("cannot make the pipe {}: {e}", pipe.display())), Duration::ZERO),
         };
         let done = Arc::new(AtomicBool::new(false));
+        // Sound comes from this run of mpv (0.8.57; before, the engine's
+        // first sound counted, which it reports once: a stream opened again
+        // was ended after START_TIMEOUT although it played).
+        let sends = Arc::new(AtomicBool::new(false));
         let pump = {
             let (tx, stop, done) = (tx.clone(), s.stop.clone(), done.clone());
+            let (p, s, sends) = (self.clone(), s.clone(), sends.clone());
+            let first = move || {
+                sends.store(true, Ordering::SeqCst);
+                let again = {
+                    let mut i = s.inner.lock().unwrap();
+                    let again = i.state == RState::Reconnecting;
+                    if again {
+                        i.state = RState::Running;
+                        i.error = None;
+                    }
+                    again
+                };
+                if again {
+                    p.emit_status();
+                }
+            };
             std::thread::Builder::new()
                 .name("prmp-radio-pipe".into())
-                .spawn(move || pump(reader, tx, stop, done))
+                .spawn(move || pump(reader, tx, stop, done, first))
                 .expect("spawn pipe reader")
         };
         let finish = |pump: std::thread::JoinHandle<()>| {
@@ -485,10 +500,10 @@ impl Player {
         };
         // Nothing heard for a while: this attempt failed.
         let stall = {
-            let (m, s) = (mpv.clone(), s.clone());
+            let m = mpv.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(START_TIMEOUT).await;
-                if !s.inner.lock().unwrap().heard && !m.has_exited() {
+                if !sends.load(Ordering::SeqCst) && !m.has_exited() {
                     m.give_up("no sound from the stream").await;
                 }
             })
@@ -578,8 +593,10 @@ fn open_pipe(path: &Path) -> std::io::Result<OwnedFd> {
 }
 
 /// Read the pipe into the engine until the session stops, or this run of
-/// mpv is over (`done`) and the pipe is empty.
-fn pump(fd: OwnedFd, tx: LiveSender, stop: Arc<AtomicBool>, done: Arc<AtomicBool>) {
+/// mpv is over (`done`) and the pipe is empty. `first` is called when the
+/// first sound comes.
+fn pump(fd: OwnedFd, tx: LiveSender, stop: Arc<AtomicBool>, done: Arc<AtomicBool>, first: impl FnOnce()) {
+    let mut first = Some(first);
     let mut frames = F32Frames::default();
     let mut buf = vec![0u8; 64 * 1024];
     while !stop.load(Ordering::SeqCst) {
@@ -598,6 +615,9 @@ fn pump(fd: OwnedFd, tx: LiveSender, stop: Arc<AtomicBool>, done: Arc<AtomicBool
                 return;
             }
             continue;
+        }
+        if let Some(f) = first.take() {
+            f();
         }
         let mut block = frames.push(&buf[..n as usize]);
         // Waits while the engine is behind (that paces mpv), looking at
@@ -754,7 +774,7 @@ mod tests {
         let (stop, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let pumping = {
             let (stop, done) = (stop.clone(), done.clone());
-            std::thread::spawn(move || pump(reader, tx, stop, done))
+            std::thread::spawn(move || pump(reader, tx, stop, done, || {}))
         };
         let socket = tmp.path().join("mpv.sock");
         let spec = Spec {

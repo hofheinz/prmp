@@ -10,6 +10,7 @@
 //! carries. The server speaks TLS 1.3 only, with ALPN `h2` and
 //! `http/1.1`.
 
+use crate::files::{self, Keep};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::path::Path;
 use std::sync::Arc;
@@ -27,7 +28,8 @@ impl Identity {
         let tls = dir.join("tls");
         let cert_path = tls.join("cert.der");
         let key_path = tls.join("key.der");
-        if !(cert_path.exists() && key_path.exists()) {
+        // The certificate is written last: without it no app was paired yet.
+        if !cert_path.exists() {
             std::fs::create_dir_all(&tls)?;
             set_mode(&tls, 0o700)?;
             let host = hostname().unwrap_or_else(|| "prmp".into());
@@ -37,10 +39,16 @@ impl Identity {
             params.not_after = rcgen::date_time_ymd(2075, 1, 1);
             let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
             let cert = params.self_signed(&key)?;
-            write_private(&key_path, &key.serialize_der())?;
-            std::fs::write(&cert_path, cert.der().as_ref())?;
+            files::write(&key_path, &key.serialize_der(), Keep::Secret)?;
+            files::write(&cert_path, cert.der().as_ref(), Keep::Settings)?;
             tracing::info!("created TLS certificate for {host}");
         }
+        anyhow::ensure!(
+            key_path.exists(),
+            "{} is missing: put it back from a backup, or remove {} too for a new certificate (every app must then be paired again)",
+            key_path.display(),
+            cert_path.display()
+        );
         let cert_der = std::fs::read(&cert_path)?;
         let key_der = std::fs::read(&key_path)?;
         let fingerprint = crate::auth::sha256_hex(&cert_der);
@@ -83,13 +91,6 @@ fn set_mode(p: &Path, mode: u32) -> std::io::Result<()> {
     std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode))
 }
 
-fn write_private(p: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)?;
-    f.write_all(data)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +107,13 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(dir.path().join("tls/key.der")).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        // A key without its certificate (the power went in between): both
+        // are made again. The other way round, say so.
+        std::fs::remove_file(dir.path().join("tls/cert.der")).unwrap();
+        let c = Identity::load_or_create(dir.path()).unwrap();
+        assert_ne!(a.fingerprint, c.fingerprint);
+        c.server_config().unwrap();
+        std::fs::remove_file(dir.path().join("tls/key.der")).unwrap();
+        assert!(Identity::load_or_create(dir.path()).is_err_and(|e| e.to_string().contains("key.der is missing")));
     }
 }

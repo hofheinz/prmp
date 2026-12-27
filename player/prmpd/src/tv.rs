@@ -240,6 +240,19 @@ fn order(tx: &Transaction) -> rusqlite::Result<Vec<(i64, String)>> {
     q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
 }
 
+/// Add a channel at `position`: its id. An id is never given twice (0.8.57;
+/// before, a new channel could get a removed one's, and with it its
+/// programmes, planned recordings and remote keys).
+fn insert(tx: &Transaction, position: i64, e: &Entry) -> rusqlite::Result<i64> {
+    let id: i64 = tx.query_row("SELECT CAST(value AS INTEGER) FROM kv WHERE key = 'next_id'", [], |r| r.get(0))?;
+    tx.execute("UPDATE kv SET value = ?1 WHERE key = 'next_id'", [(id + 1).to_string()])?;
+    tx.execute(
+        "INSERT INTO channels(id, position, name, url, logo, grp, epg_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![id, position, e.name, e.url, e.logo, e.group, e.epg_id],
+    )?;
+    Ok(id)
+}
+
 /// Note that names or guide ids changed (the guide is matched again).
 fn touch(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute("INSERT OR REPLACE INTO kv(key, value) VALUES('changed', ?1)", [crate::tv_guide::now().to_string()])?;
@@ -272,6 +285,10 @@ impl Channels {
         if !has {
             conn.execute_batch("ALTER TABLE channels ADD COLUMN epg_id TEXT")?;
         }
+        conn.execute(
+            "INSERT OR IGNORE INTO kv(key, value) SELECT 'next_id', COALESCE(MAX(id), 0) + 1 FROM channels",
+            [],
+        )?;
         Ok(Channels {
             conn: Mutex::new(conn),
             arrived: Mutex::new(None),
@@ -356,11 +373,7 @@ impl Channels {
                     stats.kept += 1;
                 }
                 None => {
-                    tx.execute(
-                        "INSERT INTO channels(position, name, url, logo, grp, epg_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-                        params![pos as i64, e.name, e.url, e.logo, e.group, e.epg_id],
-                    )?;
-                    keep.push(tx.last_insert_rowid());
+                    keep.push(insert(&tx, pos as i64, e)?);
                     stats.added += 1;
                 }
             }
@@ -373,6 +386,8 @@ impl Channels {
         }
         touch(&tx)?;
         tx.commit()?;
+        drop(conn);
+        self.guide.keep_only(&keep)?;
         self.source.list_changed();
         Ok(stats)
     }
@@ -390,10 +405,7 @@ impl Channels {
             } else if urls.len() >= MAX_CHANNELS {
                 stats.skipped += 1;
             } else {
-                tx.execute(
-                    "INSERT INTO channels(position, name, url, logo, grp, epg_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![urls.len() as i64, e.name, e.url, e.logo, e.group, e.epg_id],
-                )?;
+                insert(&tx, urls.len() as i64, e)?;
                 urls.push(e.url.clone());
                 stats.added += 1;
             }
@@ -417,11 +429,7 @@ impl Channels {
         if old.len() >= MAX_CHANNELS {
             return bad(format!("the list has {MAX_CHANNELS} channels, the most it can have"));
         }
-        tx.execute(
-            "INSERT INTO channels(position, name, url, logo, grp, epg_id) VALUES(0, ?1, ?2, ?3, ?4, ?5)",
-            params![e.name, e.url, e.logo, e.group, e.epg_id],
-        )?;
-        let id = tx.last_insert_rowid();
+        let id = insert(&tx, 0, e)?;
         let mut ids: Vec<i64> = old.into_iter().map(|(id, _)| id).collect();
         ids.insert(at.unwrap_or(ids.len()).min(ids.len()), id);
         renumber(&tx, &ids)?;
@@ -470,16 +478,19 @@ impl Channels {
         Ok(())
     }
 
-    /// Returns false if there is no such channel.
-    pub fn set_hidden(&self, id: i64, hidden: bool) -> anyhow::Result<bool> {
-        let conn = self.conn.lock().unwrap();
-        Ok(conn.execute("UPDATE channels SET hidden = ?2 WHERE id = ?1", params![id, hidden as i64])? > 0)
+    /// Take a channel out of the list, and its programmes out of the
+    /// guide; returns false if there is none.
+    pub fn remove(&self, id: i64) -> anyhow::Result<bool> {
+        if self.conn.lock().unwrap().execute("DELETE FROM channels WHERE id = ?1", [id])? == 0 {
+            return Ok(false);
+        }
+        self.guide.keep_only(&self.ids()?)?;
+        Ok(true)
     }
 
-    /// Take a channel out of the list; returns false if there is none.
-    pub fn remove(&self, id: i64) -> anyhow::Result<bool> {
-        let conn = self.conn.lock().unwrap();
-        Ok(conn.execute("DELETE FROM channels WHERE id = ?1", [id])? > 0)
+    /// The ids of all channels.
+    pub fn ids(&self) -> anyhow::Result<Vec<i64>> {
+        Ok(self.list()?.into_iter().map(|c| c.id).collect())
     }
 
     /// Move a channel to list place `to` (from 0, counted without it; past
@@ -597,7 +608,7 @@ http://192.168.1.5:8001/1:0:19:1
         let l = ch.list().unwrap();
         assert_eq!(l.iter().map(|c| c.number).collect::<Vec<_>>(), [1, 2, 3]);
         // Hide the second: numbers close up, stepping skips it.
-        assert!(ch.set_hidden(l[1].id, true).unwrap());
+        assert!(ch.edit(l[1].id, Edit { hidden: Some(true), ..Edit::default() }).is_ok());
         let l = ch.list().unwrap();
         assert_eq!(l.iter().map(|c| c.number).collect::<Vec<_>>(), [1, 0, 2]);
         assert_eq!(ch.by_number(2).unwrap().unwrap().name, "News 24");
@@ -748,6 +759,13 @@ rtsp://192.168.178.1:554/?avm=1&freq=450&bw=8&msys=dvbc&mtype=256qam&sr=6900&spe
         // Removed.
         assert!(ch.remove(id).unwrap());
         assert!(!ch.remove(id).unwrap());
+        // Its id is not given again.
+        let last = ch.ids().unwrap().into_iter().max().unwrap();
+        let new = ch.add(&entry("New", "http://192.0.2.7/new", None, None, None).unwrap(), None).unwrap();
+        assert!(new > last && new > id);
+        assert!(ch.remove(new).unwrap());
+        assert_eq!(ch.add(&entry("New", "http://192.0.2.7/new", None, None, None).unwrap(), None).unwrap(), new + 1);
+        assert!(ch.remove(new + 1).unwrap());
         assert_eq!(names(&ch), ["SRF 1 HD", "Fallback Name", "News 24", "Das Erste HD", "ZDF HD"]);
         // Replaced by the FRITZ!Box's list alone: its channels keep their ids,
         // and a guide ID paired by hand (the playlist has none).

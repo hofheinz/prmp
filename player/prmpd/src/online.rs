@@ -10,6 +10,7 @@
 //! http(s) URLs are accepted.
 
 use crate::config::OnlineVideoConfig;
+use crate::files::{self, Keep};
 use crate::video::picture::Source;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -486,7 +487,7 @@ impl Cookies {
     /// or if it cannot be read (logged).
     pub fn copy_to(&self, to: &Path) -> Option<PathBuf> {
         let from = self.source.as_ref()?;
-        match std::fs::read(from).and_then(|data| write_private(to, &data)) {
+        match std::fs::read(from).and_then(|data| files::write(to, &data, Keep::Secret)) {
             Ok(()) => Some(to.to_path_buf()),
             Err(e) => {
                 tracing::warn!("online: cookie file {}: {e}", from.display());
@@ -609,18 +610,6 @@ impl YtDlp {
     pub async fn playlist(&self, url: &str) -> Result<(Item, Vec<Item>), OnlineError> {
         playlist_videos(self.resolve(url).await?)
     }
-}
-
-/// Replace the file at `p` with `data`, readable only by us (it holds
-/// signed stream addresses).
-fn write_private(p: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let tmp = p.with_extension("tmp");
-    let _ = std::fs::remove_file(&tmp);
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
-    f.write_all(data)?;
-    std::fs::rename(&tmp, p)
 }
 
 /// An online playlist and its videos (playlists in it, as a channel's
@@ -1129,7 +1118,7 @@ impl Online {
         let path = self.ytdlp.cache_dir.join(LOOKED_UP);
         let json = serde_json::to_vec(&v).ok()?;
         let p = path.clone();
-        let written = tokio::task::spawn_blocking(move || write_private(&p, &json)).await;
+        let written = tokio::task::spawn_blocking(move || files::write(&p, &json, Keep::Secret)).await;
         if let Err(e) = written.map_err(std::io::Error::other).and_then(|r| r) {
             tracing::info!("online: {}: {e}", path.display());
             return None;
@@ -1693,8 +1682,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join(LOOKED_UP);
-        write_private(&p, b"{}").unwrap();
-        write_private(&p, b"{\"a\":1}").unwrap();
+        files::write(&p, b"{}", Keep::Secret).unwrap();
+        files::write(&p, b"{\"a\":1}", Keep::Secret).unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"{\"a\":1}");
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
     }

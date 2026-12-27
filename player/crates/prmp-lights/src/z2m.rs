@@ -608,6 +608,11 @@ impl Z2m {
         }
     }
 
+    /// Whether one of the lights `names` is on, as last reported.
+    pub fn any_on(&self, names: &[String]) -> bool {
+        names.iter().any(|n| self.state(n).is_some_and(|s| s["state"] == "ON"))
+    }
+
     /// Seconds left in which new devices may join.
     pub fn permit_join_left(&self) -> u32 {
         match &self.inner {

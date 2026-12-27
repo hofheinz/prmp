@@ -8,6 +8,7 @@
 
 use super::{LightsCtl, LightsError, Res, bad};
 use prmp_lights::RoutineRun;
+use prmp_lights::atmosphere::Atmosphere;
 use prmp_lights::routine::{self, Action, Date, FadeKind, FadeLight, FadeRun, Routine, Zone};
 use prmp_lights::z2m::restore_payload;
 use serde::Deserialize;
@@ -37,8 +38,18 @@ pub(super) struct Active {
     pub off_ms: Option<i64>,
     /// The fade (none for switching).
     pub fade: Option<FadeKind>,
-    /// A try: the lights as they were (by name), put back after it.
-    pub restore: Option<BTreeMap<String, Value>>,
+    /// A try: what the rooms were like, put back after it.
+    pub restore: Option<Before>,
+}
+
+/// What a try's rooms were like before it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Before {
+    /// The lights as `set` payloads, by name (of rooms without an
+    /// atmosphere: one that ran takes its lights up again).
+    lights: BTreeMap<String, Value>,
+    /// Each room's atmosphere, and the scene last recalled there.
+    rooms: BTreeMap<u32, (Option<Atmosphere>, Option<u32>)>,
 }
 
 impl Active {
@@ -253,11 +264,11 @@ impl LightsCtl {
     pub fn stop_routine(&self, id: u32) -> bool {
         let Some(a) = self.runs.lock().unwrap().remove(&id) else { return false };
         tracing::info!("lights: routine {id} stopped");
-        if let Some(states) = &a.restore {
-            self.put_back(states);
-        }
         self.save_runs();
         self.apply_fades();
+        if let Some(before) = &a.restore {
+            self.put_back(before);
+        }
         self.emit(json!({"type": "lights"}));
         true
     }
@@ -265,10 +276,12 @@ impl LightsCtl {
     /// Begin a run from `start_ms` (may be past: a fade under way) to
     /// `end_ms`.
     fn begin(&self, r: &Routine, start_ms: i64, end_ms: i64, try_it: bool) -> Res<()> {
+        let Some(&room) = r.rooms.first() else { return bad("the routine has no room") };
         // One run per room: another routine's there stops.
         self.stop_runs_in(&r.rooms, Some(r.id));
-        self.runs.lock().unwrap().remove(&r.id);
-        let restore = try_it.then(|| self.capture_rooms(&r.rooms));
+        // Tried again while a try is under way: what was before the first.
+        let tried = self.runs.lock().unwrap().remove(&r.id).filter(|a| a.rooms == r.rooms).and_then(|a| a.restore);
+        let restore = try_it.then(|| tried.unwrap_or_else(|| self.capture_rooms(&r.rooms)));
         let fade = match &r.action {
             Action::WakeUp { brightness, color_temp, start_brightness, .. } => {
                 Some(FadeKind::WakeUp { from: *start_brightness, to: *brightness, mired: *color_temp })
@@ -282,7 +295,7 @@ impl LightsCtl {
             }
         }
         match &r.action {
-            Action::Scene { scene } => self.send_scene(r.rooms[0], *scene)?,
+            Action::Scene { scene } => self.send_scene(room, *scene)?,
             Action::Atmosphere { palette } => {
                 for g in &r.rooms {
                     self.start_atmosphere(*g, palette, None, None, None)?;
@@ -305,22 +318,54 @@ impl LightsCtl {
         Ok(())
     }
 
-    /// The rooms' lights as they are now, as `set` payloads by name.
-    fn capture_rooms(&self, rooms: &[u32]) -> BTreeMap<String, Value> {
+    /// The rooms as they are now.
+    fn capture_rooms(&self, rooms: &[u32]) -> Before {
+        let setup = self.setup();
+        let scenes = self.current_scene.lock().unwrap().clone();
+        let rooms: BTreeMap<u32, _> =
+            rooms.iter().map(|g| (*g, (setup.meta(*g).atmosphere, scenes.get(g).copied()))).collect();
+        let still: Vec<u32> = rooms.iter().filter(|(_, (a, _))| a.is_none()).map(|(g, _)| *g).collect();
         let z = self.lights.z2m();
-        self.room_lights(rooms)
+        let lights = self
+            .room_lights(&still)
             .into_iter()
             .filter_map(|n| {
                 let mut p = restore_payload(&z.state(&n)?)?;
                 p["transition"] = 1.0.into();
                 Some((n, p))
             })
-            .collect()
+            .collect();
+        Before { lights, rooms }
     }
 
-    fn put_back(&self, states: &BTreeMap<String, Value>) {
+    /// Put the rooms back as they were before a try, an atmosphere that ran
+    /// there included.
+    fn put_back(&self, before: &Before) {
+        let r = self.change_setup(|s| {
+            for (g, (atmosphere, _)) in &before.rooms {
+                if s.is_room(*g) {
+                    s.meta_mut(*g).atmosphere = atmosphere.clone();
+                }
+            }
+            // A palette deleted meanwhile.
+            s.tidy();
+            Ok(())
+        });
+        if let Err(e) = r {
+            tracing::warn!("lights: {e}");
+        }
+        {
+            let mut scenes = self.current_scene.lock().unwrap();
+            for (g, (_, scene)) in &before.rooms {
+                match scene {
+                    Some(s) => scenes.insert(*g, *s),
+                    None => scenes.remove(g),
+                };
+            }
+        }
+        self.apply_atmospheres();
         let z = self.lights.z2m();
-        for (name, p) in states {
+        for (name, p) in &before.lights {
             z.set(name, p);
         }
     }
@@ -538,10 +583,7 @@ impl LightsCtl {
                 tracing::info!("lights: routine {} ({}) skipped this time", r.id, r.name);
                 continue;
             }
-            let z = self.lights.z2m();
-            if r.only_if_off
-                && self.room_lights(&r.rooms).iter().any(|n| z.state(n).is_some_and(|s| s["state"] == "ON"))
-            {
+            if r.only_if_off && self.lights.z2m().any_on(&self.room_lights(&r.rooms)) {
                 tracing::info!("lights: routine {} ({}) not started: lights are on", r.id, r.name);
                 continue;
             }
@@ -558,10 +600,10 @@ impl LightsCtl {
         // go off if asked.
         let runs = self.runs.lock().unwrap().clone();
         for a in runs.values() {
-            if let Some(states) = &a.restore {
+            if let Some(before) = &a.restore {
                 if now >= a.end_ms + 3000 {
                     self.runs.lock().unwrap().remove(&a.routine);
-                    self.put_back(states);
+                    self.put_back(before);
                     changed = true;
                 }
                 continue;

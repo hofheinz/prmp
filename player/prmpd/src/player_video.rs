@@ -165,6 +165,8 @@ impl Player {
             Err(e) => {
                 self.display.acquire();
                 self.after_video();
+                self.power.playback_idle();
+                self.emit_status();
                 return Err(PlayerError::Video(format!("{}: {e}", video.title)));
             }
         };
@@ -295,7 +297,7 @@ impl Player {
                         drop(cur);
                         a = next;
                         tried_other = true;
-                        self.emit(json!({"type": "videos", "changed": a.video.id}));
+                        self.position_event(&a);
                         self.emit_status();
                         continue;
                     }
@@ -339,7 +341,10 @@ impl Player {
                     break;
                 }
             }
-            self.video_finished(&videos, &a, &fin);
+            // Ended by someone: `video_end` does the rest.
+            if !stopping {
+                self.video_finished(&videos, &a, &fin);
+            }
             break;
         }
     }
@@ -405,8 +410,8 @@ impl Player {
     fn video_finished(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
         self.screen_guide_forget(&a.mpv);
         self.video_record(videos, a, fin);
-        if fin.started {
-        } else if !a.stopping.load(Ordering::SeqCst) {
+        self.position_event(a);
+        if !fin.started && !a.stopping.load(Ordering::SeqCst) {
             let msg = fin.not_played();
             tracing::warn!("{}: {msg}", a.video.path);
             self.emit(json!({"type": "error", "code": "video_error", "message": format!("{}: {msg}", a.video.title)}));
@@ -420,14 +425,17 @@ impl Player {
             self.display.acquire();
             self.after_video();
             self.power.playback_idle();
-            if a.recording.is_some() {
-                self.emit(json!({"type": "recordings"}));
-            } else if a.online.is_some() {
-                self.emit(json!({"type": "online", "what": "history"}));
-            } else if a.channel.is_none() {
-                self.emit(json!({"type": "videos", "changed": a.video.id}));
-            }
             self.emit_status();
+        }
+    }
+
+    /// Say where a stored video's new position is to be read again
+    /// (an online video's is told as it is saved).
+    fn position_event(&self, a: &Active) {
+        if a.recording.is_some() {
+            self.emit(json!({"type": "recordings"}));
+        } else if a.channel.is_none() && a.online.is_none() && a.web.is_none() {
+            self.emit(json!({"type": "videos", "changed": a.video.id}));
         }
     }
 
@@ -454,7 +462,6 @@ impl Player {
             self.display.acquire();
             self.after_video();
             self.power.playback_idle();
-            self.emit(json!({"type": "videos"}));
             self.emit_status();
         }
     }

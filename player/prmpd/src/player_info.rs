@@ -53,26 +53,6 @@ fn info_key(code: u8, pages: usize) -> Option<Key> {
     })
 }
 
-/// Whether an unassigned key does its work while the page stays.
-pub(super) fn beside_the_page(m: &keys_ctl::Meaning) -> bool {
-    m.act.is_none()
-        && matches!(
-            m.key,
-            crate::keys::Key::Cec(
-                key::PLAY
-                    | key::PAUSE
-                    | key::PAUSE_PLAY_FUNCTION
-                    | key::FORWARD
-                    | key::FAST_FORWARD
-                    | key::BACKWARD
-                    | key::REWIND
-                    | key::POWER_OFF_FUNCTION
-                    | key::POWER_ON_FUNCTION
-                    | crate::keys::POWER_TOGGLE
-            )
-        )
-}
-
 /// A message on the black screen, in the style of the pages' own: a
 /// heading, a text and perhaps a level for a bar. False: there is no black
 /// screen now. Takes a while: not on the runtime's threads.
@@ -214,10 +194,7 @@ impl Player {
         }
         self.info_poke.notify_one();
         self.guide_menu(false);
-        // The idle time counts from now if nothing plays.
-        if !self.something_plays() {
-            self.power.playback_idle();
-        }
+        self.idle_from_now();
         self.emit_status();
     }
 
@@ -435,11 +412,11 @@ mod tests {
             key: crate::keys::Key::Cec(c),
             act: a.map(|a| crate::actions::Do::parse(a).unwrap()),
         };
-        assert!(beside_the_page(&m(key::PAUSE, None)) && !beside_the_page(&m(key::PAUSE, Some("guide"))));
-        assert!(!beside_the_page(&m(key::STOP, None)) && !beside_the_page(&m(key::F2_RED, None)));
+        assert!(m(key::PAUSE, None).beside() && !m(key::PAUSE, Some("guide")).beside());
+        assert!(!m(key::STOP, None).beside() && !m(key::F2_RED, None).beside());
         // Assigned: as the list of actions says.
         for (a, stays) in [("seek_back", true), ("lights:Kitchen", true), ("guide", false), ("stop", false)] {
-            assert_eq!(m(key::F2_RED, Some(a)).act.unwrap().action.beside, stays, "{a}");
+            assert_eq!(m(key::F2_RED, Some(a)).beside(), stays, "{a}");
         }
     }
 }

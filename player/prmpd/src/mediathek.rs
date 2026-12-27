@@ -372,9 +372,11 @@ impl Mediathek {
         let mut k = self.kept.lock().unwrap();
         match found {
             Ok(Some(p)) => {
-                k.bytes += p.bytes.len();
-                k.order.push_back(page.to_string());
-                k.pictures.insert(page.to_string(), p.clone());
+                // (Two may have asked for it at the same time.)
+                if k.pictures.insert(page.to_string(), p.clone()).is_none() {
+                    k.bytes += p.bytes.len();
+                    k.order.push_back(page.to_string());
+                }
                 while k.order.len() > PICTURES_KEPT || k.bytes > PICTURE_BYTES_KEPT {
                     let Some(old) = k.order.pop_front() else { break };
                     if let Some(o) = k.pictures.remove(&old) {

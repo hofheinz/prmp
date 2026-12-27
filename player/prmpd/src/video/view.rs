@@ -65,6 +65,20 @@ pub fn pick<'a>(values: &[&'a str], current: &str, value: &str) -> Option<&'a st
     values.iter().find(|v| **v == value).copied()
 }
 
+/// The value of a picture setting as the TV shows it, in the app's words.
+pub fn value_name<'a>(what: &str, value: &'a str, lang: crate::screen_guide::Lang) -> &'a str {
+    let w = lang.words();
+    match (what, value) {
+        ("aspect", "auto") => "original",
+        (_, "no") => w.off,
+        (_, "yes") => w.on,
+        (_, "fast") => w.fast,
+        (_, "high") => w.high,
+        (_, "normal") => w.normal,
+        (_, v) => v,
+    }
+}
+
 /// mpv's value for an aspect setting.
 pub fn aspect_property(aspect: &str) -> &str {
     match aspect {
@@ -152,6 +166,22 @@ pub fn judge(w: i64, h: i64, dar: f64, f: Found) -> Option<Found> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn values_have_words() {
+        use crate::screen_guide::Lang;
+        for (what, values) in
+            [("deinterlace", DEINTERLACE), ("aspect", ASPECTS), ("zoom", ZOOMS), ("quality", QUALITIES)]
+        {
+            for v in values {
+                let name = value_name(what, v, Lang::De);
+                assert!(!["yes", "no", "fast", "high"].contains(&name), "{what} {v}: {name}");
+            }
+        }
+        assert_eq!(value_name("quality", "high", Lang::De), "hoch");
+        assert_eq!(value_name("aspect", "auto", Lang::En), "original");
+        assert_eq!(value_name("aspect", "16:9", Lang::En), "16:9");
+    }
 
     #[test]
     fn settings_cycle() {

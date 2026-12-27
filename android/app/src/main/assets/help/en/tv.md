@@ -81,7 +81,7 @@ While a channel plays, **OK** on the TV remote shows the channels on the TV with
 - Below the list are the chosen programme's time, the start of its description, and what follows.
 - **Info** or the **yellow** key shows everything the TV guide has about the chosen programme: the whole description, the genre, the year, the people in it, and whether it has subtitles or an audio description. **Up** and **down** scroll. Below are the buttons **Watch** (or **Go to channel**) and **Record**: **left** and **right** choose one and go on to the channel's programme before or after, **OK** presses it. **Back** leads to the list again. How much there is, and for how many days, depends on the TV guide's source. What is over stays for about a day.
 - **OK** switches to the chosen channel, also from a later programme. **Back** (or **Exit**) leads from another time back to now, then closes the guide. Most other keys close it too. It also closes by itself: after half a minute, after a minute at another time or with one channel's programmes, and after 3 minutes with a description.
-- The remote's guide key opens it too, where the TV passes that key on (on Samsung TVs, the channel list key). It also starts live TV if nothing plays. In [Settings](settings) → TV & video → **Remote control keys**, any key can be set to *TV guide on the TV* as well.
+- The remote's guide key opens it too, where the TV passes that key on (on Samsung TVs, the channel list key), and closes both guides. It also starts live TV if nothing plays. In [Settings](settings) → TV & video → **Remote control keys**, any key can be set to *TV guide on the TV* as well.
 
 Its few words are in German if the preferred audio language in the player's configuration (**[mpv] audio_languages**) is German. Without a TV guide (see below) it shows only the channels.
 
@@ -124,7 +124,7 @@ The broadcasters send a guide along with their channels in the cable signal, usu
 - **Details from the cable signal** in [Settings](settings) → TV & video → **TV guide** switches it off and on (on by default).
 
 ## Recording
-With recording set up on the player, the TV guide has a record button next to every programme, and Now playing has one for the programme on air. On the TV, the red key records the programme chosen in the guide. See [Recordings](recordings).
+With recording set up on the player, the TV guide has a record button next to every programme, and Now playing has one for the programme on air. On the TV, the red key records the programme chosen in the guide, and the record key the programme on air. See [Recordings](recordings).
 
 ## No picture?
 If a channel shows "no signal", the stream does not reach the player.

@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 
 /// Cover file names, in order of preference (case-insensitive).
@@ -217,6 +217,8 @@ struct Scanner<'a> {
     /// Library paths of the tracks of each file.
     by_file: HashMap<String, Vec<String>>,
     seen: HashSet<String>,
+    /// Folders that could not be read: what is known of them stays.
+    unread: Vec<PathBuf>,
     stats: ScanStats,
     in_batch: usize,
     progress: &'a (dyn Fn(ScanProgress) + Sync),
@@ -250,6 +252,7 @@ impl Scanner<'_> {
             Err(e) => {
                 tracing::warn!("cannot read {}: {e}", dir.display());
                 self.stats.errors += 1;
+                self.unread.push(dir.to_path_buf());
                 return Ok(());
             }
         };
@@ -555,6 +558,7 @@ impl Library {
             existing,
             by_file,
             seen: HashSet::new(),
+            unread: Vec::new(),
             stats: ScanStats::default(),
             in_batch: 0,
             progress,
@@ -572,7 +576,9 @@ impl Library {
         if sc.in_batch > 0 {
             sc.conn.execute_batch("COMMIT")?;
         }
-        let removed: Vec<i64> = sc.existing.iter().filter(|(p, _)| !sc.seen.contains(*p)).map(|(_, e)| e.id).collect();
+        let unread = |p: &str| sc.unread.iter().any(|d| root.join(p).starts_with(d));
+        let gone = |p: &str| !sc.seen.contains(p) && !unread(p);
+        let removed: Vec<i64> = sc.existing.iter().filter(|(p, _)| gone(p)).map(|(_, e)| e.id).collect();
         sc.conn.execute_batch("BEGIN")?;
         for id in &removed {
             sc.conn.execute("DELETE FROM tracks WHERE id = ?1", [id])?;

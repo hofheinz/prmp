@@ -143,4 +143,14 @@ class GuideLayoutTest {
         assertEquals(listOf("Eins", "Eins HD", "Zwei"), headNames(listOf("Eins", "Eins HD", "Zwei UHD")))
         assertFalse(headNames(listOf("Kanal 4K")).first().contains("4K"))
     }
+
+    /** Yesterday is not today (until 0.8.57 it was called that), also where the clocks change. */
+    @Test
+    fun daysFromToday() {
+        val day = 86400L
+        val hour = 3600L
+        for (n in -3L..3L) for (change in listOf(-hour, 0L, hour)) {
+            assertEquals(n, daysBetween(1_000_000, 1_000_000 + n * day + if (n == 0L) 0 else change))
+        }
+    }
 }

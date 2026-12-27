@@ -596,7 +596,7 @@ enum TvCmd {
         #[arg(long)]
         sub: Option<u16>,
         /// Show the page on the TV (over the channel playing).
-        #[arg(long, conflicts_with = "hide")]
+        #[arg(long, conflicts_with_all = ["hide", "channel"])]
         show: bool,
         /// With --show: over the picture instead of on black.
         #[arg(long, requires = "show")]
@@ -959,12 +959,6 @@ impl RoleArg {
     }
 }
 
-/// The channel meant by `spec` (number, name or part of it).
-fn tv_channel(socket: &PathBuf, spec: &str) -> anyhow::Result<Value> {
-    let r = request(socket, "GET", "/admin/api/tv/channels")?;
-    control::pick_channel(r["channels"].as_array().map(Vec::as_slice).unwrap_or_default(), spec)
-}
-
 /// An information page's item in a few words.
 fn info_item(i: &Value) -> String {
     let place = i["place"]["name"].as_str().unwrap_or("?");
@@ -1025,6 +1019,10 @@ fn request_bytes(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> any
         if let Ok(e) = serde_json::from_str::<Value>(&body)
             && let (Some(code), Some(msg)) = (e["error"].as_str(), e["message"].as_str())
         {
+            // Every command that can meet it has the option.
+            if code == "tv_in_use" {
+                bail!("the TV shows another source; add --force to switch it to the player");
+            }
             bail!("{msg} ({code}, {status})");
         }
         bail!("{status}: {}", body.trim());
@@ -1111,16 +1109,43 @@ fn station_line(s: &Value) -> String {
     if parts.is_empty() { name.to_string() } else { format!("{name}  ({})", parts.join(" · ")) }
 }
 
-/// Unix seconds as local date and time (by the system's `date`), else as they are.
+/// Unix seconds as local date and time.
 fn when(t: &Value) -> String {
-    let Some(t) = t.as_i64() else { return "-".into() };
-    std::process::Command::new("date")
-        .args(["-d", &format!("@{t}"), "+%Y-%m-%d %H:%M"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| t.to_string())
+    t.as_i64().map_or_else(|| "-".into(), control::fmt_time)
+}
+
+/// Follow a job of the player ("all missing …") from `st` on, reading it at
+/// `path` once a second, and say how it goes and ends. An error if it
+/// stopped early.
+fn follow_job(socket: &PathBuf, path: &str, mut st: Value) -> anyhow::Result<()> {
+    let mut last = String::new();
+    loop {
+        let without = match st["not_found"].as_u64() {
+            Some(n) if n > 0 => format!(", {n} without"),
+            _ => String::new(),
+        };
+        let line =
+            format!("  {} of {} ({} found{without}, {} failed)", st["done"], st["total"], st["found"], st["failed"]);
+        if line != last {
+            println!("{line}");
+            last = line;
+        }
+        if st["running"] != true {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        st = request(socket, "GET", path)?;
+    }
+    for f in st["failures"].as_array().into_iter().flatten() {
+        let name = f["name"].as_str().or(f["title"].as_str()).unwrap_or("?");
+        let id = f["id"].as_i64().map(|i| format!(" ({i})")).unwrap_or_default();
+        println!("  {name}{id}: {}", f["error"].as_str().unwrap_or("?"));
+    }
+    if let Some(e) = st["error"].as_str() {
+        bail!("stopped: {e}");
+    }
+    println!("{}", if st["cancelled"] == true { "Cancelled." } else { "Done." });
+    Ok(())
 }
 
 /// The routines (`GET /lights/routines`), readably.
@@ -1597,14 +1622,12 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::Play { force } => {
             let body = serde_json::json!({"force": force});
-            let st = request_with(&args.socket, "POST", "/admin/api/player/play", body.to_string().as_bytes())
-                .map_err(control::tv_in_use)?;
+            let st = request_with(&args.socket, "POST", "/admin/api/player/play", body.to_string().as_bytes())?;
             println!("{}", control::now_line(&st));
         }
         Cmd::Toggle { force } => {
             let body = serde_json::json!({"force": force});
-            let st = request_with(&args.socket, "POST", "/admin/api/player/toggle", body.to_string().as_bytes())
-                .map_err(control::tv_in_use)?;
+            let st = request_with(&args.socket, "POST", "/admin/api/player/toggle", body.to_string().as_bytes())?;
             println!("{}", control::now_line(&st));
         }
         Cmd::Pause | Cmd::Stop | Cmd::Next | Cmd::Previous => {
@@ -1666,8 +1689,7 @@ fn main() -> anyhow::Result<()> {
                 "POST",
                 &format!("/admin/api/recordings/{id}/play"),
                 body.to_string().as_bytes(),
-            )
-            .map_err(control::tv_in_use)?;
+            )?;
             println!("{}", control::now_line(&st));
         }
         Cmd::Video(VideoCmd::List { words }) => {
@@ -1680,8 +1702,7 @@ fn main() -> anyhow::Result<()> {
                 "POST",
                 &format!("/admin/api/videos/{id}/play"),
                 body.to_string().as_bytes(),
-            )
-            .map_err(control::tv_in_use)?;
+            )?;
             println!("{}", control::now_line(&st));
         }
         Cmd::LiveTv(TvCmd::Play { channel, force }) => control::watch(&args.socket, &channel, force)?,
@@ -1699,7 +1720,7 @@ fn main() -> anyhow::Result<()> {
                     dev["id"],
                     dev["role"].as_str().unwrap_or("?"),
                     dev["name"].as_str().unwrap_or("?"),
-                    dev["last_seen"].as_i64().map(|t| format!("{t} (unix time)")).unwrap_or_else(|| "never".into())
+                    dev["last_seen"].as_i64().map_or_else(|| "never".into(), control::fmt_time)
                 );
             }
         }
@@ -1960,35 +1981,10 @@ fn main() -> anyhow::Result<()> {
                 return Ok(());
             }
             let body = serde_json::json!({ "lang": lang }).to_string();
-            let mut st = request_with(&args.socket, "POST", "/admin/api/videos/lookup_missing", body.as_bytes())?;
+            let path = "/admin/api/videos/lookup_missing";
+            let st = request_with(&args.socket, "POST", path, body.as_bytes())?;
             println!("Looking up details (prmpctl video lookup-missing --cancel stops it)…");
-            let mut last = String::new();
-            loop {
-                let line =
-                    format!("  {} of {} ({} found, {} failed)", st["done"], st["total"], st["found"], st["failed"]);
-                if line != last {
-                    println!("{line}");
-                    last = line;
-                }
-                if st["running"] != true {
-                    break;
-                }
-                std::thread::sleep(Duration::from_secs(1));
-                st = request(&args.socket, "GET", "/admin/api/videos/lookup_missing")?;
-            }
-            for f in st["failures"].as_array().into_iter().flatten() {
-                println!(
-                    "  {} ({}): {}",
-                    f["title"].as_str().unwrap_or("?"),
-                    f["id"],
-                    f["error"].as_str().unwrap_or("?")
-                );
-            }
-            match st["error"].as_str() {
-                Some(e) => println!("Stopped: {e}"),
-                None if st["cancelled"] == true => println!("Cancelled."),
-                None => println!("Done."),
-            }
+            follow_job(&args.socket, path, st)?;
         }
         Cmd::Artist(ArtistCmd::Picture { name, mbid, file, remove }) => {
             if remove {
@@ -2026,32 +2022,9 @@ fn main() -> anyhow::Result<()> {
                 println!("Stopping after the current artist.");
                 return Ok(());
             }
-            let mut st = request(&args.socket, "POST", path)?;
+            let st = request(&args.socket, "POST", path)?;
             println!("Looking up pictures (prmpctl artist pictures-missing --cancel stops it)…");
-            let mut last = String::new();
-            loop {
-                let line = format!(
-                    "  {} of {} ({} found, {} without a picture, {} failed)",
-                    st["done"], st["total"], st["found"], st["not_found"], st["failed"]
-                );
-                if line != last {
-                    println!("{line}");
-                    last = line;
-                }
-                if st["running"] != true {
-                    break;
-                }
-                std::thread::sleep(Duration::from_secs(1));
-                st = request(&args.socket, "GET", path)?;
-            }
-            for f in st["failures"].as_array().into_iter().flatten() {
-                println!("  {}: {}", f["name"].as_str().unwrap_or("?"), f["error"].as_str().unwrap_or("?"));
-            }
-            match st["error"].as_str() {
-                Some(e) => println!("Stopped: {e}"),
-                None if st["cancelled"] == true => println!("Cancelled."),
-                None => println!("Done."),
-            }
+            follow_job(&args.socket, path, st)?;
         }
         Cmd::Video(VideoCmd::Search { title, lang }) => {
             let path =
@@ -2205,7 +2178,7 @@ fn main() -> anyhow::Result<()> {
             println!("Added {} as channel {}.", r["channel"]["name"].as_str().unwrap_or("?"), r["channel"]["number"]);
         }
         Cmd::LiveTv(TvCmd::Edit { channel, name, url, group, guide_id, logo }) => {
-            let c = tv_channel(&args.socket, &channel)?;
+            let c = control::channel(&args.socket, &channel)?;
             let mut body = serde_json::json!({});
             for (k, v) in [("name", name), ("url", url), ("group", group), ("epg_id", guide_id), ("logo", logo)] {
                 if let Some(v) = v {
@@ -2226,7 +2199,7 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::LiveTv(TvCmd::Move { channel, place }) => {
             anyhow::ensure!(place >= 1, "places start at 1");
-            let c = tv_channel(&args.socket, &channel)?;
+            let c = control::channel(&args.socket, &channel)?;
             let body = serde_json::json!({"to": place - 1});
             request_with(
                 &args.socket,
@@ -2237,14 +2210,14 @@ fn main() -> anyhow::Result<()> {
             println!("Moved {} to place {place}.", c["name"].as_str().unwrap_or("?"));
         }
         Cmd::LiveTv(TvCmd::Remove { channel }) => {
-            let c = tv_channel(&args.socket, &channel)?;
+            let c = control::channel(&args.socket, &channel)?;
             request(&args.socket, "DELETE", &format!("/admin/api/tv/channels/{}", c["id"]))?;
             println!("Removed {}.", c["name"].as_str().unwrap_or("?"));
         }
         Cmd::LiveTv(cmd @ (TvCmd::Hide { .. } | TvCmd::Show { .. })) => {
             let (TvCmd::Hide { channel } | TvCmd::Show { channel }) = &cmd else { unreachable!() };
             let hide = matches!(cmd, TvCmd::Hide { .. });
-            let c = tv_channel(&args.socket, channel)?;
+            let c = control::channel(&args.socket, channel)?;
             let body = serde_json::json!({"hidden": hide});
             request_with(
                 &args.socket,
@@ -2277,7 +2250,7 @@ fn main() -> anyhow::Result<()> {
                 return Ok(());
             }
             let id = match channel {
-                Some(c) => Some(tv_channel(&args.socket, &c)?["id"].clone()),
+                Some(c) => Some(control::channel(&args.socket, &c)?["id"].clone()),
                 None => None,
             };
             let q = |extra: &str| match &id {
@@ -2364,7 +2337,7 @@ fn main() -> anyhow::Result<()> {
                 print_guide(&r);
             }
             GuideCmd::Dvb { channel } => {
-                let c = tv_channel(&args.socket, &channel)?;
+                let c = control::channel(&args.socket, &channel)?;
                 println!("Reading the guide in the signal of {} (up to 75 s)…", c["name"].as_str().unwrap_or("?"));
                 let r = request(&args.socket, "GET", &format!("/admin/api/tv/guide/dvb?channel={}", c["id"]))?;
                 print_dvb(&r);
@@ -2775,12 +2748,12 @@ fn main() -> anyhow::Result<()> {
                         let d = after.last().unwrap();
                         println!("Paired: \"{}\" (device {}).", d["name"].as_str().unwrap_or("?"), d["id"]);
                     } else {
-                        println!("Pairing ended without a new device (expired or too many wrong codes).");
+                        bail!("pairing ended without a new device (expired or too many wrong codes)");
                     }
                     return Ok(());
                 }
             }
-            println!("Pairing code expired.");
+            bail!("the pairing code expired");
         }
     }
     Ok(())

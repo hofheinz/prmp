@@ -6,6 +6,7 @@
 //! autoplay is off (0.8.18; before, any list did, search results too).
 
 use super::*;
+use crate::net::short_url;
 use crate::online::{Item, Online};
 use crate::video::{Active, Target, Video, Videos};
 
@@ -139,7 +140,7 @@ impl Player {
                 return Err(PlayerError::Video(format!("{}: {e}", item.title)));
             }
         };
-        tracing::info!("online: \"{}\" ({})", item.title, item.url);
+        tracing::info!("online: \"{}\" ({})", item.title, short_url(&item.url));
         let now = now.now_live(mpv.live());
         let item = now.item().clone();
         let active = Active {
@@ -201,6 +202,7 @@ impl Player {
         if let Err(e) = online.store.set_resume(&item.url, keep.then_some(pos)) {
             tracing::warn!("online: resume position: {e}");
         }
+        self.emit(json!({"type": "online", "what": "history"}));
     }
 
     /// After one mpv run of a playlist ended by itself (`eof`) or failed:
@@ -230,7 +232,7 @@ impl Player {
         if failed {
             *skips += 1;
             let msg = fin.not_played();
-            tracing::warn!("online: {}: {msg}; next video", o.item().url);
+            tracing::warn!("online: {}: {msg}; next video", short_url(&o.item().url));
             self.emit(json!({"type": "error", "code": "video_error", "message": format!("{}: {msg}", a.video.title)}));
         } else {
             *skips = 0;
@@ -266,7 +268,7 @@ impl Player {
             run.mpv.quit().await;
             return None;
         }
-        tracing::info!("online: next \"{}\" ({})", item.title, item.url);
+        tracing::info!("online: next \"{}\" ({})", item.title, short_url(&item.url));
         self.online_played(&online, &item);
         self.emit_status();
         Some(run)

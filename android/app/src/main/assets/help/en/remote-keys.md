@@ -34,11 +34,12 @@ A number key can also have a function of its own, such as *Go to a channel* with
 
 ## What the keys do otherwise
 Keys without a function of their own do what they always do:
-- The **arrow keys** jump 10 seconds in films and switch channels in [live TV](tv). **OK** plays and pauses, or opens the TV guide on the TV while a channel plays. **Back** returns to the last channel.
+- The **left** and **right** arrows jump 10 seconds in films, **up** and **down** switch channels in [live TV](tv) and stations on the [radio](radio). **OK** plays and pauses, or opens the TV guide on the TV while a channel plays. **Back** returns to the last channel.
 - The **colour keys** show [teletext](teletext) while a channel plays.
+- **Record** records the programme on air. To end a recording that is running, press it twice.
 - A remote connected to the player also switches the TV on and off with its power key and changes the volume.
 
-While the TV guide, teletext, an information page or a web page is open on the TV, the keys it uses belong to it, also when held down.
+While the TV guide, teletext, an information page or a web page is open on the TV, the keys it uses belong to it, also when held down. Play and pause, record, volume and power work beside it and leave it open; the key that opened it closes it again.
 
 Many TVs keep some keys for themselves, such as the volume keys or their own guide key. The player never sees those, and **Press a key** then finds nothing.
 

@@ -2,6 +2,12 @@
 # when a user starts prmpd). All settings are optional;
 # the values shown are the defaults.
 #
+# A few settings can also be changed in the app: replaygain, layout, upmix
+# and volume_on_tv in [audio]; on_tv_standby, tv_on and tv_on_idle in [cec];
+# number_wait, long_press and keys in [input]. What is chosen there is kept
+# by the player and goes before this file; the log names those settings when
+# prmpd starts.
+#
 # Each part of prmp has its own switch, `enabled` in its section: [music],
 # [radio], [video], [live_tv], [recordings], [online_video], [web] and
 # [lights]. The app shows a tab only for the parts that are on; a part that

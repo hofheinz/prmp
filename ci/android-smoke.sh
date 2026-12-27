@@ -12,15 +12,34 @@ devices() {
 	curl -sf --noproxy '*' --unix-socket "$w/run/admin.sock" http://localhost/admin/devices |
 		python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"]))'
 }
-# Save the emulator's log in a file. Reading it sometimes ends with status 255
-# (the connection drops), with the app in good order: then try again.
+# Save the emulator's log in a file. Reading it sometimes ends with an error
+# (the connection drops), with the app in good order: then it is written on
+# the emulator and fetched as a file.
 save_log() {
-	for _ in 1 2 3; do
-		adb logcat -d > "$1" && return
-		sleep 2
-	done
-	echo "The emulator's log could not be read"
-	return 1
+	status=0
+	adb logcat -d > "$1" || status=$?
+	[ $status -eq 0 ] && return
+	echo "warning: reading the emulator's log ended with status $status; fetching it as a file"
+	timeout 60 adb wait-for-device || true
+	adb shell 'logcat -d > /data/local/tmp/prmp.log' && adb pull /data/local/tmp/prmp.log "$1" >/dev/null && return
+	echo "warning: the emulator's log could not be read"
+}
+# The app is well at this point ($1: what it did): it runs, as the same
+# process as since the last start (a crash would have ended it), and the log
+# (saved as logcat-$2.txt) names none.
+app_pid=
+alive() {
+	log="$out/logcat-$2.txt"
+	save_log "$log"
+	if grep -q "FATAL EXCEPTION" "$log"; then
+		echo "App crashed: $1"
+		grep -A30 "FATAL EXCEPTION" "$log"
+		exit 1
+	fi
+	now=$(adb shell pidof $pkg | tr -d '\r') || true
+	[ -n "$now" ] || { echo "App is not running: $1"; exit 1; }
+	[ -z "$app_pid" ] || [ "$app_pid" = "$now" ] || { echo "App was started again (it must have ended): $1"; exit 1; }
+	app_pid=$now
 }
 # The emulator's network comes up some time after boot; the app tries to
 # pair once, so wait until the player is reachable from the emulator.
@@ -83,11 +102,7 @@ grep -q "Point the camera" "$out/ui-scanner.xml" || echo "warning: scanner hint 
 grep -o 'text="The camera could not be started[^"]*"' "$out/ui-scanner.xml" || true
 adb shell input keyevent KEYCODE_BACK
 sleep 3
-save_log "$out/logcat-scanner.txt"
-if grep -q "FATAL EXCEPTION" "$out/logcat-scanner.txt"; then
-	echo "App crashed in the scanner:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-scanner.txt"; exit 1
-fi
-adb shell pidof $pkg >/dev/null || { echo "App died in the scanner"; exit 1; }
+alive "in the scanner" scanner
 echo "Scanner opened and closed without a crash."
 before=$(devices)
 uri=$("$(dirname "$0")/pairing-uri.sh" "$w" 10.0.2.2)
@@ -109,16 +124,12 @@ done
 sleep 8
 adb exec-out screencap -p > "$out/after-pairing.png"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
-save_log "$out/logcat.txt"
 echo "--- texts on screen:"
 python3 -c 'import re,sys; print(" | ".join(re.findall(r"text=\"([^\"]+)\"", open(sys.argv[1]).read())))' "$out/ui.xml"
+alive "after pairing" paired
 echo "--- app log:"
-grep -E " (prmp|AndroidRuntime)" "$out/logcat.txt" | tail -40 || true
+grep -E " (prmp|AndroidRuntime)" "$out/logcat-paired.txt" | tail -40 || true
 echo "---"
-if grep -q "FATAL EXCEPTION" "$out/logcat.txt"; then
-	echo "App crashed:"; grep -A30 "FATAL EXCEPTION" "$out/logcat.txt"; exit 1
-fi
-adb shell pidof $pkg >/dev/null || { echo "App is not running"; exit 1; }
 [ "$paired" = yes ] || { echo "The app did not pair"; tail -50 "$w/prmpd.log"; exit 1; }
 grep -q "Now playing" "$out/ui.xml" || { echo "Main screen not shown"; exit 1; }
 # Visit the other screens; none of them may crash. The queue is the last
@@ -133,11 +144,7 @@ for label in "Music & sound" "TV & video" Player; do
 	sleep 1
 done
 adb exec-out screencap -p > "$out/settings-player.png"
-save_log "$out/logcat-screens.txt"
-if grep -q "FATAL EXCEPTION" "$out/logcat-screens.txt"; then
-	echo "App crashed on a screen:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-screens.txt"; exit 1
-fi
-adb shell pidof $pkg >/dev/null || { echo "App died while visiting screens"; exit 1; }
+alive "visiting the screens" screens
 # Smart shuffle: from the (empty) queue, opened with the queue button of
 # "Now playing" (Music, its Queue tab), fill it, then the other tabs.
 tap "Now playing" && sleep 2
@@ -152,10 +159,7 @@ adb shell input keyevent KEYCODE_BACK && sleep 2
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-queue.xml" >/dev/null
 grep -q 'text="Queue"' "$out/ui-queue.xml" || { echo "Not back on the queue screen"; exit 1; }
 grep -q "The queue is empty." "$out/ui-queue.xml" && { echo "Smart shuffle did not fill the queue"; tail -30 "$w/prmpd.log"; exit 1; }
-save_log "$out/logcat-smart.txt"
-if grep -q "FATAL EXCEPTION" "$out/logcat-smart.txt"; then
-	echo "App crashed in smart shuffle:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-smart.txt"; exit 1
-fi
+alive "in smart shuffle" smart
 # Lyrics from "Now playing", then the rail must still switch screens, and
 # "Now playing" must come back without the lyrics on top (regression).
 # The test tracks last 3 s, so the queue has ended by now: start "One" from
@@ -182,8 +186,5 @@ if tap Settings && sleep 2 && tap "Music & sound" && sleep 1 && tap "Surround so
 	adb exec-out screencap -p > "$out/surround.png"
 	adb shell input keyevent KEYCODE_BACK
 fi
-save_log "$out/logcat-nav.txt"
-if grep -q "FATAL EXCEPTION" "$out/logcat-nav.txt"; then
-	echo "App crashed while navigating:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-nav.txt"; exit 1
-fi
+alive "while navigating" nav
 echo "Smoke test passed: app paired, shows the main screen, smart shuffle fills the queue, navigation works."

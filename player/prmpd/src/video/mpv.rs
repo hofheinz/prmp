@@ -1481,14 +1481,14 @@ impl Mpv {
                     self.set("deinterlace", json!(v)).await?;
                 }
                 self.view.lock().unwrap().deinterlace = v.into();
-                self.show_text(self.lang().words().deinterlace, v).await;
+                self.show_text(self.lang().words().deinterlace, value_name("deinterlace", v, self.lang())).await;
                 v
             }
             "aspect" => {
                 let v = pick(ASPECTS, &current.aspect, value).ok_or_else(|| bad(ASPECTS))?;
                 self.set("video-aspect-override", json!(aspect_property(v))).await?;
                 self.view.lock().unwrap().aspect = v.into();
-                self.show_text(self.lang().words().aspect, v).await;
+                self.show_text(self.lang().words().aspect, value_name("aspect", v, self.lang())).await;
                 v
             }
             "zoom" => {
@@ -1537,7 +1537,7 @@ impl Mpv {
                     }
                 }
                 self.view.lock().unwrap().quality = v.into();
-                self.show_text(self.lang().words().quality, v).await;
+                self.show_text(self.lang().words().quality, value_name("quality", v, self.lang())).await;
                 v
             }
             _ => return Err(MpvError::Command(format!("no picture setting {what}"))),

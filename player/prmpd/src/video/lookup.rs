@@ -12,8 +12,6 @@ use crate::video::{Video, VideoLibrary};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 const DIRECTOR: &str = "P57";
 const CAST: &str = "P161";
@@ -288,25 +286,31 @@ impl<'a> Lookup<'a> {
         {
             en_summary = self.summary("en", &title)?;
         }
-        let poster = en_summary.as_ref().and_then(poster_url).and_then(|u| self.image(&u));
+        let poster = match en_summary.as_ref().and_then(poster_url) {
+            Some(u) => self.image(&u)?,
+            None => None,
+        };
         Ok((d, poster))
     }
 
-    /// The page summary; `None` if the request fails (only switched-off
-    /// downloads are an error).
+    /// The page summary; `None` if there is none. No answer is an error, so
+    /// that nothing incomplete is stored for good (0.8.57).
     fn summary(&self, lang: &str, title: &str) -> Result<Option<Value>, NetError> {
         let base = self.src.wikipedia.replace("{lang}", lang);
         match self.net.get_json(&format!("{base}/page/summary/{}", encode(title))) {
-            Ok(v) if v.is_object() => Ok(Some(v)),
-            Err(NetError::Disabled) => Err(NetError::Disabled),
-            _ => Ok(None),
+            Ok(v) => Ok(v.is_object().then_some(v)),
+            Err(e) if e.refused() => Ok(None),
+            Err(e) => Err(e),
         }
     }
 
     /// A JPEG or PNG image, at most 8 MB; anything else is no poster.
-    fn image(&self, url: &str) -> Option<Vec<u8>> {
-        let b = self.net.get(url, MAX_POSTER).ok()?;
-        (b.starts_with(&[0xff, 0xd8]) || b.starts_with(&[0x89, b'P'])).then_some(b)
+    fn image(&self, url: &str) -> Result<Option<Vec<u8>>, NetError> {
+        match self.net.get(url, MAX_POSTER) {
+            Ok(b) => Ok((b.starts_with(&[0xff, 0xd8]) || b.starts_with(&[0x89, b'P'])).then_some(b)),
+            Err(e) if e.refused() => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// A series' TVmaze id and its episodes of `seasons` (all if empty).
@@ -362,10 +366,14 @@ pub fn fetch(
         }
         let wiki = l.lookup(imdb, lang);
         let show = l.episodes(imdb, &seasons);
+        // One of them may not know the series. One that does not answer is
+        // an error: the details would miss its part for good (0.8.57).
+        use LookupError::NotFound;
         let (mut d, p) = match (wiki, &show) {
-            (Err(e), Err(_)) => return Err(e),
-            (Ok(r), _) => r,
-            (Err(_), Ok(_)) => (Details::empty("tvmaze"), None),
+            (Ok(r), Ok(_) | Err(NotFound(_))) => r,
+            (Err(NotFound(_)), Ok(_)) => (Details::empty("tvmaze"), None),
+            (Err(e), Ok(_) | Err(NotFound(_))) => return Err(e),
+            (_, Err(_)) => return Err(show.unwrap_err()),
         };
         d.imdb = Some(imdb.to_string());
         if let Ok((id, eps)) = show {
@@ -664,76 +672,6 @@ pub fn plain_text(html: &str) -> String {
     lines.join("\n").trim().to_string()
 }
 
-// ---- "fetch all missing": one job at a time, in the background ----
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct FillFailure {
-    pub id: i64,
-    pub title: String,
-    pub error: String,
-}
-
-/// The job's progress (`GET /videos/lookup_missing`, and `video_lookup`
-/// events).
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct FillState {
-    pub running: bool,
-    /// Films and series handled so far, of `total`.
-    pub done: usize,
-    pub total: usize,
-    /// Of those, found and stored.
-    pub found: usize,
-    pub failed: usize,
-    /// Ran to the end.
-    pub finished: bool,
-    pub cancelled: bool,
-    /// Why the job stopped early.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    /// The first failures (at most 50).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub failures: Vec<FillFailure>,
-}
-
-#[derive(Default)]
-pub struct Fill {
-    state: Mutex<FillState>,
-    cancel: AtomicBool,
-}
-
-impl Fill {
-    pub fn state(&self) -> FillState {
-        self.state.lock().unwrap().clone()
-    }
-
-    /// Mark the job as running; false if one already is.
-    pub fn begin(&self) -> bool {
-        let mut s = self.state.lock().unwrap();
-        if s.running {
-            return false;
-        }
-        *s = FillState { running: true, ..Default::default() };
-        self.cancel.store(false, Ordering::SeqCst);
-        true
-    }
-
-    pub fn update(&self, f: impl FnOnce(&mut FillState)) -> FillState {
-        let mut s = self.state.lock().unwrap();
-        f(&mut s);
-        s.clone()
-    }
-
-    pub fn cancel(&self) {
-        if self.state.lock().unwrap().running {
-            self.cancel.store(true, Ordering::SeqCst);
-        }
-    }
-
-    pub fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
-    }
-}
-
 /// What the job looks up: videos with an IMDb ID and no details, one per
 /// film or series (discs of a series share their details).
 pub fn missing(all: Vec<Video>) -> Vec<Video> {
@@ -745,6 +683,7 @@ pub fn missing(all: Vec<Video>) -> Vec<Video> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::sync::Mutex;
 
     fn langs(l: &[&str]) -> Vec<String> {
         l.iter().map(|s| s.to_string()).collect()
@@ -920,7 +859,7 @@ mod tests {
 
     /// A local HTTP server standing in for Wikidata, Wikipedia, TVmaze and
     /// the image host: answers by path and query (`BASE` in an answer
-    /// becomes the server's address).
+    /// becomes the server's address; `503` alone: that status).
     fn serve(routes: Vec<(&'static str, &'static str, Vec<u8>)>) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
         use std::io::{Read, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -941,6 +880,7 @@ mod tests {
                     path == *p && query.contains(q)
                 });
                 let (status, body) = match hit {
+                    Some((_, _, b)) if b == b"503" => ("503 Service Unavailable", vec![]),
                     Some((_, _, b)) => match std::str::from_utf8(b) {
                         Ok(t) => ("200 OK", t.replace("BASE", &me).into_bytes()),
                         Err(_) => ("200 OK", b.clone()),
@@ -997,7 +937,7 @@ mod tests {
         assert_eq!(poster, Some(jpeg));
         assert!(seen.lock().unwrap().iter().any(|t| t == "/en/api/page/summary/Das%20Boot"));
         assert!(matches!(l.lookup("tt0000001", "de"), Err(LookupError::NotFound(_))));
-        assert!(l.image(&format!("{base}/nothing.jpg")).is_none());
+        assert!(l.image(&format!("{base}/nothing.jpg")).unwrap().is_none());
         // Off: nothing is fetched.
         let off = Net::new(&crate::config::DownloadsConfig { enabled: false, ..Default::default() });
         assert!(matches!(Lookup::new(&off, src).lookup("tt0082096", "de"), Err(LookupError::Net(NetError::Disabled))));
@@ -1081,30 +1021,33 @@ mod tests {
 
         let mut e = entity();
         e["sitelinks"] = json!({"enwiki": {"title": "Das Boot"}});
-        let (base, _) = serve(vec![
-            (
-                "/w/api.php",
-                "srsearch=haswbstatement%3AP345%3Dtt0082096",
-                br#"{"query": {"search": [{"title": "Q152531"}]}}"#.to_vec(),
-            ),
-            ("/w/api.php", "ids=Q152531&", json!({"entities": {"Q152531": e}}).to_string().into_bytes()),
-            ("/w/api.php", "action=wbgetentities&ids=Q57397", labels_answer().to_string().into_bytes()),
-            ("/w/api.php", "srsearch=haswbstatement", br#"{"query": {"search": []}}"#.to_vec()),
-            (
-                "/en/api/page/summary/Das%20Boot",
-                "",
-                br#"{"extract": "A U-boat.", "thumbnail": {"source": "BASE/p.png"}}"#.to_vec(),
-            ),
-            ("/p.png", "", b"\x89PNG\r\n".to_vec()),
-            ("/tvmaze/lookup/shows", "imdb=tt0112178", br#"{"id": 43}"#.to_vec()),
-            (
-                "/tvmaze/shows/43/episodes",
-                "",
-                br#"[{"season": 1, "number": 1, "name": "Caretaker"}, {"season": 2, "number": 1, "name": "The 37's"},
-                    {"season": 3, "number": 1, "name": "Basics, Part II"}]"#
-                    .to_vec(),
-            ),
-        ]);
+        let routes = || {
+            vec![
+                (
+                    "/w/api.php",
+                    "srsearch=haswbstatement%3AP345%3Dtt0082096",
+                    br#"{"query": {"search": [{"title": "Q152531"}]}}"#.to_vec(),
+                ),
+                ("/w/api.php", "ids=Q152531&", json!({"entities": {"Q152531": e}}).to_string().into_bytes()),
+                ("/w/api.php", "action=wbgetentities&ids=Q57397", labels_answer().to_string().into_bytes()),
+                ("/w/api.php", "srsearch=haswbstatement", br#"{"query": {"search": []}}"#.to_vec()),
+                (
+                    "/en/api/page/summary/Das%20Boot",
+                    "",
+                    br#"{"extract": "A U-boat.", "thumbnail": {"source": "BASE/p.png"}}"#.to_vec(),
+                ),
+                ("/p.png", "", b"\x89PNG\r\n".to_vec()),
+                ("/tvmaze/lookup/shows", "imdb=tt0112178", br#"{"id": 43}"#.to_vec()),
+                (
+                    "/tvmaze/shows/43/episodes",
+                    "",
+                    br#"[{"season": 1, "number": 1, "name": "Caretaker"}, {"season": 2, "number": 1, "name": "The 37's"},
+                        {"season": 3, "number": 1, "name": "Basics, Part II"}]"#
+                        .to_vec(),
+                ),
+            ]
+        };
+        let (base, _) = serve(routes());
         let net = Net::new(&crate::config::DownloadsConfig::default());
         let boot = all.iter().find(|v| v.title == "Das Boot").unwrap();
         let st = fetch(&net, sources(&base), &lib, boot, "tt0082096", "en", true).unwrap();
@@ -1127,6 +1070,19 @@ mod tests {
         let names: Vec<_> = d["episodes"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["Caretaker", "The 37's"], "the seasons in the library");
         assert!(missing(lib.list("").unwrap()).is_empty());
+        // One of the servers does not answer: nothing incomplete is stored.
+        for (down, imdb, video) in [
+            ("/tvmaze/lookup/shows", "tt0112178", disc),
+            ("/w/api.php", "tt0112178", disc),
+            ("/en/api/page/summary/Das%20Boot", "tt0082096", &boot),
+            ("/p.png", "tt0082096", &boot),
+        ] {
+            let mut r = routes();
+            r.insert(0, (down, "", b"503".to_vec()));
+            let (base, _) = serve(r);
+            let e = fetch(&net, sources(&base), &lib, video, imdb, "en", true).err();
+            assert!(matches!(e, Some(LookupError::Net(NetError::Status(_, 503)))), "{down}: {e:?}");
+        }
         // Neither Wikidata nor TVmaze knows it.
         assert!(matches!(
             fetch(&net, sources(&base), &lib, disc, "tt0000001", "de", false),

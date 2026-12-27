@@ -64,16 +64,9 @@ fn mtime(p: &Path) -> i64 {
         .unwrap_or(0)
 }
 
-/// Write atomically (temporary file, then rename), creating folders.
+/// Write a file of the store (see [`crate::files`]).
 pub fn write(path: &Path, data: &[u8]) -> anyhow::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    Ok(crate::files::write(path, data, crate::files::Keep::Again)?)
 }
 
 /// Remove a file and the folders it leaves empty (up to `stop`).

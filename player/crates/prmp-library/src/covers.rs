@@ -7,6 +7,7 @@ use image::{ImageReader, Limits};
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 /// Largest source image file we are willing to read.
@@ -72,29 +73,16 @@ impl Covers {
         Ok(Covers { cache_dir })
     }
 
-    fn source(&self, lib: &Library, album_id: &str) -> Result<CoverImage, CoverError> {
+    /// Where the cover of an album is, and when it changed; not read yet.
+    fn locate(lib: &Library, album_id: &str) -> Result<(Source, SystemTime), CoverError> {
         let (dir, cover, first_track, has_picture) = lib.cover_source(album_id)?;
-        if let Some(name) = cover {
-            let path = lib.root().join(&dir).join(&name);
-            let md = fs::metadata(&path)?;
-            if md.len() > MAX_SOURCE_BYTES {
-                return Err(CoverError::NotFound);
-            }
-            return Ok(CoverImage { mime: mime_for(&name).into(), data: fs::read(&path)?, modified: md.modified()? });
-        }
-        if has_picture {
-            let path = lib.root().join(&first_track);
-            let md = fs::metadata(&path)?;
-            if let Some(p) = prmp_media::picture(&path).map_err(|_| CoverError::NotFound)? {
-                let mime = if p.mime.is_empty() { "image/jpeg".to_string() } else { p.mime };
-                return Ok(CoverImage { mime, data: p.data, modified: md.modified()? });
-            }
-        }
-        Err(CoverError::NotFound)
-    }
-
-    fn cache_path(&self, album_id: &str, size: u32) -> PathBuf {
-        self.cache_dir.join(format!("{album_id}-{size}.jpg"))
+        let source = match cover {
+            Some(name) => Source::Image(lib.root().join(&dir).join(&name)),
+            None if has_picture => Source::Track(lib.root().join(&first_track)),
+            None => return Err(CoverError::NotFound),
+        };
+        let modified = fs::metadata(source.path())?.modified()?;
+        Ok((source, modified))
     }
 
     /// Cover of an album; `size` = `None` returns the original image, else
@@ -105,49 +93,77 @@ impl Covers {
         if !safe_id(album_id) {
             return Err(CoverError::NotFound);
         }
-        let Some(size) = size else { return self.source(lib, album_id) };
-        if !SIZES.contains(&size) {
-            return Err(CoverError::BadSize);
-        }
-        let cached = self.cache_path(album_id, size);
-        let src = self.source(lib, album_id)?;
-        if let Ok(md) = fs::metadata(&cached)
-            && md.modified().map(|m| m >= src.modified).unwrap_or(false)
-        {
-            return Ok(CoverImage { mime: "image/jpeg".into(), data: fs::read(&cached)?, modified: md.modified()? });
-        }
-        let data = thumbnail(&src.data, size)?;
-        write_atomic(&cached, &data)?;
-        Ok(CoverImage { mime: "image/jpeg".into(), data, modified: SystemTime::now() })
+        let (source, modified) = Self::locate(lib, album_id)?;
+        self.sized(album_id, &source, modified, size)
     }
-}
 
-impl Covers {
     /// An image file (a picture of an artist): `size` = `None` returns it as
     /// it is, else a thumbnail, cached like those of covers. Reads whatever
     /// file it is given: the caller decides which paths are allowed.
     pub fn file(&self, path: &Path, size: Option<u32>) -> Result<CoverImage, CoverError> {
-        let md = fs::metadata(path).map_err(|_| CoverError::NotFound)?;
-        if !md.is_file() || md.len() > MAX_SOURCE_BYTES {
-            return Err(CoverError::NotFound);
-        }
-        let modified = md.modified()?;
-        let name = path.to_string_lossy();
+        let modified = fs::metadata(path).map_err(|_| CoverError::NotFound)?.modified()?;
+        let name = format!("f{:016x}", crate::scan::fnv1a(&[&path.to_string_lossy()]));
+        self.sized(&name, &Source::Image(path.to_path_buf()), modified, size)
+    }
+
+    /// The picture as it is, or a thumbnail of it: the one kept as `name`,
+    /// unless the picture is newer.
+    fn sized(
+        &self,
+        name: &str,
+        source: &Source,
+        modified: SystemTime,
+        size: Option<u32>,
+    ) -> Result<CoverImage, CoverError> {
         let Some(size) = size else {
-            return Ok(CoverImage { mime: mime_for(&name).into(), data: fs::read(path)?, modified });
+            let (mime, data) = source.read()?;
+            return Ok(CoverImage { mime, data, modified });
         };
         if !SIZES.contains(&size) {
             return Err(CoverError::BadSize);
         }
-        let cached = self.cache_dir.join(format!("f{:016x}-{size}.jpg", crate::scan::fnv1a(&[&name])));
-        if let Ok(c) = fs::metadata(&cached)
-            && c.modified().map(|m| m >= modified).unwrap_or(false)
+        let mime = "image/jpeg".to_string();
+        let kept = self.cache_dir.join(format!("{name}-{size}.jpg"));
+        if let Ok(at) = fs::metadata(&kept).and_then(|m| m.modified())
+            && at >= modified
         {
-            return Ok(CoverImage { mime: "image/jpeg".into(), data: fs::read(&cached)?, modified: c.modified()? });
+            return Ok(CoverImage { mime, data: fs::read(&kept)?, modified: at });
         }
-        let data = thumbnail(&fs::read(path)?, size)?;
-        write_atomic(&cached, &data)?;
-        Ok(CoverImage { mime: "image/jpeg".into(), data, modified: SystemTime::now() })
+        let data = thumbnail(&source.read()?.1, size)?;
+        write_atomic(&kept, &data)?;
+        Ok(CoverImage { mime, data, modified: SystemTime::now() })
+    }
+}
+
+/// Where a picture comes from.
+enum Source {
+    Image(PathBuf),
+    /// The picture inside an audio file.
+    Track(PathBuf),
+}
+
+impl Source {
+    fn path(&self) -> &Path {
+        match self {
+            Source::Image(p) | Source::Track(p) => p,
+        }
+    }
+
+    /// Its MIME type and data.
+    fn read(&self) -> Result<(String, Vec<u8>), CoverError> {
+        match self {
+            Source::Image(p) => {
+                let md = fs::metadata(p)?;
+                if !md.is_file() || md.len() > MAX_SOURCE_BYTES {
+                    return Err(CoverError::NotFound);
+                }
+                Ok((mime_for(&p.to_string_lossy()).into(), fs::read(p)?))
+            }
+            Source::Track(p) => {
+                let p = prmp_media::picture(p).ok().flatten().ok_or(CoverError::NotFound)?;
+                Ok((if p.mime.is_empty() { "image/jpeg".into() } else { p.mime }, p.data))
+            }
+        }
     }
 }
 
@@ -181,10 +197,15 @@ pub fn filling(src: &[u8], width: u32, height: u32) -> Result<Vec<u8>, CoverErro
     Ok(img.resize_to_fill(width, height, image::imageops::FilterType::Triangle).into_rgb8().into_raw())
 }
 
+/// Two requests for the same thumbnail may write it at the same time.
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, data)?;
-    fs::rename(tmp, path)
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let tmp = path.with_extension(format!("{}.tmp", NEXT.fetch_add(1, Ordering::Relaxed)));
+    let r = fs::write(&tmp, data).and_then(|()| fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
 }
 
 #[cfg(test)]

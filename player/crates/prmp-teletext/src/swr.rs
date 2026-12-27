@@ -92,8 +92,8 @@ fn parse_row(html: &str) -> Row {
                         st.fg = v;
                     } else if let Some((separated, m)) =
                         c.strip_prefix("g1c").map(|m| (false, m)).or_else(|| c.strip_prefix("g1s").map(|m| (true, m)))
-                        && m.len() == 3
-                        && let (Some(fg), Ok(code)) = (digit(&m[..1]), u8::from_str_radix(&m[1..], 16))
+                        && let Some((c, code)) = m.split_at_checked(1).filter(|(_, code)| code.len() == 2)
+                        && let (Some(fg), Ok(code)) = (digit(c), u8::from_str_radix(code, 16))
                     {
                         st.fg = fg;
                         st.mosaic = Some(mosaic(code, separated));

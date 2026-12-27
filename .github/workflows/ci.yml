@@ -300,7 +300,7 @@ jobs:
           - **prmp-alpine-aarch64.apk** — the player for Alpine Linux on the Raspberry Pi; install with \`doas apk add --allow-untrusted prmp-alpine-aarch64.apk\`.
           - **prmp-mpv-rpi-alpine3.23-aarch64.apk** (Alpine 3.23), $edge — optional, for the Raspberry Pi 5: mpv with the Raspberry Pi's FFmpeg, which decodes HEVC (e.g. 4K Blu-rays) in hardware; prmpd uses it when installed (\`[mpv] program = "auto"\`). Install the one for your Alpine with \`doas apk add --allow-untrusted FILE\`.
 
-          - **SHA256SUMS** — the files' SHA-256 checksums (\`sha256sum -c --ignore-missing SHA256SUMS\`).
+          - **SHA256SUMS** — the files' SHA-256 checksums (\`grep FILE SHA256SUMS | sha256sum -c\`).
 
           Changes: see the commit history up to this tag.
           EOF

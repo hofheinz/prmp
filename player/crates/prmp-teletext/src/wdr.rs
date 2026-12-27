@@ -26,7 +26,7 @@ pub fn parse(html: &str, page: u16) -> Option<WebPage> {
     let mut rest = html;
     while let Some(i) = rest.find(marker) {
         let after = &rest[i + marker.len()..];
-        let end = after[1..].find(marker).map(|e| e + 1).unwrap_or(after.len());
+        let end = after.find(marker).unwrap_or(after.len());
         if let Some(n) = number(after).map(usize::from).filter(|n| (1..=24).contains(n)) {
             // The rows' container ends with the last row.
             let body = &after[..end];

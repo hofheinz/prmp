@@ -20,6 +20,8 @@ use prmp_teletext::page::text_row;
 const OVERLAY: u64 = 45;
 /// While shown, the page is drawn again when it changes; checked this often.
 const REFRESH: Duration = Duration::from_millis(1000);
+/// Digits typed are given up after so long without another.
+const ENTRY_WAIT: Duration = Duration::from_secs(10);
 
 /// The page on the TV.
 pub struct Shown {
@@ -28,8 +30,9 @@ pub struct Shown {
     page: u16,
     /// The subpage chosen; `None`: as they come.
     sub: Option<u16>,
-    /// Digits typed so far.
+    /// Digits typed so far, and when the last one came.
     entry: String,
+    typed: Instant,
     mode: Mode,
     reveal: bool,
     /// The page as drawn last, to draw only changes.
@@ -55,7 +58,8 @@ pub enum TtxKey {
     Mode,
     /// The teletext key: over the picture, then closed.
     Text,
-    Close,
+    /// The last digit typed goes; with none, the page closes.
+    Back,
 }
 
 /// The teletext meaning of a remote key (by CEC code), if any.
@@ -72,7 +76,7 @@ pub fn ttx_key(code: u8) -> Option<TtxKey> {
         key::F1_BLUE => TtxKey::Colour(3),
         key::SELECT => TtxKey::Mode,
         key::DATA => TtxKey::Text,
-        key::EXIT | key::AN_RETURN => TtxKey::Close,
+        key::EXIT => TtxKey::Back,
         _ => return None,
     })
 }
@@ -243,9 +247,10 @@ impl Player {
         }
         self.page_hide();
         let page = page.filter(|p| (100..=899).contains(p));
-        let id = {
+        let (id, open) = {
             let mut t = self.teletext_screen.lock().unwrap();
             let same = t.as_ref().filter(|s| Arc::ptr_eq(&s.mpv, &mpv) && s.session.channel == channel);
+            let open = same.is_some();
             let id = same
                 .map(|s| s.id)
                 .unwrap_or_else(|| self.teletext_shows.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1);
@@ -257,6 +262,7 @@ impl Player {
                 page,
                 sub,
                 entry: String::new(),
+                typed: Instant::now(),
                 mode: mode.or(old_mode).unwrap_or(Mode::Page),
                 reveal: false,
                 drawn: String::new(),
@@ -264,13 +270,20 @@ impl Player {
                 links: [None; 5],
                 id,
             });
-            id
+            (id, open)
         };
-        tracing::info!("teletext on the TV");
+        if !open {
+            tracing::info!("teletext on the TV");
+        }
         self.guide_menu(true);
         self.teletext_draw().await;
         self.teletext_event();
-        // Drawn again as pages come (subpages, the clock), until closed.
+        // Drawn again as pages come (subpages, the clock), until closed:
+        // by the task of the page shown first (0.8.57; before, one more for
+        // every page chosen in the app).
+        if open {
+            return Ok(());
+        }
         let p = self.clone();
         tokio::spawn(async move {
             loop {
@@ -279,10 +292,25 @@ impl Player {
                 if !still {
                     break;
                 }
+                p.teletext_renew(channel);
                 p.teletext_draw().await;
             }
         });
         Ok(())
+    }
+
+    /// The page shown reads from a session that ended, or that made way
+    /// for another channel looked at in the app: a new one, once it may
+    /// start (0.8.57; before, the page stood still until it was opened
+    /// again).
+    fn teletext_renew(&self, channel: i64) {
+        let gone = self.teletext_screen.lock().unwrap().as_ref().is_some_and(|s| self.teletext.renew(&s.session));
+        if gone
+            && let Ok(new) = self.teletext_session(Some(channel))
+            && let Some(s) = self.teletext_screen.lock().unwrap().as_mut()
+        {
+            s.session = new;
+        }
     }
 
     /// Close the page on the TV (if shown).
@@ -295,13 +323,12 @@ impl Player {
 
     /// Draw the page shown, if it changed.
     async fn teletext_draw(&self) {
-        let Some((session, page, sub, entry, mode, reveal)) = self
-            .teletext_screen
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|s| (s.session.clone(), s.page, s.sub, s.entry.clone(), s.mode, s.reveal))
-        else {
+        let Some((session, page, sub, entry, mode, reveal)) = self.teletext_screen.lock().unwrap().as_mut().map(|s| {
+            if s.typed.elapsed() > ENTRY_WAIT {
+                s.entry.clear();
+            }
+            (s.session.clone(), s.page, s.sub, s.entry.clone(), s.mode, s.reveal)
+        }) else {
             return;
         };
         let v = self.teletext.page(&session, page, sub).await;
@@ -348,6 +375,10 @@ impl Player {
             .await;
         if let Err(e) = r {
             tracing::warn!("teletext on the TV: mpv: {e}");
+            // Tried again with the next look at the page.
+            if let Some(s) = self.teletext_screen.lock().unwrap().as_mut() {
+                s.drawn.clear();
+            }
         }
     }
 
@@ -369,6 +400,7 @@ impl Player {
                 let mut t = self.teletext_screen.lock().unwrap();
                 if let Some(s) = t.as_mut() {
                     goto = typed(&mut s.entry, d);
+                    s.typed = Instant::now();
                 }
             }
             TtxKey::Up | TtxKey::Down => {
@@ -400,9 +432,13 @@ impl Player {
                     s.mode = Mode::Mix;
                 }
             }
-            TtxKey::Text | TtxKey::Close => {
-                self.teletext_hide().await;
-                return Ok(());
+            TtxKey::Text | TtxKey::Back => {
+                let digit = k == TtxKey::Back
+                    && self.teletext_screen.lock().unwrap().as_mut().is_some_and(|s| s.entry.pop().is_some());
+                if !digit {
+                    self.teletext_hide().await;
+                    return Ok(());
+                }
             }
         }
         if let Some(s) = self.teletext_screen.lock().unwrap().as_mut() {
@@ -457,7 +493,7 @@ mod tests {
         assert_eq!(ttx_key(key::CHANNEL_UP), Some(TtxKey::Up));
         assert_eq!(ttx_key(key::F2_RED), Some(TtxKey::Colour(0)));
         assert_eq!(ttx_key(key::F1_BLUE), Some(TtxKey::Colour(3)));
-        assert_eq!(ttx_key(key::AN_RETURN), Some(TtxKey::Close));
+        assert_eq!(ttx_key(key::EXIT), Some(TtxKey::Back));
         assert_eq!(ttx_key(key::PLAY), None);
         assert!(opens_teletext(key::DATA) && opens_teletext(key::F3_GREEN) && !opens_teletext(key::SELECT));
     }

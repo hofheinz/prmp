@@ -1393,13 +1393,8 @@ async fn artist_images_missing_cancel(State(app): State<AppState>) -> ApiResult 
 }
 
 async fn artist_images_job(app: AppState) {
-    use crate::artist_images::{ArtistError, JobFailure, JobState, is_various, single_mbid};
-    let job = &app.artist_images.job;
-    let emit = |s: JobState| {
-        let mut e = serde_json::to_value(s).unwrap_or_default();
-        e["type"] = "artist_images".into();
-        app.player.emit(e);
-    };
+    use crate::artist_images::{ArtistError, is_various, single_mbid};
+    use crate::job::Outcome;
     let (lib, images) = (app.player.lib.clone(), app.artist_images.clone());
     let todo = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<(String, Option<String>)>> {
         let all = lib.artists(0, i64::MAX)?.items;
@@ -1416,73 +1411,28 @@ async fn artist_images_job(app: AppState) {
     .await
     .map_err(anyhow::Error::from)
     .and_then(|r| r);
-    let todo = match todo {
-        Ok(t) => t,
-        Err(e) => {
-            emit(job.update(|s| {
-                s.running = false;
-                s.error = Some(e.to_string());
-            }));
-            return;
+    let one = |(name, mbid): (String, Option<String>)| {
+        let app = app.clone();
+        async move {
+            let (net, images, n) = (app.net.clone(), app.artist_images.clone(), name.clone());
+            let r = tokio::task::spawn_blocking(move || {
+                crate::artist_images::fetch(&net, Default::default(), &images, &n, mbid.as_deref(), None, None)
+            })
+            .await;
+            let failed = |e: String| json!({"name": name, "error": e});
+            let r = match r {
+                Ok(Ok(_)) => Outcome::Found,
+                Ok(Err(ArtistError::NotFound(_) | ArtistError::Ambiguous(_))) => Outcome::NotFound,
+                Ok(Err(ArtistError::Net(e))) => return Outcome::net(&e, failed),
+                Ok(Err(e)) => return Outcome::Failed(failed(e.to_string())),
+                Err(e) => return Outcome::Failed(failed(e.to_string())),
+            };
+            app.player.emit(json!({"type": "artist_image", "name": name}));
+            r
         }
     };
-    tracing::info!("looking up pictures of {} artists", todo.len());
-    emit(job.update(|s| s.total = todo.len()));
-    for (i, (name, mbid)) in todo.into_iter().enumerate() {
-        // Gentle on Wikimedia (MusicBrainz has its own pause).
-        if i > 0 {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-        }
-        if job.cancelled() {
-            break;
-        }
-        let (net, images, n) = (app.net.clone(), app.artist_images.clone(), name.clone());
-        let r = tokio::task::spawn_blocking(move || {
-            crate::artist_images::fetch(&net, Default::default(), &images, &n, mbid.as_deref(), None, None)
-        })
-        .await;
-        let outcome = match r {
-            Ok(Ok(_)) => Ok(true),
-            Ok(Err(ArtistError::NotFound(_) | ArtistError::Ambiguous(_))) => Ok(false),
-            Ok(Err(e @ ArtistError::Net(crate::net::NetError::Disabled))) => {
-                emit(job.update(|s| s.error = Some(e.to_string())));
-                break;
-            }
-            Ok(Err(e)) => Err(e.to_string()),
-            Err(e) => Err(e.to_string()),
-        };
-        if outcome.is_ok() {
-            app.player.emit(json!({"type": "artist_image", "name": name}));
-        }
-        emit(job.update(|s| {
-            s.done += 1;
-            match outcome {
-                Ok(true) => s.found += 1,
-                Ok(false) => s.not_found += 1,
-                Err(error) => {
-                    tracing::info!("picture of {name}: {error}");
-                    s.failed += 1;
-                    if s.failures.len() < 50 {
-                        s.failures.push(JobFailure { name, error });
-                    }
-                }
-            }
-        }));
-    }
-    let cancelled = job.cancelled();
-    let end = job.update(|s| {
-        s.running = false;
-        s.cancelled = cancelled;
-        s.finished = !cancelled && s.error.is_none();
-    });
-    tracing::info!(
-        "pictures of artists: {} found, {} without, {} failed of {}",
-        end.found,
-        end.not_found,
-        end.failed,
-        end.total
-    );
-    emit(end);
+    // Gentle on Wikimedia (MusicBrainz has its own pause).
+    app.artist_images.job.run(todo, Duration::from_millis(300), |e| app.player.emit(e), one).await;
 }
 
 async fn lib_albums(State(app): State<AppState>, Query(q): Query<PageQ>) -> ApiResult {
@@ -2091,74 +2041,36 @@ async fn lookup_missing_cancel(State(app): State<AppState>) -> ApiResult {
 }
 
 async fn fill_job(app: AppState, v: Arc<crate::video::Videos>, lang: String) {
-    use crate::video::lookup::{self, FillFailure, FillState, LookupError};
-    let emit = |s: FillState| {
-        let mut e = serde_json::to_value(s).unwrap_or_default();
-        e["type"] = "video_lookup".into();
-        app.player.emit(e);
-    };
+    use crate::job::Outcome;
+    use crate::video::lookup::{self, LookupError};
     let lib = v.lib.clone();
-    let todo = match tokio::task::spawn_blocking(move || lib.list("")).await.map_err(anyhow::Error::from) {
-        Ok(Ok(all)) => lookup::missing(all),
-        Ok(Err(e)) | Err(e) => {
-            emit(v.fill.update(|s| {
-                s.running = false;
-                s.error = Some(e.to_string());
-            }));
-            return;
+    let todo = tokio::task::spawn_blocking(move || lib.list("").map(lookup::missing))
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|r| r);
+    let one = |video: crate::video::Video| {
+        let (app, vv, lang) = (app.clone(), v.clone(), lang.clone());
+        async move {
+            let (id, title, net) = (video.id, video.title.clone(), app.net.clone());
+            let r = tokio::task::spawn_blocking(move || {
+                let imdb = video.imdb.clone().unwrap_or_default();
+                lookup::fetch(&net, Default::default(), &vv.lib, &video, &imdb, &lang, !video.has_poster)
+            })
+            .await;
+            let failed = |e: String| json!({"id": id, "title": title, "error": e});
+            match r {
+                Ok(Ok(_)) => {
+                    app.player.emit(json!({"type": "videos", "changed": id}));
+                    Outcome::Found
+                }
+                Ok(Err(LookupError::Net(e))) => Outcome::net(&e, failed),
+                Ok(Err(e)) => Outcome::Failed(failed(e.to_string())),
+                Err(e) => Outcome::Failed(failed(e.to_string())),
+            }
         }
     };
-    tracing::info!("looking up details of {} films and series", todo.len());
-    emit(v.fill.update(|s| s.total = todo.len()));
-    for (i, video) in todo.into_iter().enumerate() {
-        // Gentle on Wikidata and TVmaze: one at a time, with a pause.
-        if i > 0 {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-        if v.fill.cancelled() {
-            break;
-        }
-        let (id, title) = (video.id, video.title.clone());
-        let (net, vv, lang) = (app.net.clone(), v.clone(), lang.clone());
-        let r = tokio::task::spawn_blocking(move || {
-            let imdb = video.imdb.clone().unwrap_or_default();
-            lookup::fetch(&net, Default::default(), &vv.lib, &video, &imdb, &lang, !video.has_poster)
-        })
-        .await;
-        let error = match r {
-            Ok(Ok(_)) => None,
-            Ok(Err(e @ LookupError::Net(crate::net::NetError::Disabled))) => {
-                emit(v.fill.update(|s| s.error = Some(e.to_string())));
-                break;
-            }
-            Ok(Err(e)) => Some(e.to_string()),
-            Err(e) => Some(e.to_string()),
-        };
-        if error.is_none() {
-            app.player.emit(json!({"type": "videos", "changed": id}));
-        }
-        emit(v.fill.update(|s| {
-            s.done += 1;
-            match error {
-                None => s.found += 1,
-                Some(error) => {
-                    tracing::info!("details of {title}: {error}");
-                    s.failed += 1;
-                    if s.failures.len() < 50 {
-                        s.failures.push(FillFailure { id, title, error });
-                    }
-                }
-            }
-        }));
-    }
-    let cancelled = v.fill.cancelled();
-    let end = v.fill.update(|s| {
-        s.running = false;
-        s.cancelled = cancelled;
-        s.finished = !cancelled && s.error.is_none();
-    });
-    tracing::info!("details looked up: {} found, {} failed of {}", end.found, end.failed, end.total);
-    emit(end);
+    // Gentle on Wikidata and TVmaze.
+    v.fill.run(todo, Duration::from_millis(500), |e| app.player.emit(e), one).await;
 }
 
 #[derive(Deserialize)]
@@ -2837,16 +2749,10 @@ async fn info_put(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes
     let r: InfoReq = body_req(&b)?;
     let i = info.clone();
     blocking(move || {
-        if let Some(k) = &r.fuel_key {
-            i.set_fuel_key(k).map_err(ApiError::bad)?;
-        }
-        if r.pages.is_some() || r.close_after.is_some() {
-            let mut s = (*i.settings()).clone();
-            s.pages = r.pages.unwrap_or(s.pages);
-            s.close_after = r.close_after.unwrap_or(s.close_after);
-            i.set(s).map_err(ApiError::bad)?;
-        }
-        Ok(())
+        let mut s = (*i.settings()).clone();
+        s.pages = r.pages.unwrap_or(s.pages);
+        s.close_after = r.close_after.unwrap_or(s.close_after);
+        i.set(s, r.fuel_key.as_deref()).map_err(ApiError::bad)
     })
     .await?;
     app.player.emit(json!({"type": "info_pages"}));
@@ -3154,13 +3060,14 @@ async fn rec_stop(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult
 
 /// Delete a recording and its file.
 async fn rec_delete(State(app): State<AppState>, By(by): By, Path(id): Path<i64>) -> ApiResult {
-    if app.player.videos().and_then(|v| v.active()).and_then(|a| a.recording) == Some(id) {
-        app.player.stop(&by).await;
-    }
     let rec = recorder(&app)?;
     let r = rec.clone();
-    if blocking(move || r.get(id).map_err(internal)).await?.is_some_and(|r| r.state == "recording") {
+    let found = blocking(move || r.get(id).map_err(internal)).await?.ok_or_else(ApiError::not_found)?;
+    if found.state == "recording" {
         return Err(ApiError::new(StatusCode::CONFLICT, "recording", "the recording is still running: stop it first"));
+    }
+    if app.player.videos().and_then(|v| v.active()).and_then(|a| a.recording) == Some(id) {
+        app.player.stop(&by).await;
     }
     match blocking(move || rec.delete(id).map_err(internal)).await? {
         true => ok(),

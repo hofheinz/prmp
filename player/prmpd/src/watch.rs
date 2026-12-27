@@ -94,14 +94,21 @@ pub async fn spawn(
 }
 
 /// Why a scan of library `part` (`music` or `video`, its section in the
-/// configuration) cannot start: its folder is missing. `None`: it is there.
-pub fn missing(part: &str, root: &Path) -> Option<String> {
-    (!root.is_dir()).then(|| {
-        format!(
-            "the {part} folder {} does not exist (mounted? if this player has no {part} library, set [{part}] enabled = false)",
-            root.display()
-        )
-    })
+/// configuration) cannot start: its folder is missing, or it is empty while
+/// the index knows files (`indexed`): then most likely the disk is not
+/// mounted there, and everything would be forgotten (0.8.57). `None`: go on.
+pub fn missing(part: &str, root: &Path, indexed: bool) -> Option<String> {
+    let dir = root.display();
+    if !root.is_dir() {
+        return Some(format!(
+            "the {part} folder {dir} does not exist (mounted? if this player has no {part} library, set [{part}] enabled = false)"
+        ));
+    }
+    let entries = match std::fs::read_dir(root) {
+        Ok(mut d) => d.next().is_some(),
+        Err(e) => return Some(format!("the {part} folder {dir} cannot be read: {e}")),
+    };
+    (indexed && !entries).then(|| format!("the {part} folder {dir} is empty (mounted?); the library stays as it was"))
 }
 
 /// The folder as it is reached on disk (for comparing paths of events).
@@ -118,8 +125,11 @@ mod tests {
     #[test]
     fn missing_folder() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(missing("music", dir.path()), None);
-        let msg = missing("video", &dir.path().join("films")).unwrap();
+        assert_eq!(missing("music", dir.path(), false), None);
+        assert!(missing("music", dir.path(), true).unwrap().contains("is empty (mounted?)"));
+        std::fs::create_dir(dir.path().join("a")).unwrap();
+        assert_eq!(missing("music", dir.path(), true), None);
+        let msg = missing("video", &dir.path().join("films"), false).unwrap();
         assert!(msg.contains("films does not exist") && msg.contains("[video] enabled = false"), "{msg}");
     }
 

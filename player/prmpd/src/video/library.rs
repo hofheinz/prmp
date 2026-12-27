@@ -548,6 +548,13 @@ CREATE TABLE IF NOT EXISTS title_name(
   key TEXT NOT NULL, title INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY(key, title));
 ";
 
+/// What is kept per title of a disc, by its state key: (table, columns).
+const TITLE_TABLES: [(&str, &str); 3] = [
+    ("title_state", "resume_ms, watched, updated"),
+    ("title_episode", "episode, season, count"),
+    ("title_name", "name"),
+];
+
 /// Columns added after the first release: (table, column, type).
 const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("videos", "series", "INTEGER NOT NULL DEFAULT 0"),
@@ -1327,11 +1334,12 @@ impl VideoLibrary {
     /// A missing folder is an error, as for music (0.8.32): a disk not
     /// mounted does not mean that every video is gone.
     pub fn scan(&self) -> anyhow::Result<ScanStats> {
-        if let Some(e) = crate::watch::missing("video", &self.root) {
+        let indexed = self.conn.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM videos)", [], |r| r.get(0))?;
+        if let Some(e) = crate::watch::missing("video", &self.root, indexed) {
             anyhow::bail!(e);
         }
-        let mut found = Vec::new();
-        walk(&self.root, &mut found);
+        let (mut found, mut unread) = (Vec::new(), Vec::new());
+        walk(&self.root, &mut found, &mut unread);
         found.sort();
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
@@ -1348,6 +1356,9 @@ impl VideoLibrary {
         // finds its state key free again.
         let present: HashSet<&str> =
             found.iter().filter_map(|abs| abs.strip_prefix(&self.root).ok()?.to_str()).collect();
+        // What lies in a folder that could not be read is not gone (0.8.57).
+        let unread = |p: &str| unread.iter().any(|d| self.root.join(p).starts_with(d));
+        known.retain(|p, _| present.contains(p.as_str()) || !unread(p));
         let gone: Vec<String> = known.keys().filter(|p| !present.contains(p.as_str())).cloned().collect();
         for p in &gone {
             known.remove(p);
@@ -1455,7 +1466,12 @@ impl VideoLibrary {
             if let Some((old_state, old_details)) = old_keys {
                 if old_state != skey {
                     tx.execute("UPDATE OR IGNORE video_state SET key = ?2 WHERE key = ?1", [&old_state, &skey])?;
-                    tx.execute("UPDATE OR IGNORE title_state SET key = ?2 WHERE key = ?1", [&old_state, &skey])?;
+                    // Until 0.8.57 the numbers and names given to titles
+                    // stayed behind.
+                    for (table, _) in TITLE_TABLES {
+                        let q = format!("UPDATE OR IGNORE {table} SET key = ?2 WHERE key = ?1");
+                        tx.execute(&q, [&old_state, &skey])?;
+                    }
                 }
                 let details = key_of(rel, nfo.imdb.as_deref());
                 if old_details != details {
@@ -1599,7 +1615,8 @@ impl VideoLibrary {
 
     /// Forget the resume positions and watched marks (of one title, or all).
     pub fn reset_state(&self, v: &Video, title: Option<i64>) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap();
+        let conn = conn.transaction()?;
         let key = Self::skey(v);
         match title {
             Some(t) => {
@@ -1619,13 +1636,15 @@ impl VideoLibrary {
                 )?;
             }
         }
+        conn.commit()?;
         Ok(())
     }
 
     /// Set (or with `None` clear) the number of the first episode on a disc.
     pub fn set_first_episode(&self, v: &Video, first: Option<i32>) -> anyhow::Result<()> {
         anyhow::ensure!(first.is_none_or(|n| (0..10_000).contains(&n)), "episode number out of range");
-        let conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap();
+        let conn = conn.transaction()?;
         conn.execute(
             "INSERT INTO video_state(key, first_episode, updated) VALUES(?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET first_episode=?2, updated=?3",
@@ -1634,6 +1653,7 @@ impl VideoLibrary {
         // Numbering from here on replaces numbers set for single titles
         // (titles marked as no episode stay so).
         conn.execute("DELETE FROM title_episode WHERE key = ?1 AND episode > 0", [Self::skey(v)])?;
+        conn.commit()?;
         Ok(())
     }
 
@@ -1777,12 +1797,7 @@ impl VideoLibrary {
         let key = Self::skey(v);
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        for table in ["title_state", "title_episode", "title_name"] {
-            let cols = match table {
-                "title_state" => "resume_ms, watched, updated",
-                "title_episode" => "episode, season, count",
-                _ => "name",
-            };
+        for (table, cols) in TITLE_TABLES {
             let rows: Vec<(i64, Vec<rusqlite::types::Value>)> = {
                 let mut q = tx.prepare(&format!("SELECT title, {cols} FROM {table} WHERE key = ?1"))?;
                 let n = cols.split(',').count();
@@ -2778,8 +2793,16 @@ pub struct ExportFailure {
     pub error: String,
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+/// The videos below `dir`, and the folders that could not be read.
+fn walk(dir: &Path, out: &mut Vec<PathBuf>, unread: &mut Vec<PathBuf>) {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) => {
+            tracing::warn!("cannot read {}: {e}", dir.display());
+            unread.push(dir.to_path_buf());
+            return;
+        }
+    };
     for e in rd.flatten() {
         let p = e.path();
         let name = e.file_name();
@@ -2788,7 +2811,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         }
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() {
-            walk(&p, out);
+            walk(&p, out, unread);
         } else if p
             .extension()
             .and_then(|x| x.to_str())
@@ -2909,6 +2932,8 @@ https://www.imdb.com/title/tt0082096/
         let v = lib.list("title").unwrap().remove(0);
         assert_eq!(v.imdb, None);
         lib.set_resume(&v, Some((60_000, None))).unwrap();
+        lib.set_title_episode(&v, 2, Some(5), None).unwrap();
+        lib.set_title_name(&v, 3, Some("Making of")).unwrap();
         lib.set_details(&v, &serde_json::json!({"label": "Alien"})).unwrap();
         // Kodi's movie.nfo in the film's folder, with a <video> root.
         std::fs::write(
@@ -2920,6 +2945,13 @@ https://www.imdb.com/title/tt0082096/
         let v = lib.list("title").unwrap().remove(0);
         assert_eq!(v.imdb.as_deref(), Some("tt0078748"));
         assert_eq!(v.resume_ms, Some(60_000));
+        assert_eq!(lib.title_names(&v).unwrap()[&3], "Making of");
+        let c = lib.conn.lock().unwrap();
+        let n: i64 = c
+            .query_row("SELECT episode FROM title_episode WHERE key = ?1", [VideoLibrary::skey(&v)], |r| r.get(0))
+            .unwrap();
+        drop(c);
+        assert_eq!(n, 5);
         assert!(lib.details(&v).unwrap().is_some());
     }
 
@@ -3077,7 +3109,11 @@ https://www.imdb.com/title/tt0082096/
         let away = root.path().with_extension("away");
         std::fs::rename(r, &away).unwrap();
         assert!(lib.scan().unwrap_err().to_string().contains("does not exist"));
+        // The same with an empty folder where the disk would be.
+        std::fs::create_dir(r).unwrap();
+        assert!(lib.scan().unwrap_err().to_string().contains("is empty (mounted?)"));
         assert_eq!(lib.list("title").unwrap().len(), 3);
+        std::fs::remove_dir(r).unwrap();
         std::fs::rename(&away, r).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
         std::fs::write(r.join("Boot.nfo"), NFO.replace("Das Boot", "Das Boot (Director's Cut)")).unwrap();

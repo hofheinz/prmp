@@ -114,7 +114,7 @@ fun ProgrammeSheet(
                         Text(stringResource(R.string.tv_guide_watch))
                     }
                 }
-                if (canRecord && p.stop > now) RecordButton(channel, p, rec, guessed = false, now = now)
+                if (canRecord && p.stop > now) RecordButton(channel, whole, rec, guessed = false, now = now)
                 if (mediathek && whole.inMediathek(now)) MediathekButton(whole)
             }
             whole.desc?.let { Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp)) }

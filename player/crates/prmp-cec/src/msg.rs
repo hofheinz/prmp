@@ -407,6 +407,12 @@ impl BusState {
         self.phys_addr.is_some() && self.active_source == self.phys_addr
     }
 
+    /// Whether the active source is known, and is not the player (nor a
+    /// device in front of it, as for [`other_source`](Self::other_source)).
+    pub fn shows_other(&self) -> bool {
+        self.active_source.is_some_and(|pa| !self.leads_to_us(pa))
+    }
+
     /// Another device the TV shows, or showed last as far as known (the
     /// active source, else the last route seen). `None`: the player, or
     /// nothing known (say, the TV was switched by its own remote).
@@ -739,13 +745,15 @@ mod tests {
     #[test]
     fn other_source_survives_standby() {
         let mut s = state();
-        assert_eq!(s.other_source(), None, "nothing known");
+        assert_eq!((s.other_source(), s.shows_other()), (None, false), "nothing known");
         s.handle(&Message::new(0, 15, op::ACTIVE_SOURCE, &[0x40, 0x00]));
         s.handle(&Message::new(0, 15, op::STANDBY, &[]));
         // The TV comes back on the player's input (its own remote): no one
         // else is known.
         assert_eq!((s.active_source, s.other_source()), (None, None));
+        assert!(!s.shows_other());
         s.handle(&Message::new(8, 15, op::ACTIVE_SOURCE, &[0x10, 0x00]));
+        assert!(s.shows_other());
         s.handle(&Message::new(0, 15, op::STANDBY, &[]));
         assert_eq!(s.other_source(), Some(0x1000), "the TV last showed the other device");
         s.handle(&Message::new(8, 0, op::INACTIVE_SOURCE, &[0x10, 0x00]));

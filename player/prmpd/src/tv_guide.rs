@@ -236,10 +236,10 @@ impl GuideStore {
 
     /// Replace the guide with an update made for the channels `known` (and
     /// save it): what [`GuideStore::add_missing`] added meanwhile for
-    /// others stays. With `past`, what the guide until now knows from before
+    /// others of the list as it is now (`listed`) stays. With `past`, what the guide until now knows from before
     /// the new one begins stays too, for [`KEEP_PAST_S`] before that time:
     /// guides begin today (0.8.36).
-    pub fn put_update(&self, mut g: Guide, known: &[i64], past: Option<i64>) -> anyhow::Result<Stats> {
+    pub fn put_update(&self, mut g: Guide, known: &[i64], listed: &[i64], past: Option<i64>) -> anyhow::Result<Stats> {
         let _w = self.writing.lock().unwrap();
         let old = self.get();
         if let Some(at) = past {
@@ -252,7 +252,20 @@ impl GuideStore {
         for (id, l) in old.channels.iter().filter(|(id, _)| !known.contains(id)) {
             g.channels.entry(*id).or_insert_with(|| l.clone());
         }
+        g.channels.retain(|id, _| listed.contains(id));
         self.save(g)
+    }
+
+    /// Forget the programmes of channels that are not in the list any more.
+    pub fn keep_only(&self, listed: &[i64]) -> anyhow::Result<()> {
+        let _w = self.writing.lock().unwrap();
+        let now = self.get();
+        if now.channels.keys().any(|id| !listed.contains(id)) {
+            let mut g = Guide::clone(&now);
+            g.channels.retain(|id, _| listed.contains(id));
+            self.save(g)?;
+        }
+        Ok(())
     }
 
     /// Programmes for channels that have none (new ones): how many
@@ -451,12 +464,18 @@ mod tests {
         assert_eq!(st.add_missing(g(&[2, 3], "newer").channels).unwrap(), 0);
         // An update that began before channel 3 was there: it stays, and
         // channel 2, for which the update has nothing, does not.
-        assert_eq!(st.put_update(g(&[1], "update"), &[1, 2], None).unwrap().channels, 2);
+        assert_eq!(st.put_update(g(&[1], "update"), &[1, 2], &[1, 2, 3], None).unwrap().channels, 2);
         for st in [&st, &GuideStore::open(dir.path(), dir.path())] {
             let g = st.get();
             let title = |id: i64| g.channels.get(&id).map(|l| l[0].title.clone());
             assert_eq!((title(1).as_deref(), title(2), title(3).as_deref()), (Some("update"), None, Some("new")));
         }
+        // Channel 3 is removed: its programmes go, at once and with the
+        // next update.
+        st.keep_only(&[1, 2]).unwrap();
+        assert_eq!(st.get().channels.len(), 1);
+        st.add_missing(g(&[3], "new").channels).unwrap();
+        assert_eq!(st.put_update(g(&[1], "update"), &[1, 2], &[1, 2], None).unwrap().channels, 1);
     }
 
     #[test]
@@ -470,11 +489,11 @@ mod tests {
         let titles = || st.get().channels[&1].iter().map(|p| p.title.clone()).collect::<Vec<_>>();
         // The new guide's own times win, also over what only began before.
         let new = || g(vec![p(h(-1) - 60, h(1), "b2"), p(h(1), h(2), "c2")]);
-        st.put_update(new(), &[1], Some(h(0))).unwrap();
+        st.put_update(new(), &[1], &[1], Some(h(0))).unwrap();
         assert_eq!(titles(), ["a", "b2", "c2"]);
-        st.put_update(new(), &[1], Some(h(0))).unwrap();
+        st.put_update(new(), &[1], &[1], Some(h(0))).unwrap();
         assert_eq!(titles(), ["a", "b2", "c2"], "an update stores twice");
-        st.put_update(new(), &[1], None).unwrap();
+        st.put_update(new(), &[1], &[1], None).unwrap();
         assert_eq!(titles(), ["b2", "c2"]);
     }
 

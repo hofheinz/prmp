@@ -234,8 +234,12 @@ impl Routine {
         Some(Occurrence { at, start, end })
     }
 
-    /// Its runs around `now` (from the day before to a week later), in order.
+    /// Its runs around `now` (from the day before to a week later), in
+    /// order; for a routine with a date, the run then.
     fn around(&self, zone: &impl Zone, now: i64) -> Vec<Occurrence> {
+        if let Some(d) = &self.date {
+            return Date::parse(d).and_then(|d| self.on(zone, d)).into_iter().collect();
+        }
         let today = zone.date(now);
         (-1..=8).filter_map(|d| self.on(zone, today.add_days(d))).collect()
     }
@@ -845,6 +849,18 @@ mod tests {
         early.days = vec![2];
         let tue = mon.add_days(1);
         assert_eq!(early.due(&z, at(mon, 23, 50)).unwrap().at, at(tue, 0, 10));
+    }
+
+    #[test]
+    fn a_far_date() {
+        let mut r = routine(Action::Off);
+        r.days.clear();
+        r.date = Some("2027-08-01".into());
+        let z = Fixed(0);
+        let now = Date::parse("2026-12-21").unwrap();
+        let day = Date::parse("2027-08-01").unwrap();
+        assert_eq!(r.next(&z, z.unix(now, 0)).unwrap().at, z.unix(day, 7 * 60), "months ahead, still shown");
+        assert_eq!(r.next(&z, z.unix(day.add_days(1), 0)), None, "over");
     }
 
     /// A zone with summer time from 02:00 to 03:00 on 2027-03-28 (a gap)

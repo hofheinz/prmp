@@ -7,6 +7,7 @@
 use super::*;
 use crate::actions::{Action, Choice, Do};
 use crate::screen_guide::Lang;
+use crate::tv_guide::Programme;
 use crate::video::card::{Card, Icon};
 
 /// What the 5.1 upmix's presets are called: name, English, German.
@@ -129,17 +130,17 @@ impl Player {
     }
 
     /// Jump `ms` forward (negative: back) in the video, else in the music
-    /// (the radio has nowhere to jump).
+    /// (the radio and web pages have nowhere to jump).
     async fn remote_seek(self: &Arc<Self>, video: Option<&crate::video::Active>, ms: i64) -> Result<(), PlayerError> {
         if let Some(a) = video {
             self.video_skip(a, ms).await;
             return Ok(());
         }
         let st = self.state.lock().unwrap().clone();
-        if st.current.is_none() || self.radio_session().is_some() {
+        if st.current.is_none() || self.radio_session().is_some() || self.web_session().is_some() {
             return Ok(());
         }
-        let now = match (st.status, self.engine.position()) {
+        let now = match (st.status, self.music_position()) {
             (Status::Playing, Some((_, ms))) => ms,
             _ => st.position_ms,
         };
@@ -203,13 +204,13 @@ impl Player {
                 self.video_audio_delay((now + step).clamp(-5000, 5000)).await
             }
             "surround" => {
-                let on = self.state.lock().unwrap().layout != "5.1";
+                let on = self.state.lock().unwrap().layout() != "5.1";
                 let layout = Some(if on { "5.1" } else { "stereo" }.to_string());
                 self.set_options(Options { layout, ..Default::default() }).await?;
                 self.said(w.surround, if on { w.on } else { w.off }).await
             }
             "surround_next" => {
-                let now = self.state.lock().unwrap().upmix.clone();
+                let now = self.state.lock().unwrap().upmix().to_string();
                 let i = PRESET_NAMES.iter().position(|p| p.0 == now).map_or(0, |i| (i + 1) % PRESET_NAMES.len());
                 let (name, en, de) = PRESET_NAMES[i];
                 self.set_options(Options { upmix: Some(name.into()), ..Default::default() }).await?;
@@ -239,7 +240,12 @@ impl Player {
             "record" if self.screen_guide_open() => {
                 self.screen_guide_key(crate::screen_guide::Key::Record).await.map(|_| ())
             }
-            "record" => self.record_toggle().await,
+            "record" => self.record_toggle(),
+            // The list needs a channel, which would end what plays.
+            "guide" if self.guide_page_open() && self.guide_target().is_none() => {
+                self.guide_page_hide();
+                Ok(())
+            }
             "guide" => self.screen_guide_toggle().await,
             "guide_page" => self.guide_page_toggle().await,
             "teletext" => match value.and_then(|v| v.parse().ok()) {
@@ -419,38 +425,18 @@ impl Player {
     }
 
     /// Record what is on, to the programme's end (an hour without a
-    /// guide), or end the recording of this channel that runs.
-    pub(super) async fn record_toggle(self: &Arc<Self>) -> Result<(), PlayerError> {
-        let rec = self.videos.as_ref().and_then(|v| v.recorder.clone()).ok_or_else(|| off("recording is"))?;
+    /// guide), or end the recording of it: as in the guides on the TV.
+    pub(super) fn record_toggle(self: &Arc<Self>) -> Result<(), PlayerError> {
+        let planned = self.guide_planned().ok_or_else(|| off("recording is"))?;
         let c = self.active_video().and_then(|a| a.channel);
         let c = c.ok_or_else(|| PlayerError::BadRequest("no channel is on".into()))?;
-        let err = |e: anyhow::Error| PlayerError::BadRequest(e.to_string());
-        let lang = self.guide_lang();
-        let w = lang.words();
-        let runs = rec.list().map_err(err)?.into_iter().find(|r| r.channel_id == c.id && r.state == "recording");
-        if let Some(r) = runs {
-            rec.stop(r.id).map_err(err)?;
-            let card = Card {
-                kicker: Some(w.recording.into()),
-                title: r.title,
-                detail: Some(w.recording_ends.into()),
-                ..Default::default()
-            };
-            self.show_notice(&card, keys_ctl::NOTICE_MS);
-            return Ok(());
-        }
         let now = crate::tv_guide::now();
         let on = self.channels()?.guide.get().upcoming(c.id, now, 1).into_iter().find(|p| p.start <= now);
-        let (start, stop, title, desc) = match on {
-            Some(p) => (p.start, p.stop, Some(p.title), p.desc),
-            None => (now, now + RECORD_S, None, None),
-        };
-        let r = rec.add(c.id, start, stop, title, desc).map_err(err)?;
-        self.record_watch(&rec, r.id, r.title.clone());
-        let until = format!("{} {}", w.recording_until, crate::screen_guide::local_hm(stop));
-        let card = Card { kicker: Some(w.recording.into()), title: r.title, detail: Some(until), ..Default::default() };
-        self.show_notice(&card, keys_ctl::NOTICE_MS);
-        Ok(())
+        let on = on.unwrap_or_else(|| Programme { start: now, stop: now + RECORD_S, ..Default::default() });
+        // Whatever it was planned as: without a guide its end is another
+        // each time.
+        let found = planned.iter().find(|r| r.channel == c.id && r.start <= now && r.stop > now);
+        self.record_press(c.id, &on, found)
     }
 
     // ---- what actions can be given ----

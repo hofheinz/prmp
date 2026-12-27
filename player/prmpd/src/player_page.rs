@@ -121,11 +121,13 @@ impl Player {
             return Some((Surface::Video(a.mpv), size));
         }
         let d = self.display.clone();
+        // Something about to play has set its own display mode, or will.
+        let readable = self.starting.lock().unwrap().is_none();
         let size = tokio::task::spawn_blocking(move || {
-            d.size(true).or_else(|| {
+            d.size(readable).or_else(|| {
                 // Not there yet: the TV has only just come on.
                 d.refresh();
-                d.size(true)
+                d.size(readable)
             })
         });
         let (w, h) = size.await.ok()??;

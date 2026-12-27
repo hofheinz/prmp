@@ -15,8 +15,8 @@
 # The script is interactive: it plays test sounds and asks what you heard.
 # Results are written to ./prmp-test-<setup>-<timestamp>/ (send that folder back).
 #
-# Before running, on the TV: Settings > Sound > Expert Settings:
-#   HDMI-eARC Mode = Auto, Digital Output Audio Format = Pass-Through (for 5.1 tests)
+# Before running, in the TV's sound settings: eARC on (or automatic), digital
+# audio output passed through (for the 5.1 tests).
 set -u
 
 SETUP="${1:-}"

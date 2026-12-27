@@ -87,7 +87,7 @@ impl WebSession {
     }
 
     fn name(&self) -> String {
-        self.bookmark.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| crate::web::short_url(&self.url).to_string())
+        self.bookmark.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| crate::net::short_url(&self.url))
     }
 
     /// What the page showed when last looked at.
@@ -107,11 +107,9 @@ pub fn web_takes(code: u8) -> bool {
                 | key::EXIT
                 | key::BACKWARD
                 | key::PLAY
-                | key::PLAY_FUNCTION
                 | key::PAUSE
                 | key::PAUSE_PLAY_FUNCTION
                 | key::STOP
-                | key::STOP_FUNCTION
     )
 }
 
@@ -178,7 +176,7 @@ impl Player {
         if handoff && self.videos.is_none() {
             return Err(PlayerError::BadRequest("handing a stream to mpv needs videos (mpv) enabled".into()));
         }
-        let name = bookmark.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| crate::web::short_url(&url).to_string());
+        let name = bookmark.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| crate::net::short_url(&url));
         let starting = self.starting("web", json!(bookmark.as_ref().map(|b| b.id)), &name);
         if !self.on_screen() {
             starting.phase("tv");
@@ -189,7 +187,6 @@ impl Player {
             && self.video_end(&v).await
         {
             self.display_back().await;
-            self.emit(json!({"type": "videos"}));
         }
         if self.web_end().await {
             self.display_back().await;
@@ -217,7 +214,7 @@ impl Player {
         if let Some(b) = &bookmark {
             web.store.set_last(b.id);
         }
-        tracing::info!("web: \"{name}\" ({})", crate::web::short_url(&url));
+        tracing::info!("web: \"{name}\" ({})", crate::net::short_url(&url));
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let auto = bookmark.as_ref().is_some_and(|b| b.start == Start::Auto);
         let session = Arc::new(WebSession {
@@ -344,7 +341,7 @@ impl Player {
             return;
         }
         let Some(videos) = self.videos.clone() else { return };
-        tracing::info!("web: handing the stream to mpv: {}", crate::web::short_url(&stream.url));
+        tracing::info!("web: handing the stream to mpv: {}", crate::net::short_url(&stream.url));
         self.web_end().await;
         self.display_back().await;
         let target = Target::Stream(stream.url.clone());
@@ -409,7 +406,7 @@ impl Player {
             }
         };
         let active = Active {
-            video: Video::for_stream(&name, crate::web::short_url(&stream.url)),
+            video: Video::for_stream(&name, &crate::net::short_url(&stream.url)),
             mpv,
             target,
             next: Vec::new(),
@@ -590,14 +587,14 @@ impl Player {
                 }
             }
             // ▶ while browsing: watch the chosen video.
-            key::PLAY | key::PLAY_FUNCTION if !s.watching.load(Ordering::SeqCst) => {
+            key::PLAY if !s.watching.load(Ordering::SeqCst) => {
                 if let Err(e) = self.web_take_over().await {
                     tracing::info!("web: watch: {e}");
                 }
             }
-            key::PLAY | key::PLAY_FUNCTION => self.web_media(s, "play").await,
+            key::PLAY => self.web_media(s, "play").await,
             key::PAUSE | key::PAUSE_PLAY_FUNCTION => self.web_media(s, "toggle").await,
-            key::STOP | key::STOP_FUNCTION => self.stop("the Stop key").await,
+            key::STOP => self.stop("the Stop key").await,
             _ => {}
         }
     }
@@ -609,9 +606,9 @@ impl Player {
         Some(json!({
             "bookmark": s.bookmark.as_ref().map(|b| b.id),
             "name": s.name(),
-            "url": crate::web::short_url(&s.url),
+            "url": crate::net::short_url(&s.url),
             "title": page.title,
-            "page": crate::web::short_url(&page.url),
+            "page": crate::net::short_url(&page.url),
             "address": page.url,
             "back": page.back,
             "forward": page.forward,

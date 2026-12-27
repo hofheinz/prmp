@@ -9,7 +9,7 @@
 //! picture goes by an id made from its address, so an app can only ask for
 //! pictures that are in the guide.
 
-use crate::net::{Net, NetError};
+use crate::net::Net;
 use crate::tv::Channels;
 use crate::tv_guide::{Guide, now};
 use crate::tv_guide_update::Emit;
@@ -180,7 +180,7 @@ impl GuideImages {
             return Err(ImageError::NotFound);
         }
         self.net.get_within(url, MAX_SOURCE, TIMEOUT).map_err(|e| match e {
-            NetError::NotFound => {
+            e if e.refused() => {
                 self.failed.lock().unwrap().insert(id, Instant::now());
                 ImageError::NotFound
             }
@@ -210,20 +210,15 @@ impl GuideImages {
         };
         let data = match self.net.get_within(url, MAX_SOURCE, TIMEOUT) {
             Ok(d) => d,
-            Err(NetError::NotFound) => return Err(gone()),
+            Err(e) if e.refused() => return Err(gone()),
             Err(e) => return Err(ImageError::Failed(e.to_string())),
         };
         let small = prmp_library::thumbnail(&data, SIZE).map_err(|e| {
             tracing::debug!("tv guide: the picture {url}: {e}");
             gone()
         })?;
-        let write = || {
-            fs::create_dir_all(&self.dir)?;
-            let tmp = self.dir.join(format!("{id}.tmp"));
-            fs::write(&tmp, &small)?;
-            fs::rename(&tmp, self.path(id))
-        };
-        write().map_err(|e: std::io::Error| ImageError::Failed(format!("{}: {e}", self.dir.display())))
+        crate::files::write(&self.path(id), &small, crate::files::Keep::Again)
+            .map_err(|e| ImageError::Failed(format!("{}: {e}", self.dir.display())))
     }
 
     fn failed_lately(&self, id: &str) -> bool {
@@ -510,7 +505,7 @@ mod tests {
     fn soonest_first() {
         let dir = tempfile::tempdir().unwrap();
         let (ch, ids) = channels(dir.path(), 3);
-        ch.set_hidden(ids[2], true).unwrap();
+        ch.edit(ids[2], crate::tv::Edit { hidden: Some(true), ..Default::default() }).unwrap();
         let im = images(dir.path());
         let at = 1_000_000;
         let url = |n: &str| format!("https://img.example/{n}.jpg");

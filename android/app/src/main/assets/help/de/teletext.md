@@ -23,7 +23,8 @@ Während ein Sender läuft, zeigt die **Text**-Taste der TV-Fernbedienung oder e
 - **Nach oben** und **Nach unten** oder **CH+** und **CH−** zeigen die nächste und vorherige Seite. **Links** und **Rechts** zeigen die anderen Unterseiten.
 - Die **Farbtasten** folgen den farbigen Verweisen unten auf der Seite.
 - **OK** zeigt die Seite über dem Bild und wieder davor. **Text** tut dasselbe und schließt den Videotext beim zweiten Mal.
-- **Zurück** oder **Exit** schließt den Videotext, ebenso jede andere Taste.
+- **Zurück** oder **Exit** löscht die zuletzt getippte Ziffer oder schließt den Videotext. Auch die Taste, die ihn geöffnet hat, schließt ihn, wenn sie im Videotext nichts anderes bewirkt.
+- Wiedergabe und Pause, Aufnahme und Lautstärke wirken wie sonst und lassen den Videotext offen. Die meisten anderen Tasten schließen ihn.
 
 Unter [Einstellungen](settings) → TV & Video → **Tasten der Fernbedienung** kannst du außerdem einer Taste *Videotext auf dem Fernseher* zuweisen, auf Wunsch mit einer bestimmten Seite, für Fernseher, die die Text-Taste für sich behalten.
 

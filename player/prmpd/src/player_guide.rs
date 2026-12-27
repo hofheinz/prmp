@@ -42,7 +42,7 @@ pub fn guide_key(code: u8, records: bool) -> Option<GuideKey> {
         key::LEFT => GuideKey::Key(Key::Left),
         key::RIGHT => GuideKey::Key(Key::Right),
         key::SELECT => GuideKey::Key(Key::Ok),
-        key::EXIT | key::AN_RETURN => GuideKey::Key(Key::Back),
+        key::EXIT => GuideKey::Key(Key::Back),
         // Not every TV passes Info on; most pass the colour keys.
         key::DISPLAY_INFORMATION | key::F4_YELLOW => GuideKey::Key(Key::Info),
         key::F3_GREEN => GuideKey::Key(Key::Evening),
@@ -256,8 +256,7 @@ impl Player {
         }
     }
 
-    /// A remote key while the guide may be open: true if the guide took it.
-    /// Keys it does not use close it (and then do what they always do).
+    /// A remote key (by CEC code) for the guide.
     pub(super) async fn screen_guide_remote(self: &Arc<Self>, code: u8) {
         let r = match guide_key(code, self.records()) {
             Some(GuideKey::Key(k)) => self.screen_guide_key(k).await.map(|_| ()),
@@ -278,7 +277,6 @@ mod tests {
     fn remote_keys_in_the_guide() {
         assert_eq!(guide_key(key::UP, true), Some(GuideKey::Key(Key::Up)));
         assert_eq!(guide_key(key::CHANNEL_DOWN, true), Some(GuideKey::Key(Key::PageDown)));
-        assert_eq!(guide_key(key::AN_RETURN, true), Some(GuideKey::Key(Key::Back)));
         assert_eq!(guide_key(key::ELECTRONIC_PROGRAM_GUIDE, true), Some(GuideKey::Toggle));
         assert_eq!(guide_key(key::DISPLAY_INFORMATION, true), Some(GuideKey::Key(Key::Info)));
         assert_eq!(guide_key(key::F4_YELLOW, true), Some(GuideKey::Key(Key::Info)));

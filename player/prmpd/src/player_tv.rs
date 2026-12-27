@@ -215,7 +215,7 @@ impl Player {
         self.power.playback_started();
         // On the TV: the channel and what runs on it.
         tokio::spawn(self.clone().tv_banner_at_start(active.clone(), note, begun));
-        tokio::spawn(self.clone().tv_keep_going(active.clone(), begun));
+        tokio::spawn(self.clone().tv_keep_going(active.clone()));
         tokio::spawn(self.clone().video_watch(videos, active, 0, true));
         self.emit_status();
         Ok(())
@@ -320,8 +320,11 @@ impl Player {
     /// stopped, an output is stuck) is opened again, which is what helps
     /// when done by hand (0.8.35). mpv itself waits for ever. One whose mpv
     /// ends by itself: [`Player::video_watch`].
-    async fn tv_keep_going(self: Arc<Self>, a: Active, begun: Instant) {
+    async fn tv_keep_going(self: Arc<Self>, a: Active) {
         let Some(c) = a.channel.as_ref() else { return };
+        // From when mpv runs: the time a TV takes to come on does not count
+        // (0.8.57).
+        let begun = Instant::now();
         let name = &c.name;
         let mut still = Still::default();
         let (mut told, mut started) = (false, None);

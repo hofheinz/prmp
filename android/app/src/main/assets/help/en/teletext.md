@@ -23,7 +23,8 @@ While a channel plays, the **Text** key of the TV remote or one of the **colour 
 - **Up** and **down**, or **CH+** and **CH−**, show the next and previous page. **Left** and **right** show the other subpages.
 - The **colour keys** follow the coloured links at the bottom of the page.
 - **OK** shows the page over the picture and back again. **Text** does the same, and closes teletext the second time.
-- **Back** (or **Exit**) closes teletext, and so does any other key.
+- **Back** (or **Exit**) removes the last digit typed, or closes teletext. The key that opened it closes it too, unless it does something in teletext.
+- Play and pause, record and volume work as usual and leave teletext open. Most other keys close it.
 
 In [Settings](settings) → TV & video → **Remote control keys**, a key can also be set to *Teletext on the TV*, with a certain page if you like, for TVs that keep the Text key for themselves.
 

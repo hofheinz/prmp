@@ -10,9 +10,10 @@
 //! cut off by a restart are finished with what was written.
 
 use crate::config::RecordingsConfig;
+use crate::net::short_url;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -102,6 +103,8 @@ pub struct Recorder {
     /// ffmpeg, if installed: preferred for streams that are not multicast.
     ffmpeg: Option<PathBuf>,
     running: Mutex<HashMap<i64, Running>>,
+    /// Those that waited for others to end (`max_parallel`).
+    waited: Mutex<HashSet<i64>>,
     notify: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
@@ -129,11 +132,21 @@ pub fn local_stamp(t: i64) -> String {
     format!("{:04}-{:02}-{:02} {:02}.{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
 }
 
-/// A file name from a title: no slashes or control characters, not too long.
+/// A file name from a title: nothing that a file system refuses (exFAT and
+/// NTFS disks more than others), not too long.
 fn clean_name(s: &str) -> String {
-    let s: String =
-        s.chars().map(|c| if c == '/' || c == '\\' || c.is_control() || c == ':' { '-' } else { c }).take(80).collect();
-    s.trim().trim_start_matches('.').to_string()
+    let s: String = s
+        .chars()
+        .filter(|c| *c != '?')
+        .map(|c| match c {
+            '"' => '\'',
+            '/' | '\\' | ':' | '*' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .take(80)
+        .collect();
+    s.trim().trim_matches('.').trim_end().to_string()
 }
 
 /// `udp://@239.1.2.3:5000` and friends: the group (or local address) and port.
@@ -198,6 +211,7 @@ impl Recorder {
             mpv,
             ffmpeg: find_program("ffmpeg"),
             running: Mutex::default(),
+            waited: Mutex::default(),
             notify: Mutex::default(),
         };
         r.finish_interrupted()?;
@@ -342,20 +356,27 @@ impl Recorder {
         let conn = self.conn.lock().unwrap();
         let mut q = conn.prepare(&format!("SELECT {} FROM recordings ORDER BY start DESC, id DESC", Self::COLS))?;
         let mut list = q.query_map([], Self::row)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let running = self.running.lock().unwrap();
-        for r in &mut list {
-            if let Some(run) = running.get(&r.id) {
-                r.bytes = run.bytes.load(Ordering::Relaxed);
-            }
-        }
+        self.count(&mut list);
         Ok(list)
     }
 
     pub fn get(&self, id: i64) -> anyhow::Result<Option<Recording>> {
         let conn = self.conn.lock().unwrap();
-        Ok(conn
+        let mut r = conn
             .query_row(&format!("SELECT {} FROM recordings WHERE id = ?1", Self::COLS), [id], Self::row)
-            .optional()?)
+            .optional()?;
+        self.count(r.as_mut_slice());
+        Ok(r)
+    }
+
+    /// What the running ones have written so far.
+    fn count(&self, list: &mut [Recording]) {
+        let running = self.running.lock().unwrap();
+        for r in list {
+            if let Some(run) = running.get(&r.id) {
+                r.bytes = run.bytes.load(Ordering::Relaxed);
+            }
+        }
     }
 
     pub fn path(&self, r: &Recording) -> Option<PathBuf> {
@@ -411,11 +432,13 @@ impl Recorder {
         let desc = desc.map(|d| d.chars().take(4000).collect::<String>());
         let id = {
             let conn = self.conn.lock().unwrap();
-            // The same programme twice: keep the first.
+            // The same programme twice: keep the first. One that is on
+            // starts "now", so its end tells (0.8.57).
             let dup: Option<i64> = conn
                 .query_row(
-                    "SELECT id FROM recordings WHERE channel_id = ?1 AND start = ?2 AND state IN ('scheduled', 'recording')",
-                    params![channel_id, start],
+                    "SELECT id FROM recordings WHERE channel_id = ?1 AND (start = ?2 OR stop = ?3)
+                     AND state IN ('scheduled', 'recording')",
+                    params![channel_id, start, stop],
                     |r| r.get(0),
                 )
                 .optional()?;
@@ -500,11 +523,22 @@ impl Recorder {
         };
         for r in due {
             if at >= r.stop + late {
-                self.set_state(r.id, "failed", Some("missed (prmpd was not running)"));
+                let why = match self.waited.lock().unwrap().remove(&r.id) {
+                    true => format!(
+                        "missed: as many recordings as are allowed at the same time ([recordings] max_parallel = {}) were running",
+                        self.cfg.max_parallel
+                    ),
+                    false => "missed (prmpd was not running)".into(),
+                };
+                self.set_state(r.id, "failed", Some(&why));
                 continue;
             }
             if self.running.lock().unwrap().len() >= self.cfg.max_parallel.max(1) {
-                continue; // waits for a free slot while the programme lasts
+                // It waits for one to end while the programme lasts.
+                if self.waited.lock().unwrap().insert(r.id) {
+                    tracing::warn!("recordings: \"{}\" waits: {} are running", r.title, self.cfg.max_parallel);
+                }
+                continue;
             }
             if let Some(why) = self.space_problem() {
                 self.set_state(r.id, "failed", Some(&why));
@@ -540,7 +574,7 @@ impl Recorder {
         let path = self.dir.join(&file);
         let note = serde_json::json!({"channel_id": r.channel_id, "channel": r.channel, "title": r.title,
                                       "desc": r.desc, "start": r.start, "stop": r.stop, "url": channel.url});
-        let _ = std::fs::write(self.dir.join(format!("{file}.json")), serde_json::to_vec_pretty(&note)?);
+        let _ = crate::files::write_json(&self.dir.join(format!("{file}.json")), &note, crate::files::Keep::Settings);
         self.conn.lock().unwrap().execute(
             "UPDATE recordings SET state = 'recording', file = ?2, began = ?3, error = NULL WHERE id = ?1",
             params![r.id, file, now()],
@@ -614,7 +648,7 @@ impl Recorder {
                         Ok(Err(e)) => return Err(e.into()),
                         Err(_) => {
                             if !warned && quiet_since.elapsed() > NO_DATA {
-                                tracing::warn!("recording {url}: no data for {} s", NO_DATA.as_secs());
+                                tracing::warn!("recording {}: no data for {} s", short_url(url), NO_DATA.as_secs());
                                 warned = true;
                             }
                         }
@@ -645,6 +679,7 @@ async fn copy_stream(
     let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
     // Without stopping the channel on TV.
     let url = &crate::dvb_guide::alongside(url);
+    let name = short_url(url);
     let part = path.with_extension("ts.part");
     let mut failures = 0u32;
     let mut tracks = Tracks { usable: true, subtitles: true };
@@ -697,19 +732,19 @@ async fn copy_stream(
         let msg = telling(&said);
         if ffmpeg.is_some() && got == 0 {
             if tracks.usable && said.iter().any(|l| l.contains("matches no streams")) {
-                tracing::info!("recording {url}: no sound track sends anything");
+                tracing::info!("recording {name}: no sound track sends anything");
                 tracks.usable = false;
                 continue;
             }
             tracks.usable = true;
             if tracks.subtitles && said.iter().any(|l| unsupported_subtitles(l)) {
-                tracing::info!("recording {url}: without subtitles ({msg})");
+                tracing::info!("recording {name}: without subtitles ({msg})");
                 tracks.subtitles = false;
                 continue;
             }
         }
         last_error = if msg.is_empty() { why } else { format!("{why}: {msg}") };
-        tracing::warn!("recording {url}: the stream ended early ({last_error})");
+        tracing::warn!("recording {name}: the stream ended early ({last_error})");
         breaks += 1;
         failures = if got < MIN_BYTES { failures + 1 } else { 0 };
         if failures >= MAX_FAILURES {
@@ -886,6 +921,8 @@ mod tests {
         rtp.extend_from_slice(&ts);
         assert_eq!(ts_payload(&rtp), &ts);
         assert_eq!(clean_name("a/b: c\n"), "a-b- c-");
+        assert_eq!(clean_name("Wer? Was? \"Wo\"?"), "Wer Was 'Wo'");
+        assert_eq!(clean_name("...und dann..."), "und dann");
     }
 
     #[tokio::test]
@@ -913,6 +950,8 @@ mod tests {
         assert_eq!(r.state, "scheduled");
         rec.step().unwrap();
         assert_eq!(rec.get(r.id).unwrap().unwrap().state, "recording");
+        // The same programme asked for again a little later.
+        assert_eq!(rec.add(ch.id, now(), r.stop, None, None).unwrap().id, r.id);
         let tx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         for _ in 0..100 {
             tx.send_to(&[0x47; 188 * 7], ("127.0.0.1", port)).unwrap();

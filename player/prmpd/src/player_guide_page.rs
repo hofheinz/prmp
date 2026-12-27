@@ -161,10 +161,7 @@ impl Player {
         }
         self.guide_page_poke.notify_one();
         self.guide_menu(false);
-        // The idle time counts from now if nothing plays.
-        if !self.something_plays() {
-            self.power.playback_idle();
-        }
+        self.idle_from_now();
         self.emit_status();
     }
 
@@ -179,15 +176,21 @@ impl Player {
 
     /// Whether a remote key (by CEC code) is for the guide shown.
     pub(super) fn guide_page_takes(&self, code: u8) -> bool {
-        matches!(guide_key(code, self.records()), Some(GuideKey::Key(_)))
+        guide_key(code, self.records()).is_some()
     }
 
     /// One of its keys, by CEC code.
     pub(super) async fn guide_page_remote(self: &Arc<Self>, code: u8) {
-        if let Some(GuideKey::Key(k)) = guide_key(code, self.records())
-            && let Err(e) = self.guide_page_key(k).await
-        {
-            tracing::info!("illustrated TV guide, key {code:#04x}: {e}");
+        match guide_key(code, self.records()) {
+            Some(GuideKey::Key(k)) => {
+                if let Err(e) = self.guide_page_key(k).await {
+                    tracing::info!("illustrated TV guide, key {code:#04x}: {e}");
+                }
+            }
+            // The guide key closes this guide too (0.8.57; before, it opened
+            // the list, for which it started live TV).
+            Some(GuideKey::Toggle) => self.guide_page_hide(),
+            None => {}
         }
     }
 
@@ -229,22 +232,33 @@ impl Player {
         self.videos.as_ref().is_some_and(|v| v.recorder.is_some())
     }
 
-    /// Record a programme chosen in one of the guides on the TV; one
-    /// planned: no longer; one running: stop it, after the key was pressed
-    /// again. Says so on the TV.
+    /// Record a programme chosen in one of the guides on the TV, or no
+    /// longer.
     pub(super) fn guide_record(self: &Arc<Self>, channel: i64, p: &Programme) -> Result<(), PlayerError> {
+        if p.stop <= crate::tv_guide::now() {
+            return Ok(());
+        }
+        let guide = self.channels()?.guide.get();
+        let l = guide.channels.get(&channel).map_or(&[][..], Vec::as_slice);
+        let planned = self.guide_planned().unwrap_or_default();
+        self.record_press(channel, p, crate::guide_common::recording(&planned, channel, p, l))
+    }
+
+    /// The record key for programme `p`, whose recording is `found`:
+    /// record it; one planned: no longer; one running: stop it, after the
+    /// key was pressed again (what is missed cannot be recorded later).
+    /// Says so on the TV.
+    pub(super) fn record_press(
+        self: &Arc<Self>,
+        channel: i64,
+        p: &Programme,
+        found: Option<&crate::guide_common::Planned>,
+    ) -> Result<(), PlayerError> {
         let rec = self.videos.as_ref().and_then(|v| v.recorder.clone());
         let rec = rec.ok_or_else(|| PlayerError::BadRequest("recording is switched off".into()))?;
         let err = |e: anyhow::Error| PlayerError::BadRequest(e.to_string());
         let now = crate::tv_guide::now();
-        if p.stop <= now {
-            return Ok(());
-        }
         let w = self.guide_lang().words();
-        let guide = self.channels()?.guide.get();
-        let l = guide.channels.get(&channel).map_or(&[][..], Vec::as_slice);
-        let planned = self.guide_planned().unwrap_or_default();
-        let found = crate::guide_common::recording(&planned, channel, p, l);
         let (title, detail) = match found {
             Some(r) if r.running => {
                 let asked = self.record_asked.lock().unwrap().take();

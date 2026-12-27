@@ -172,6 +172,12 @@ impl Power {
         matches!(cec.state().tv_power, Some(PowerStatus::Standby | PowerStatus::ToStandby))
     }
 
+    /// Whether the TV shows another device or one of its own sources, as
+    /// far as it said so.
+    pub fn tv_elsewhere(&self) -> bool {
+        self.cec.as_ref().is_some_and(|c| c.state().shows_other())
+    }
+
     /// Note that the bus has given us an address (see [`Power::tv_off`]).
     pub fn address_seen(&self) {
         self.state.lock().unwrap().seen_address = true;

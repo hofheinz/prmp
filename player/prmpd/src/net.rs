@@ -10,8 +10,11 @@ use crate::config::DownloadsConfig;
 use std::io::Read;
 use std::time::Duration;
 
-/// Longest time for a download.
+/// Longest time for a large download (a TV guide).
 const TIMEOUT: Duration = Duration::from_secs(120);
+/// Longest time for anything someone waits for (0.8.57; before, as long as
+/// for a TV guide): the app gives up after 40 s.
+const WAIT: Duration = Duration::from_secs(30);
 
 /// What the player sends as User-Agent (Wikimedia asks for a contact).
 pub fn user_agent() -> String {
@@ -30,8 +33,38 @@ pub enum NetError {
     Disabled,
     #[error("not found")]
     NotFound,
+    /// Another answer than the one asked for: the address (without its
+    /// query) and the HTTP status.
+    #[error("{0}: HTTP {1}")]
+    Status(String, u16),
+    /// No answer, or one of no use.
     #[error("{0}")]
     Failed(String),
+}
+
+impl NetError {
+    /// Refused for good: asking again would bring the same.
+    pub fn refused(&self) -> bool {
+        match self {
+            NetError::NotFound => true,
+            NetError::Status(_, s) => (400..500).contains(s) && !matches!(s, 408 | 425 | 429),
+            _ => false,
+        }
+    }
+}
+
+/// An address as messages and the log show it: without the parts that may
+/// hold a key or a password (the query, but for the `v` that names a video,
+/// the fragment, the user).
+pub fn short_url(url: &str) -> String {
+    let url = url.split('#').next().unwrap_or(url);
+    let (head, query) = url.split_once('?').unwrap_or((url, ""));
+    let (scheme, rest) = head.split_once("://").map_or(("", head), |(s, r)| (s, r));
+    let (host, path) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let sep = if scheme.is_empty() { "" } else { "://" };
+    let video = query.split('&').find(|p| p.starts_with("v=")).map(|v| format!("?{v}")).unwrap_or_default();
+    format!("{scheme}{sep}{host}{path}{video}")
 }
 
 impl Net {
@@ -52,12 +85,12 @@ impl Net {
     /// The body of `url`, at most `max` bytes (after any gzip transfer
     /// encoding; a `.gz` file stays compressed). 404 is [`NetError::NotFound`].
     pub fn get(&self, url: &str, max: u64) -> Result<Vec<u8>, NetError> {
-        self.get_within(url, max, TIMEOUT)
+        self.get_within(url, max, WAIT)
     }
 
     /// As [`Net::get`], but it has to be there within `timeout`.
     pub fn get_within(&self, url: &str, max: u64, timeout: Duration) -> Result<Vec<u8>, NetError> {
-        let short = url.split('?').next().unwrap_or(url);
+        let short = short_url(url);
         let mut body = Vec::new();
         self.open_within(url, timeout)?
             .take(max + 1)
@@ -79,7 +112,7 @@ impl Net {
         if !self.enabled {
             return Err(NetError::Disabled);
         }
-        let short = url.split('?').next().unwrap_or(url);
+        let short = short_url(url);
         let req = self.agent.get(url).config().timeout_global(Some(timeout)).build();
         let resp = req.call().map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
         let status = resp.status().as_u16();
@@ -87,7 +120,7 @@ impl Net {
             return Err(NetError::NotFound);
         }
         if !(200..300).contains(&status) {
-            return Err(NetError::Failed(format!("{short}: HTTP {status}")));
+            return Err(NetError::Status(short.to_string(), status));
         }
         Ok(resp.into_body().into_reader())
     }
@@ -95,8 +128,7 @@ impl Net {
     /// `url` as JSON (at most 20 MB).
     pub fn get_json(&self, url: &str) -> Result<serde_json::Value, NetError> {
         let b = self.get(url, 20_000_000)?;
-        serde_json::from_slice(&b)
-            .map_err(|e| NetError::Failed(format!("{}: {e}", url.split('?').next().unwrap_or(url))))
+        serde_json::from_slice(&b).map_err(|e| NetError::Failed(format!("{}: {e}", short_url(url))))
     }
 }
 
@@ -120,6 +152,28 @@ mod tests {
     fn switched_off_makes_no_request() {
         let net = Net::new(&DownloadsConfig { enabled: false, ..Default::default() });
         assert!(matches!(net.get("https://example.invalid/", 10), Err(NetError::Disabled)));
+    }
+
+    #[test]
+    fn addresses_without_secrets() {
+        for (url, short) in [
+            ("https://example.org/a/b.m3u8?token=x#t=3", "https://example.org/a/b.m3u8"),
+            ("rtsp://me:pass@192.0.2.1:554/?avm=1&freq=1", "rtsp://192.0.2.1:554/"),
+            ("https://www.youtube.com/watch?list=1&v=abc", "https://www.youtube.com/watch?v=abc"),
+            ("udp://@239.0.0.1:1234", "udp://239.0.0.1:1234"),
+            ("https://example.org/@name", "https://example.org/@name"),
+            ("", ""),
+        ] {
+            assert_eq!(short_url(url), short);
+        }
+    }
+
+    #[test]
+    fn what_is_refused() {
+        let status = |s| NetError::Status("https://example.org/a".into(), s);
+        assert!(NetError::NotFound.refused() && status(403).refused() && status(410).refused());
+        assert!(!status(429).refused() && !status(503).refused() && !NetError::Failed("x".into()).refused());
+        assert_eq!(status(403).to_string(), "https://example.org/a: HTTP 403");
     }
 
     #[test]

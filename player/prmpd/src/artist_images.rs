@@ -29,7 +29,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -167,7 +166,7 @@ pub struct ArtistImages {
     previews: PathBuf,
     index: Mutex<Index>,
     /// Fetching all missing pictures.
-    pub job: Job,
+    pub job: crate::job::Job,
 }
 
 /// A folder name for an artist without MBID (FAT/exFAT-safe).
@@ -199,7 +198,7 @@ impl ArtistImages {
             root: meta_root.join("artists"),
             previews: cache_dir.join("artist-previews"),
             index: Mutex::new(Index::default()),
-            job: Job::default(),
+            job: crate::job::Job::new("artist_images"),
         };
         a.reload();
         a
@@ -508,7 +507,7 @@ impl<'a> Finder<'a> {
 
     fn download(&self, url: &str) -> Result<Vec<u8>, ArtistError> {
         let data = match self.net.get(url, MAX_IMAGE) {
-            Err(NetError::NotFound) => return Err(ArtistError::NotFound("the picture is gone".into())),
+            Err(e) if e.refused() => return Err(ArtistError::NotFound("the picture is gone".into())),
             r => r?,
         };
         if image_kind(&data).is_none() {
@@ -540,12 +539,20 @@ impl<'a> Finder<'a> {
                 (Some(qid), files.into_iter().take(3).collect())
             }
         };
-        let p = self
-            .pictures(&files, WIDTH)?
-            .into_iter()
-            .next()
-            .ok_or_else(|| ArtistError::NotFound(format!("{} is not on Wikimedia Commons", files[0])))?;
-        let data = self.download(&p.url)?;
+        // The first that can be had (0.8.57; before, only the first).
+        let mut none = ArtistError::NotFound(format!("{} is not on Wikimedia Commons", files[0]));
+        let mut got = None;
+        for p in self.pictures(&files, WIDTH)? {
+            match self.download(&p.url) {
+                Ok(data) => {
+                    got = Some((p, data));
+                    break;
+                }
+                Err(e @ ArtistError::NotFound(_)) => none = e,
+                Err(e) => return Err(e),
+            }
+        }
+        let Some((p, data)) = got else { return Err(none) };
         let info = Info {
             name: name.to_string(),
             state: State::Image,
@@ -689,75 +696,6 @@ pub fn pictures(v: &Value, asked: &[String]) -> Vec<Picture> {
             })
         })
         .collect()
-}
-
-// ---- "fetch all missing": one job at a time, in the background ----
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct JobFailure {
-    pub name: String,
-    pub error: String,
-}
-
-/// Progress (`GET /library/artists/images_missing`, `artist_images` events).
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct JobState {
-    pub running: bool,
-    /// Artists handled so far, of `total`.
-    pub done: usize,
-    pub total: usize,
-    /// Pictures stored.
-    pub found: usize,
-    /// Nothing found, or several artists of the name.
-    pub not_found: usize,
-    /// Downloads that failed (tried again next time).
-    pub failed: usize,
-    pub finished: bool,
-    pub cancelled: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    /// The first failures (at most 50).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub failures: Vec<JobFailure>,
-}
-
-#[derive(Default)]
-pub struct Job {
-    state: Mutex<JobState>,
-    cancel: AtomicBool,
-}
-
-impl Job {
-    pub fn state(&self) -> JobState {
-        self.state.lock().unwrap().clone()
-    }
-
-    /// Mark the job as running; false if one already is.
-    pub fn begin(&self) -> bool {
-        let mut s = self.state.lock().unwrap();
-        if s.running {
-            return false;
-        }
-        *s = JobState { running: true, ..Default::default() };
-        self.cancel.store(false, Ordering::SeqCst);
-        true
-    }
-
-    pub fn update(&self, f: impl FnOnce(&mut JobState)) -> JobState {
-        let mut s = self.state.lock().unwrap();
-        f(&mut s);
-        s.clone()
-    }
-
-    pub fn cancel(&self) {
-        if self.state.lock().unwrap().running {
-            self.cancel.store(true, Ordering::SeqCst);
-        }
-    }
-
-    pub fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
-    }
 }
 
 /// Look one artist up and store the outcome; blocking. Nothing found (or

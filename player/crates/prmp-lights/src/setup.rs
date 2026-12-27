@@ -9,6 +9,7 @@ use crate::routine::{self, Routine};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::Path;
 
 /// Scenes per group, at most.
@@ -164,10 +165,11 @@ impl Setup {
     }
 
     /// Drop running atmospheres and shortcuts whose palette is gone (or
-    /// that are not in a room); whether anything changed.
+    /// that are not in a room), and switch off routines without a room;
+    /// whether anything changed.
     pub fn tidy(&mut self) -> bool {
         let known: Vec<String> = self.palettes.iter().map(|p| p.id.clone()).collect();
-        let mut changed = false;
+        let mut changed = self.rest_routines();
         for m in self.groups.values_mut() {
             if m.atmosphere.as_ref().is_some_and(|a| !m.room || !known.contains(&a.palette)) {
                 m.atmosphere = None;
@@ -180,10 +182,13 @@ impl Setup {
         changed
     }
 
-    /// Write `path` atomically (a temporary file, then rename).
+    /// Write `path` as a whole: a temporary file, on the disk before it
+    /// takes the place of the old one (a power cut leaves one of the two).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&serde_json::to_vec_pretty(self)?)?;
+        f.sync_all()?;
         std::fs::rename(&tmp, path)
     }
 
@@ -228,16 +233,22 @@ impl Setup {
         }
     }
 
-    /// Drop what belongs to groups that no longer exist (routines lose
-    /// those rooms).
-    pub fn prune(&mut self, existing: &[u32]) -> bool {
-        let before = self.groups.len();
-        self.groups.retain(|g, _| existing.contains(g));
-        let mut changed = before != self.groups.len();
+    /// `group` is a room no longer (deleted, or an ordinary group now):
+    /// routines lose it, and one left without a room is switched off (it
+    /// could not run; the app shows it, to choose another room or delete it).
+    pub fn forget_room(&mut self, group: u32) {
         for r in &mut self.routines {
-            let n = r.rooms.len();
-            r.rooms.retain(|g| existing.contains(g));
-            changed |= n != r.rooms.len();
+            r.rooms.retain(|g| *g != group);
+        }
+        self.rest_routines();
+    }
+
+    /// Switch off routines without a room; whether there were any.
+    fn rest_routines(&mut self) -> bool {
+        let mut changed = false;
+        for r in self.routines.iter_mut().filter(|r| r.enabled && r.rooms.is_empty()) {
+            r.enabled = false;
+            changed = true;
         }
         changed
     }
@@ -516,9 +527,14 @@ mod tests {
         // Stored and read back.
         let again: Setup = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert_eq!(again, s);
-        // A room that is gone: routines lose it.
-        assert!(s.prune(&[5]));
-        assert!(s.routine(id).unwrap().rooms.is_empty());
+        // A room that is gone: routines lose it, and one without a room is
+        // switched off.
+        assert!(s.routine(id).unwrap().enabled);
+        s.forget_room(3);
+        assert!(s.routine(id).unwrap().rooms.is_empty() && !s.routine(id).unwrap().enabled);
+        // The same for a file from before 0.8.57.
+        s.routine_mut(id).unwrap().enabled = true;
+        assert!(s.tidy() && !s.routine(id).unwrap().enabled);
         assert!(s.remove_routine(id2));
         assert!(s.running.is_empty());
         assert!(!s.remove_routine(id2));
@@ -704,8 +720,6 @@ mod tests {
         assert_eq!(Setup::load(&f).unwrap(), Setup::new());
         s.save(&f).unwrap();
         assert_eq!(Setup::load(&f).unwrap(), s);
-        assert!(s.prune(&[3]));
-        assert_eq!(s.groups.keys().copied().collect::<Vec<_>>(), [3]);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

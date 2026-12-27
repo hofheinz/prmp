@@ -36,12 +36,12 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// An http(s) address.
 /// A directory id (a UUID): hex digits and dashes.
 pub fn valid_uuid(uuid: &str) -> bool {
     (32..=36).contains(&uuid.len()) && uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
+/// An http(s) address.
 pub fn valid_url(url: &str) -> bool {
     let Some((scheme, rest)) = url.split_once("://") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -515,7 +515,10 @@ impl RadioStore {
     /// The favourite with this stream address (or directory id).
     pub fn find(&self, url: &str, uuid: Option<&str>) -> rusqlite::Result<Option<Station>> {
         let all = self.favorites()?;
-        Ok(all.into_iter().find(|f| f.url == url || (uuid.is_some() && f.uuid.as_deref() == uuid)))
+        // The address first: the station of that id may have moved to the
+        // address of another favourite.
+        let same = |f: &&Station| uuid.is_some() && f.uuid.as_deref() == uuid;
+        Ok(all.iter().find(|f| f.url == url).or_else(|| all.iter().find(same)).cloned())
     }
 
     /// Add a favourite at `index` (default: at the end). A station already

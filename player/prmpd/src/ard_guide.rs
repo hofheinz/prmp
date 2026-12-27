@@ -351,6 +351,9 @@ pub fn fetch(net: &Net, channels: &[Channel], at: i64) -> anyhow::Result<Details
     if days == 0 {
         anyhow::bail!("{}", failed.map_or("no days".to_string(), |e| e.to_string()));
     }
+    if let Some(e) = failed {
+        tracing::warn!("tv guide: some days of the ARD guide are missing: {e}");
+    }
     let mut out = HashMap::new();
     for (id, ard) in &ours {
         let list = pick(&slots, *ard);

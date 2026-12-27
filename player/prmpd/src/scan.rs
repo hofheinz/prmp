@@ -8,6 +8,7 @@
 //! counts, or `{"error": …}`). Video scans are in `video/mod.rs`.
 
 use crate::player::Player;
+use prmp_library::{Library, ScanStats};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -34,16 +35,14 @@ impl ScanControl {
         let me = self.clone();
         player.emit(json!({"type": "library", "scanning": true}));
         tokio::task::spawn_blocking(move || {
+            let done = Running(&me);
             let p2 = player.clone();
             let progress = move |pr: prmp_library::ScanProgress| {
                 p2.emit(
                     json!({"type": "library", "scanning": true, "files_seen": pr.files_seen, "changed": pr.changed}),
                 );
             };
-            let res = match crate::watch::missing("music", player.lib.root()) {
-                Some(e) => Err(e),
-                None => player.lib.scan(&progress).map_err(|e| e.to_string()),
-            };
+            let res = scan(&player.lib, &progress);
             let v = match &res {
                 Ok(st) => {
                     tracing::info!(
@@ -63,9 +62,27 @@ impl ScanControl {
                 }
             };
             *me.last.lock().unwrap() = v.clone();
-            me.running.store(false, Ordering::SeqCst);
+            drop(done);
             player.emit(json!({"type": "library", "scanning": false, "result": v}));
         });
         true
+    }
+}
+
+/// The scan is over, however it ends: a file that brings a reader down does
+/// not keep the next scan from starting (0.8.57).
+struct Running<'a>(&'a ScanControl);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.running.store(false, Ordering::SeqCst);
+    }
+}
+
+fn scan(lib: &Library, progress: &(dyn Fn(prmp_library::ScanProgress) + Sync)) -> Result<ScanStats, String> {
+    let indexed = lib.has_tracks().map_err(|e| e.to_string())?;
+    match crate::watch::missing("music", lib.root(), indexed) {
+        Some(e) => Err(e),
+        None => lib.scan(progress).map_err(|e| e.to_string()),
     }
 }

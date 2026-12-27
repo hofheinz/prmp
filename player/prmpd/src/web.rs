@@ -29,6 +29,7 @@
 //!   answers what the page shows.
 
 use crate::config::{Config, WebConfig};
+use crate::files::Keep;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -311,10 +312,7 @@ impl Store {
     }
 
     fn save(&self, d: &Data) -> Result<(), WebError> {
-        let tmp = self.path.with_extension("json.tmp");
-        let text = serde_json::to_string_pretty(d).map_err(|e| WebError::Store(e.to_string()))?;
-        std::fs::write(&tmp, text)
-            .and_then(|_| std::fs::rename(&tmp, &self.path))
+        crate::files::write_json(&self.path, d, Keep::Settings)
             .map_err(|e| WebError::Store(format!("{}: {e}", self.path.display())))
     }
 
@@ -976,13 +974,13 @@ pub const PAGE_JS: &str = r#"(function prmp(cmd, arg) {
       p[key] = document.fullscreenElement;
     } catch (e) {}
   };
-  if (cmd === 'volume') {
-    // The volume after a change (0.8.33), as the card over a video: a
-    // heading, the level or a word, and the level's bar.
+  if (cmd === 'message') {
+    // A message as the card over a video (the volume after a change,
+    // 0.8.33): a heading, a text, and perhaps a level's bar.
     const p = window.__prmp;
-    let c = p.volume;
+    let c = p.message;
     if (!c || !c.isConnected) {
-      c = document.createElement('prmp-volume');
+      c = document.createElement('prmp-message');
       c.style.cssText = 'all: initial !important; position: fixed !important; left: 50vw !important; '
         + 'top: auto !important; right: auto !important; bottom: 6.7vh !important; margin: 0 0 0 -16vw !important; '
         + 'padding: 0 !important; border: 0 !important; background: transparent !important; '
@@ -1002,19 +1000,19 @@ pub const PAGE_JS: &str = r#"(function prmp(cmd, arg) {
       try { c.attachShadow({ mode: 'closed' }).appendChild(card); } catch (e) { c.appendChild(card); }
       if (c.showPopover) c.setAttribute('popover', 'manual');
       document.documentElement.appendChild(c);
-      p.volume = c;
-      p.volumeParts = { kicker, text, bar, fill };
-      p.volumeFs = undefined;
+      p.message = c;
+      p.messageParts = { kicker, text, bar, fill };
+      p.messageFs = undefined;
     }
-    const v = p.volumeParts;
+    const v = p.messageParts;
     v.kicker.textContent = arg.kicker;
     v.text.textContent = arg.text;
     v.bar.style.visibility = arg.level === null ? 'hidden' : 'inherit';
     v.fill.style.width = (arg.level || 0) + '%';
-    raise(c, 'volumeFs');
+    raise(c, 'messageFs');
     c.style.setProperty('visibility', 'visible', 'important');
-    clearTimeout(p.volumeHide);
-    p.volumeHide = setTimeout(() => c.style.setProperty('visibility', 'hidden', 'important'), arg.ms);
+    clearTimeout(p.messageHide);
+    p.messageHide = setTimeout(() => c.style.setProperty('visibility', 'hidden', 'important'), arg.ms);
     return true;
   }
   if (cmd === 'cursor') {
@@ -1485,7 +1483,7 @@ impl Browser {
                         // A live playlist is fetched again and again: the
                         // first time counts.
                         if !s.iter().any(|x| x.stream.url == url) {
-                            tracing::info!("web: the page loads the stream {}", short_url(&url));
+                            tracing::info!("web: the page loads the stream {}", crate::net::short_url(&url));
                             s.push(Seen { at: Instant::now(), frame, stream: Stream { url, headers } });
                             if s.len() > MAX_STREAMS {
                                 s.remove(0);
@@ -1845,12 +1843,12 @@ impl Browser {
     /// for a bar (the volume after a change, 0.8.33).
     pub async fn show_message(&self, kicker: &str, text: &str, level: Option<u8>, ms: u64) {
         let arg = json!({"kicker": kicker, "text": text, "level": level, "ms": ms});
-        if let Err(e) = self.draw("volume", &arg).await {
+        if let Err(e) = self.draw("message", &arg).await {
             tracing::debug!("web: showing a message: {e}");
         }
     }
 
-    /// Draw over the page: [`PAGE_JS`]'s `cursor` or `volume` in the top
+    /// Draw over the page: [`PAGE_JS`]'s `cursor` or `message` in the top
     /// frame, through the function the script keeps there (not the whole
     /// script each time) and in a world kept while it lasts.
     async fn draw(&self, cmd: &str, arg: &Value) -> Result<Value, WebError> {
@@ -2555,15 +2553,23 @@ pub fn key_info(name: &str) -> Option<(String, String, i64, String)> {
     }
 }
 
-/// The page's address, for logs: without query and fragment (they may
-/// carry tokens).
-pub fn short_url(url: &str) -> &str {
-    url.split(['?', '#']).next().unwrap_or(url)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What draws over the page answers before the media commands: a name
+    /// used by both would take the other's work (0.8.33 to 0.8.56, the
+    /// player's own volume did nothing on web pages).
+    #[test]
+    fn page_commands_have_names_of_their_own() {
+        let names = |before: &str| -> Vec<&str> {
+            PAGE_JS.split(before).skip(1).filter_map(|r| r.split('\'').next()).collect()
+        };
+        let (draw, media) = (names("cmd === '"), names("case '"));
+        assert!(draw.contains(&"message") && draw.contains(&"cursor") && media.contains(&"volume"));
+        let twice: Vec<_> = draw.iter().filter(|n| media.contains(n)).collect();
+        assert!(twice.is_empty(), "{twice:?}");
+    }
 
     #[test]
     fn why_the_browser_ended() {

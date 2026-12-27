@@ -29,6 +29,7 @@ use prmp_teletext::web::Site;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -183,10 +184,15 @@ impl Info {
         self.settings.lock().unwrap().clone()
     }
 
-    /// Keep new settings; an error says what is wrong with them.
-    pub fn set(&self, mut s: Settings) -> Result<(), String> {
+    /// Keep new settings, and a new key for the fuel prices if one is given
+    /// (an empty one removes it): both, or with an error (what is wrong
+    /// with them) neither.
+    pub fn set(&self, mut s: Settings, key: Option<&str>) -> Result<(), String> {
         s.pages = prmp_info::page::checked(s.pages)?;
         s.close_after = s.close_after.min(24 * 60);
+        if let Some(k) = key {
+            self.set_fuel_key(k)?;
+        }
         self.db.put(SETTINGS, &s).map_err(|e| e.to_string())?;
         *self.settings.lock().unwrap() = Arc::new(s);
         self.tell();
@@ -199,7 +205,7 @@ impl Info {
     }
 
     /// Keep the key for the fuel prices; an empty one removes it.
-    pub fn set_fuel_key(&self, key: &str) -> Result<(), String> {
+    fn set_fuel_key(&self, key: &str) -> Result<(), String> {
         let key = key.trim();
         if !key.is_empty() && !fuel::is_key(key) {
             return Err("a key from Tankerkönig has 36 characters: 00000000-0000-0000-0000-000000000000".into());
@@ -368,7 +374,10 @@ impl Info {
             e.busy = true;
             let (i, old) = (self.clone(), e.known.value.clone());
             tokio::task::spawn_blocking(move || {
-                let r = ask(&i, old);
+                // An answer that brings its reader down counts as none: the
+                // item must not stay asked for (0.8.57).
+                let r = std::panic::catch_unwind(AssertUnwindSafe(|| ask(&i, old)))
+                    .unwrap_or_else(|_| Err(Trouble::Says("the answer could not be read".into())));
                 let s = store(&i);
                 let t = now();
                 if let Some(e) = s.slots.lock().unwrap().get_mut(&key) {
@@ -714,9 +723,13 @@ mod tests {
             items: vec![Item::Weather { place: place(), days: 7, hours: 48, radar: true, warnings: true }],
         };
         let seen = i.changes();
-        i.set(Settings { pages: vec![page.clone()], close_after: 5 }).unwrap();
+        i.set(Settings { pages: vec![page.clone()], close_after: 5 }, None).unwrap();
         assert!(seen.has_changed().unwrap());
-        assert!(i.set(Settings { pages: vec![page.clone(); 5], close_after: 5 }).is_err());
+        // One of the two is wrong: neither is kept.
+        let key = "00000000-0000-0000-0000-000000000001";
+        assert!(i.set(Settings { pages: vec![page.clone(); 5], close_after: 6 }, Some(key)).is_err());
+        assert!(i.set(Settings { pages: vec![], close_after: 6 }, Some("secret")).is_err());
+        assert_eq!((i.settings().pages.len(), i.settings().close_after, i.has_fuel_key()), (1, 5, false));
         assert!(i.set_fuel_key("secret").is_err() && !i.has_fuel_key());
         i.set_fuel_key(" 0000ABCD-0000-0000-0000-000000000002 ").unwrap();
         drop(i);
