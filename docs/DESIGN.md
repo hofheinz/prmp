@@ -252,7 +252,7 @@ as a user (`places.rs`).
 | Zigbee network | `state_dir/zigbee.json` | `STORE_VERSION` in `prmp-zigbee` |
 | Notes about videos | `<video>.prmp.toml` ([`METADATA.md`](METADATA.md)) | `format` in the file |
 | Photo albums | the metadata folder's `albums/`, or `[photos] albums` ([`PHOTO-ALBUMS.md`](PHOTO-ALBUMS.md)) | `format` in each file |
-| Which photos phones uploaded; how slideshows look | `state.db` | its migration steps |
+| Which photos came as uploads; how slideshows look | `state.db` | its migration steps |
 | Photo index, small pictures | `cache_dir/photos.db`, `cache_dir/photos/` | a cache, rebuilt by a scan |
 | Fetched data: the TV guide, posters, details, lyrics, pictures | the metadata folder (`[metadata] path`), `cache_dir/guide-images/` | plain files, fetched again |
 | Key and certificate | `state_dir/tls/` | none; without it, every device must be paired again |
@@ -262,11 +262,11 @@ as a user (`places.rs`).
 app: details and posters, lyrics, MusicBrainz pages, pictures of artists, the
 TV guide. The photo albums are there too. Plain files, in an order
 `metadata.rs` describes, apart from the libraries, which prmp never writes to;
-only a phone's photos go into a folder of the photo library kept for them. So
+only uploaded photos go into a folder of the photo library kept for them. So
 every device sees them, and they can be backed up and survive a new
 installation.
 
-The app's stored data: §6.
+The app's stored data: §6; the desktop program's: §8.22.
 
 ## 4. The interface
 
@@ -475,15 +475,17 @@ place; not for channels, which one switches through. The parts:
 prmp/
 ├── player/          Rust workspace (prmpd, prmpctl, prmp-bluetooth, crates)
 ├── android/         the app (Gradle)
+├── desktop/         prmp Photos, the desktop program (CMake), and its Arch package
 ├── docs/            HANDOVER.md (start here), DESIGN.md, HISTORY.md, API.md,
 │                    METADATA.md (notes about videos), PHOTO-ALBUMS.md (album
-│                    files), STYLE.md (texts, words, how the app is operated),
+│                    files), DESKTOP.md (using the desktop program),
+│                    STYLE.md (texts, words, how the app is operated),
 │                    tests/ (hardware test script)
 ├── deploy/          INSTALL.md, Alpine package, example configuration,
 │                    channel lists
 ├── ci/              scripts for the end-to-end tests: a test player with test
 │                    media, a made-up Zigbee2MQTT, the app's smoke test
-├── .github/workflows/  tests and lints, Alpine packages, the app, the release
+├── .github/workflows/  tests and lints, packages, the app, the release
 └── LICENSE          MIT
 ```
 
@@ -493,8 +495,9 @@ prmp/
   with edge's mpv and ffmpeg; the tests that need mpv are skipped where it is
   older than 0.42 (`mpv::OLDEST`).
 - Each push to `main` that passes CI publishes release `vX.Y.Z` with the Alpine
-  packages, the app and `SHA256SUMS`, under fixed download links
-  (`releases/latest/download/<file>`). Only the newest release is kept; the
+  packages, the app, the desktop program and `SHA256SUMS`, under fixed download links
+  (`releases/latest/download/<file>`; the desktop program's package has its version
+  in its name, which pacman finds in `prmp.db`). Only the newest release is kept; the
   tags of older ones stay.
 
 ## 8. The parts
@@ -1633,8 +1636,9 @@ how it is operated in STYLE.md.
 
 ### 8.21 Photos
 
-Photos from a folder of the player's computer: browsed in the app, put together
-in albums, shown on the TV as a slideshow, and brought there from the phone. The
+Photos from a folder of the player's computer: browsed in the app or the desktop
+program (§8.22), put together in albums, shown on the TV as a slideshow, and brought
+there from the phone or a memory card. The
 crate `prmp-photos` holds the index, the album files and the reading of pictures;
 it knows neither network nor screen. `prmpd/src/photos.rs` is the part's service,
 `player_photos.rs` the slideshow.
@@ -1678,8 +1682,15 @@ it knows neither network nor screen. `prmpd/src/photos.rs` is the part's service
   next to its place, compares the hash, looks whether it is a photo at all and only
   then gives it its name, in `Uploads/<device>/<year>-<month>/`. It remembers the
   hashes (`photo_uploads` in `state.db`), so a photo deleted or moved on the player
-  does not come again. It never writes over a file: a second one of the same name
-  becomes `… (2).jpg`.
+  does not come again, unless the sender says `again`. It never writes over a file: a
+  second one of the same name becomes `… (2).jpg`. A sender may name another folder
+  within `Uploads`, with or without one for each month in it (the desktop program does:
+  its user's name, by month), and send the raw files and films that belong to photos
+  (`is_companion`): they are kept beside them, and otherwise left alone.
+- **Which files are there already** is answered for the size and the hash of the
+  first 64 KiB (`POST /photos/uploads/known`), the same fingerprint as in an album. A
+  card with thousands of photos is compared in seconds, without reading them whole,
+  and a photo is recognised however it came into the library and whatever it is called.
 - **The app's side of it** (`PhotoUploads`, `PhotoUploadJob`) is three jobs of
   Android's own scheduler: one waits for new photos, one uploads as soon as there is
   a network, and tries again later if the player is not there (away from home), and
@@ -1696,13 +1707,55 @@ it knows neither network nor screen. `prmpd/src/photos.rs` is the part's service
   album files nor the uploads would change: an album that names a file prmp does not
   know keeps the entry and leaves it out of the show.
 - **Not built**: those videos; faces, places, stars and search; writing
-  an album out as a folder of finished pictures; a desktop program for albums.
+  an album out as a folder of finished pictures.
+
+### 8.22 prmp Photos, the desktop program
+
+A program for the photo library, in `desktop/`: C++20 with Qt 6 Widgets and KDE
+Frameworks 6, as Gwenview and Dolphin are made. Using it: [`DESKTOP.md`](DESKTOP.md).
+
+- **A device like the phone.** It is paired with the player and uses the same
+  interface over the network (`Player`: requests, events, the list of albums); it
+  reads neither the library's folder nor the album files. So it works on any computer
+  of the network, needs no share, and what it changes shows at once in the app, and
+  the other way round. The certificate is pinned; the pairing is in
+  `~/.config/prmp-photosrc` (mode 0600, `Version` in it).
+- **One window**: albums, folders and cards in a sidebar (`Sidebar`), photos as tiles
+  (`PhotoView`, a list view with a model over what the player sent) or one of them
+  large with its caption and crop (`PhotoPage`). Pictures are fetched for what is seen,
+  and the last ones kept in memory (`Thumbs`). Several thousand photos in a folder are
+  no trouble.
+- **Changing an album** sends the album's version along; if someone was faster, the
+  player refuses, and the program shows the album as it is now. **Undo** puts back what
+  the last change took away: the program remembers the entries as they were, and sends
+  them again on the condition that the album still is what the change made of it.
+- **Copying from a card** (`ImportDialog`, `CopyJob`): the program reads size,
+  beginning and date of every photo on it, asks the player which it knows, and sends
+  the chosen ones, three at a time, so that small files do not wait for each other's
+  answers. The card is opened for reading only. The copying is a KDE job, so Plasma
+  shows it with its other jobs. If it breaks off, copying again goes on where it was,
+  since what arrived is known.
+- **In Plasma**: a Solid action (`prmp-photos-copy.desktop`) puts an entry into the
+  *Disks & Devices* window for every storage with a file system, as the system's own
+  entries do, and a service menu (`prmp-photos-folder.desktop`) one into Dolphin.
+  Plasma mounts the card and starts the program with its folder; a program that runs
+  already takes that over (`KDBusService`). Solid is also asked for the cards in the
+  sidebar, and to let them go.
+- **Texts** are English in the source and German in `po/de/`, in the words of the app
+  (gettext through KI18n). Which photos are turned or cropped how is worked out in
+  `crop.cpp`, by the same rules as in the app and the player; each has tests for them.
+- **As a package for Arch Linux** (`desktop/arch/PKGBUILD`), which CachyOS takes too.
+  Qt 6 and KDE Frameworks 6 keep their binary interfaces stable, so a rolling
+  distribution's updates do not break it. A Flatpak or an AppImage would run anywhere,
+  but cannot put entries into Plasma's *Disks & Devices* and Dolphin's menu, and
+  would bring a second copy of Qt. A release holds pacman's index beside the package
+  (`prmp.db`), so it is a repository, and the program is updated with the system.
 
 ## 9. Versions
 
-- Player and app share one version, `version` in `player/Cargo.toml` (Gradle
-  reads it). Each revision raises it a small step. CI adds its build number to
-  the app's version name.
+- Player, app and desktop program share one version, `version` in
+  `player/Cargo.toml` (Gradle and CMake read it). Each revision raises it a small
+  step. CI adds its build number to the app's version name.
 - **The interface** has its own version (§4), raised when an app of the version
   before would no longer work.
 - **The configuration file** has a format `version`. prmpd migrates an older
@@ -1728,7 +1781,7 @@ no tab and no settings for it.
 | Online videos | `[online_video]` | `online.rs`, `mediathek.rs`, `player_online.rs` | `online` | §8.12 | `online` | Online videos |
 | Web pages | `[web]` | `web.rs`, `player_web.rs` | `web` | §8.13 | `web` | Web pages on the TV |
 | Information pages | `[info_pages]`, `[downloads]` | `info.rs`, `player_info.rs`; `prmp-info` | `pages` | §8.14 | `info-pages` | Information pages |
-| Photos | `[photos]` | `photos.rs`, `player_photos.rs`; `prmp-photos` | `photos` | §8.21 | `photos` | Photos |
+| Photos | `[photos]` | `photos.rs`, `player_photos.rs`; `prmp-photos` | `photos`; `desktop/` | §8.21, §8.22 | `photos` | Photos; DESKTOP.md |
 | TV power, CEC, volume | `[cec]`, `[display]`, `[audio]` | `power.rs`, `player_tvpower.rs`, `player_volume.rs`; `prmp-cec`, `prmp-display` | `settings` | §2.2, §2.3, §8.15 | `settings`, `troubleshooting` | Switching the TV off and on, Other TVs |
 | Remote controls | `[input]`, `[cec]` | `input.rs`, `keys.rs`, `actions.rs`, `player_keys.rs`, `player_remote.rs`; `prmp-bluetooth` | `settings` | §8.16 | `remote-keys` | A remote control of the player's own |
 | Lights, Zigbee | `[lights]` | `lights.rs`, `lights/`; `prmp-lights`, `prmp-zigbee` | `lights`, `widget` | §8.17–§8.19 | `lights`, `lights-…` | Lights |

@@ -456,7 +456,7 @@ async fn photos() {
     let v = scan().await;
     assert_eq!((&v["photos"], &v["loose"], &v["scan"]["last"]["added"]), (&json!(3), &json!(3), &json!(4)));
     assert_eq!(v["unreadable"][0]["file"], "Trip/broken.jpg");
-    assert_eq!(v["settings"]["seconds"], 8);
+    assert_eq!((&v["settings"]["seconds"], &v["uploads"]), (&json!(8), &json!("Uploads")));
     let (st, v) = of("PUT", "", r#"{"seconds": 1, "order": "name"}"#).await;
     assert_eq!((st, &v["settings"]["seconds"], &v["settings"]["order"]), (200, &json!(3), &json!("name")));
 
@@ -486,6 +486,8 @@ async fn photos() {
     assert_eq!((&v["photos"][1]["rotate"], &v["new"][0]["file"]), (&json!(90), &json!("Trip/d.jpg")));
     let (_, a) = of("POST", &format!("{one}/photos"), r#"{"new": true, "index": 0}"#).await;
     assert_eq!((&a["photos"], &a["new"], &a["cover"]["file"]), (&json!(3), &json!(0), &json!("Trip/d.jpg")));
+    let (_, a) = of("POST", &format!("{one}/photos"), r#"{"folder": "Trip", "unique": true}"#).await;
+    assert_eq!(a["photos"], 4, "only the one that was taken out");
     let old = Request::builder().method("DELETE").uri(to(one)).header("if-match", "\"5\"");
     let old = old.header(header::AUTHORIZATION, format!("Bearer {}", w.control)).body(HttpBody::empty()).unwrap();
     assert_eq!(w.network.clone().oneshot(old).await.unwrap().status(), 412);
@@ -523,6 +525,53 @@ async fn photos() {
     assert_eq!(st, 422);
     let left = std::fs::read_dir(root.join("Uploads")).unwrap().count();
     assert_eq!(left, 1, "nothing half done stays");
+
+    // A memory card: what is known by the start of its files.
+    let print = |data: &[u8]| {
+        let p = w._dir.path().join("card");
+        std::fs::write(&p, data).unwrap();
+        prmp_photos::library::fingerprint_of(&p).unwrap()
+    };
+    let put = async |data: &[u8], q: &str| {
+        let up = to(&format!("/uploads/{}?{q}", crate::auth::sha256_hex(data)));
+        let (st, v) = send(&w.network, "PUT", &up, token, data.to_vec()).await;
+        (st, serde_json::from_slice::<Value>(&v).unwrap())
+    };
+    let here = std::fs::read(root.join("Trip/a.jpg")).unwrap();
+    let (new, film) = (jpeg(53, 50, 10), b"a film".to_vec());
+    let prints = json!({"fingerprints": [print(&here), print(&file), print(&new), print(&film)]}).to_string();
+    let (_, v) = of("POST", "/uploads/known", &prints).await;
+    let known = [
+        json!({"fingerprint": print(&here), "file": "Trip/a.jpg"}),
+        json!({"fingerprint": print(&file), "file": null}),
+    ];
+    assert_eq!(v["known"], json!(known));
+    // One the library has does not come twice; one deleted comes if it is wanted.
+    let (_, v) = put(&here, "name=IMG_1.JPG").await;
+    assert_eq!(v, json!({"file": "Trip/a.jpg", "stored": false}));
+    let (_, v) = put(&file, "name=IMG_2.JPG&folder=Trip%202%2F..%2Fday%201&again=true").await;
+    assert_eq!(v, json!({"file": "Uploads/Trip 2/day 1/IMG_2.JPG", "stored": true}));
+    // A film is kept, and not shown.
+    let (st, v) = put(&film, "name=MVI_3.MP4&folder=Trip%202").await;
+    assert_eq!((st, &v["file"]), (200, &json!("Uploads/Trip 2/MVI_3.MP4")), "{v}");
+    assert_eq!(put(&film, "name=MVI_3.EXE").await.0, 422);
+    let (_, v) = put(b"a raw file", "name=DSC_4.NEF&folder=anna&monthly=true&taken=2026-07-12T12:39:10").await;
+    assert_eq!(v["file"], "Uploads/anna/2026-07/DSC_4.NEF");
+    let (_, v) = of("POST", "/uploads/known", &prints).await;
+    assert_eq!(
+        (&v["known"][1]["file"], &v["known"][2]["file"]),
+        (&json!("Uploads/Trip 2/day 1/IMG_2.JPG"), &json!("Uploads/Trip 2/MVI_3.MP4"))
+    );
+    scan().await;
+    let (_, v) = of("GET", "/folder?folder=Uploads", "").await;
+    assert_eq!(
+        (&v["folders"][0]["name"], &v["folders"][0]["photos"], &v["folders"][0]["folders"]),
+        (&json!("test"), &json!(1), &json!(1))
+    );
+    assert_eq!(
+        (&v["folders"][1]["name"], &v["folders"][1]["photos"], &v["folders"][1]["folders"]),
+        (&json!("Trip 2"), &json!(1), &json!(1))
+    );
 }
 
 /// `prmpctl` pairs, and may take the admin role from the last device.

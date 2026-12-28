@@ -29,6 +29,21 @@ pub fn is_photo(name: &str) -> bool {
     end.is_some_and(|e| EXTENSIONS.contains(&e.as_str()))
 }
 
+/// The names at the end of what a camera writes beside photos: raw files,
+/// films, and notes about either.
+const COMPANIONS: [&str; 38] = [
+    "3fr", "arw", "cr2", "cr3", "crw", "dng", "erf", "gpr", "iiq", "kdc", "mef", "mos", "mrw", "nef", "nrw", "orf",
+    "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f", "3gp", "avi", "insv", "m2ts", "m4v", "mkv", "mov",
+    "mp4", "mpg", "mts", "webm", "wmv", "xmp",
+];
+
+/// Whether a file belongs beside a camera's photos, by its name: a raw file
+/// or a film. The library keeps such files, but does not show them.
+pub fn is_companion(name: &str) -> bool {
+    let end = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    end.is_some_and(|e| COMPANIONS.contains(&e.as_str()))
+}
+
 /// What is known about a photo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Head {
@@ -152,6 +167,9 @@ mod tests {
     fn names_and_kinds() {
         assert!(is_photo("IMG_1.JPG") && is_photo("a.b.heic") && !is_photo("jpg") && !is_photo("a.mp4"));
         assert!(!is_photo("IMG_1.jpg_original"));
+        assert!(
+            is_companion("IMG_1.CR3") && is_companion("a.mp4") && !is_companion("IMG_1.JPG") && !is_companion("a.db")
+        );
         assert_eq!(kind(b"RIFF\0\0\0\0WEBPVP8 ").unwrap(), Kind::WebP);
         assert!(kind(b"GIF89a").is_err() && kind(b"").is_err());
     }

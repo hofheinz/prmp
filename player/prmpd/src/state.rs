@@ -93,6 +93,12 @@ const MIGRATIONS: &[&str] = &[
         added INTEGER NOT NULL
     ) WITHOUT ROWID;
     "#,
+    // v5: also by the fingerprint the library knows photos by (NULL: from
+    // before).
+    r#"
+    ALTER TABLE photo_uploads ADD COLUMN fingerprint TEXT;
+    CREATE INDEX photo_uploads_print ON photo_uploads(fingerprint);
+    "#,
 ];
 
 /// What a paired device may do (`admin`, `control` in JSON and in the

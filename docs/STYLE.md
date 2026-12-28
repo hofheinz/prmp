@@ -2,7 +2,8 @@
 
 For everything a user reads: the app's help pages
 (`android/app/src/main/assets/help/{en,de}`), its strings
-(`res/values{,-de}/strings.xml`), the player's messages and the docs.
+(`res/values{,-de}/strings.xml`), the desktop program's texts (`desktop/`), the
+player's messages and the docs.
 
 Audience: people at home using a remote-control app for their media player; some
 technical knowledge for setup (config file, shell), none needed for daily use.

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=prmp Photos
+Name[de]=prmp Fotos
+GenericName=Photo Albums for the TV
+GenericName[de]=Fotoalben für den Fernseher
+Comment=Albums of your photo library, shown on the TV by prmp
+Comment[de]=Alben deiner Fotobibliothek, von prmp auf dem Fernseher gezeigt
+Exec=prmp-photos %F
+Icon=io.github.hofheinz.prmp.photos
+Categories=Qt;KDE;Graphics;Photography;
+Keywords=photos;album;slideshow;TV;camera;memory card;
+Keywords[de]=Fotos;Album;Diashow;Fernseher;Kamera;Speicherkarte;
+StartupNotify=true
+DBusActivatable=false
+SingleMainWindow=true

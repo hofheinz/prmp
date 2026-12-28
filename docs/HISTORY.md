@@ -112,6 +112,7 @@ other document. A new version's record goes before the last chapter.
 - [1.0.6](#106-how-long-it-rains) How long it rains
 - [1.1.0](#110-photos) Photos
 - [1.1.1](#111-sound-that-comes-back-larger-buttons-for-the-slideshow) Sound that comes back, larger buttons for the slideshow
+- [1.2.0](#120-prmp-photos-for-the-desktop) prmp Photos for the desktop
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5979,6 +5980,62 @@ together, hard to hit for someone who looks at the TV.
 
 *Not tried*: the case itself on a TV. A test starts the real mpv with a sound device
 that does not exist and gives it one later.
+
+## 1.2.0 prmp Photos for the desktop
+
+*Why*: albums are put together more comfortably at a computer, and a camera's photos
+come on a memory card that is put into one. The desktop is KDE's Plasma.
+
+*Changed*:
+
+- **prmp Photos**, a program for Arch Linux and CachyOS (`desktop/`): albums, folders,
+  photos in no album, order, turning, cropping, captions, slideshows on the TV. It is
+  paired like a phone and works over the network. DESIGN §8.22, use: DESKTOP.md.
+- **Copying from a card**: from Plasma's *Disks & Devices*, Dolphin or the program. It
+  leaves out what the library has, and can put the new photos into an album.
+- **The player** answers which files it knows by size and beginning
+  (`POST /photos/uploads/known`); before, only by the hash of the whole file, for which
+  a card must be read completely. The fingerprints of uploads are remembered (a new
+  column in `state.db`; those of older uploads are unknown, and such a photo is found
+  in the library's index instead).
+- An upload may name its folder (`folder`, with `monthly` one for each month in it),
+  bring back a photo that was deleted (`again`), and be a raw file or a film that
+  belongs to photos. A photo that is in the library already is not stored a second
+  time, however it got there.
+- Adding photos to an album can leave out those it has (`unique`). Folders say how many
+  folders are in them.
+- **Uploading many photos is quicker**: after each one the player read its whole index
+  again and sorted it, which took longer the more photos there were (20 ms with 2,500,
+  in a debug build). The new photo is now put into its place.
+- A photo that arrives while the library is scanned is no longer missing from the list
+  until the next scan.
+- `prmpctl pair` also prints the pairing link, to be pasted where nothing can scan it.
+- Releases hold the desktop program's package, and pacman's index for it.
+
+*Measured* with a virtual Plasma-like desktop and a player on the same machine: a card
+with 2,500 photos is read and compared in about 2 s; small photos are copied at 63 a
+second, three at a time, against 16 one after the other with the player as it was. Of
+each photo's 60 ms there, 40 were spent waiting, probably for the network's
+acknowledgements. (Real photos are a hundred times larger; there the network decides.)
+
+*Considered*:
+
+- GTK: a first draft was in it. Plasma's own toolkit fits its desktop better, and only
+  KDE's libraries reach *Disks & Devices* and Dolphin.
+- Kirigami (QML) instead of widgets: good for touch; a list of thousands of tiles with
+  dragging, selecting and shortcuts is what widgets do well.
+- Copying onto a network share: needs one to be set up, bypasses the comparison, and
+  leaves a half-written file when it breaks off.
+- Deleting the photos from the card after copying: cameras do that better, by
+  formatting. The program never writes to a card.
+- Flatpak and AppImage: they cannot put entries into Plasma and Dolphin.
+
+The package was built, installed from the made repository and used in a clean Arch
+system: it brings no GNOME library along, and shows HEIC previews with the two optional
+packages.
+
+*Not tried*: a real card reader and Plasma's window itself (the devices were made-up
+ones of KDE's Solid; what the entry starts was started by hand).
 
 ## The configuration file's format, version by version
 

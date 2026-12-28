@@ -11,7 +11,7 @@ use crate::{Error, Result, exif, natural};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -89,12 +89,14 @@ pub struct Folder<'a> {
     pub folder: &'a str,
     /// Photos in it, those in its folders included.
     pub photos: usize,
+    /// Folders right in it.
+    pub folders: usize,
     /// One of them, to show for it: the latest.
     pub cover: &'a Photo,
 }
 
 /// The photos of the library at one time.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Photos {
     /// By path, in natural order.
     all: Vec<Photo>,
@@ -116,6 +118,24 @@ impl Photos {
         let by_file = all.iter().enumerate().map(|(i, p)| (p.file.clone(), i)).collect();
         let by_print = all.iter().enumerate().rev().map(|(i, p)| (p.fingerprint.clone(), i)).collect();
         Photos { all, by_file, by_print, unreadable }
+    }
+
+    /// Put one more in its place.
+    fn insert(&mut self, p: Photo) {
+        if self.by_file.contains_key(&p.file) {
+            let mut all = std::mem::take(&mut self.all);
+            all.retain(|q| q.file != p.file);
+            all.push(p);
+            *self = Photos::new(all, std::mem::take(&mut self.unreadable));
+            return;
+        }
+        let at = self.all.partition_point(|q| natural(&q.file, &p.file).is_lt());
+        for i in self.by_file.values_mut().chain(self.by_print.values_mut()) {
+            *i += usize::from(*i >= at);
+        }
+        self.by_file.insert(p.file.clone(), at);
+        self.by_print.entry(p.fingerprint.clone()).and_modify(|i| *i = at.min(*i)).or_insert(at);
+        self.all.insert(at, p);
     }
 
     /// All of them.
@@ -142,12 +162,15 @@ impl Photos {
     /// The folders right in `folder`, in natural order.
     pub fn folders<'a>(&'a self, folder: &str) -> Vec<Folder<'a>> {
         let mut out: BTreeMap<&str, Folder> = BTreeMap::new();
+        let mut inner = HashSet::new();
         for p in self.all.iter().filter(|p| within(&p.file, folder)) {
             let skip = if folder.is_empty() { 0 } else { folder.len() + 1 };
             let Some(end) = p.file[skip..].find('/') else { continue };
             let name = &p.file[..skip + end];
-            let f = out.entry(name).or_insert(Folder { folder: name, photos: 0, cover: p });
+            let f = out.entry(name).or_insert(Folder { folder: name, photos: 0, folders: 0, cover: p });
             f.photos += 1;
+            let rest = &p.file[name.len() + 1..];
+            f.folders += usize::from(rest.split_once('/').is_some_and(|(sub, _)| inner.insert((name, sub))));
             if p.taken > f.cover.taken {
                 f.cover = p;
             }
@@ -224,7 +247,7 @@ impl Library {
             db.pragma_update(None, "user_version", INDEX)?;
         }
         let l = Library { root: root.to_path_buf(), offset, db: Mutex::new(db), now: Mutex::default() };
-        l.refresh(&l.rows()?);
+        l.refresh()?;
         Ok(l)
     }
 
@@ -267,12 +290,17 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn refresh(&self, rows: &HashMap<String, Row>) {
+    /// Take the photos from the index.
+    fn refresh(&self) -> Result<()> {
+        // Held from the start: one that is added meanwhile comes after this.
+        let mut now = self.now.lock().unwrap();
+        let rows = self.rows()?;
         let good = rows.values().filter_map(|r| r.photo.as_ref().ok().cloned()).collect();
         let bad = rows.iter().filter_map(|(f, r)| Some((f.clone(), r.photo.as_ref().err()?.clone())));
         let mut bad: Vec<_> = bad.collect();
         bad.sort();
-        *self.now.lock().unwrap() = Arc::new(Photos::new(good, bad));
+        *now = Arc::new(Photos::new(good, bad));
+        Ok(())
     }
 
     /// Look for photos that are new, changed or gone. `progress` gets how
@@ -309,7 +337,7 @@ impl Library {
         stats.removed = gone.len();
         self.store(&done[done.len() - done.len() % 100..], &gone)?;
         kept.extend(done);
-        self.refresh(&kept);
+        self.refresh()?;
         stats.errors = kept.values().filter(|r| r.photo.is_err()).count();
         stats.photos = kept.len() - stats.errors;
         Ok(stats)
@@ -324,7 +352,7 @@ impl Library {
         let photo = self.look(&f)?;
         let row = Row { bytes: f.bytes, modified: f.modified, photo: Ok(photo.clone()) };
         self.store(&[(f.file, row)], &[])?;
-        self.refresh(&self.rows()?);
+        Arc::make_mut(&mut self.now.lock().unwrap()).insert(photo.clone());
         Ok(photo)
     }
 
@@ -340,7 +368,7 @@ impl Library {
             width,
             height,
             taken: taken
-                .or_else(|| in_name(name))
+                .or_else(|| date_in(name))
                 .unwrap_or_else(|| date(f.modified + (self.offset)(f.modified) as i64)),
             modified: f.modified,
             fingerprint: fingerprint(f.bytes, &start),
@@ -380,6 +408,16 @@ pub fn date_of(path: &Path) -> Result<Option<String>> {
     let mut start = Vec::with_capacity(START as usize);
     fs::File::open(path)?.take(START).read_to_end(&mut start)?;
     Ok(head::read(path, &start)?.taken)
+}
+
+/// The fingerprint of any file, in the library or elsewhere; see
+/// [`Photo::fingerprint`].
+pub fn fingerprint_of(path: &Path) -> Result<String> {
+    let f = fs::File::open(path)?;
+    let bytes = f.metadata()?.len();
+    let mut start = Vec::with_capacity(START as usize);
+    f.take(START).read_to_end(&mut start)?;
+    Ok(fingerprint(bytes as i64, &start))
 }
 
 /// See [`Photo::fingerprint`].
@@ -431,7 +469,7 @@ fn find(dir: &Path, folder: &str, deep: usize, out: &mut Vec<Found>) {
 
 /// The date many cameras and messengers put into a name: `20260712_123910`,
 /// `IMG-20260712-WA0001`, `2026-07-12 12.39.10`.
-fn in_name(name: &str) -> Option<String> {
+pub fn date_in(name: &str) -> Option<String> {
     let digits: Vec<(usize, char)> = name.char_indices().filter(|(_, c)| c.is_ascii_digit()).collect();
     for (i, (at, _)) in digits.iter().enumerate() {
         // Not in the middle of a longer number.
@@ -518,6 +556,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_new_one_goes_to_its_place() {
+        let mut one_by_one = Photos::default();
+        let all = [
+            photo("b/IMG_10.jpg", "2026", "x"),
+            photo("b/IMG_9.jpg", "2025", "x"),
+            photo("a.jpg", "2024", "y"),
+            photo("c/z.jpg", "2024", "x"),
+            photo("a/1.jpg", "2024", "z"),
+        ];
+        for (n, p) in all.iter().enumerate() {
+            one_by_one.insert(p.clone());
+            assert_eq!(one_by_one, Photos::new(all[..=n].to_vec(), Vec::new()));
+        }
+        // Again, with another date.
+        one_by_one.insert(photo("a.jpg", "2027", "q"));
+        assert_eq!((one_by_one.all().len(), one_by_one.get("a.jpg").unwrap().taken.as_str()), (5, "2027"));
+        assert!(one_by_one.find("y").is_none());
+    }
+
+    #[test]
     fn a_scan_finds_what_changed() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("lib");
@@ -572,7 +630,7 @@ pub(crate) mod tests {
 
     #[test]
     fn dates_in_names() {
-        let t = |n: &str| in_name(n);
+        let t = |n: &str| date_in(n);
         assert_eq!(t("20260712_123910.jpg").as_deref(), Some("2026-07-12T12:39:10"));
         assert_eq!(t("IMG-20260712-WA0001.jpg").as_deref(), Some("2026-07-12T00:00:00"));
         assert_eq!(t("Photo 2026-07-12 12.39.10.png").as_deref(), Some("2026-07-12T12:39:10"));

@@ -45,8 +45,10 @@ const AT_ONCE: usize = 2;
 /// The small pictures may take this much space; then the oldest go until
 /// three quarters are left.
 const MAX_CACHE: u64 = 1_500_000_000;
-/// The largest file taken.
-pub const MAX_UPLOAD: usize = 300 * 1024 * 1024;
+/// The largest photo taken.
+pub const MAX_UPLOAD: u64 = 300 << 20;
+/// The largest film or raw file taken.
+pub const MAX_COMPANION: u64 = 100 << 30;
 /// A file being uploaded is called this, and a number.
 const UPLOADING: &str = ".prmp-upload-";
 /// So much stays free on the disk photos are uploaded to.
@@ -170,12 +172,38 @@ fn tidy(crop: [f32; 4]) -> [f64; 4] {
     crop.map(|v| (v as f64 * 10_000.0).round() / 10_000.0)
 }
 
+/// What is said about a file that is uploaded.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct About {
+    /// Its name.
+    pub name: String,
+    /// The sender's date of the photo, for one that has none itself.
+    pub taken: Option<String>,
+    /// The folder for it within that for uploads.
+    pub folder: Option<String>,
+    /// In that folder, into one for the month it was taken in.
+    #[serde(default)]
+    pub monthly: bool,
+    /// Take it although it came before and is not there any more.
+    #[serde(default)]
+    pub again: bool,
+}
+
+/// A file that came before, or that the library has.
+#[derive(Debug, Serialize)]
+pub struct Known {
+    fingerprint: String,
+    /// Where it is; none: not there now.
+    file: Option<String>,
+}
+
 /// What became of an uploaded file.
 #[derive(Debug, Serialize)]
 pub struct Uploaded {
     /// Its path within the library, as it was put there.
     pub file: String,
-    /// False: it had come before.
+    /// False: it had come before, or the library has it.
     pub stored: bool,
 }
 
@@ -216,6 +244,18 @@ impl Drop for Upload {
     fn drop(&mut self) {
         if !self.placed {
             let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn sha256_of(path: &Path) -> std::io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut part = vec![0; 1 << 20];
+    loop {
+        match std::io::Read::read(&mut file, &mut part)? {
+            0 => return Ok(crate::auth::hex(hash.finish().as_ref())),
+            n => hash.update(&part[..n]),
         }
     }
 }
@@ -563,6 +603,11 @@ impl Photos {
 
     // ---- uploads ----
 
+    /// The folder for uploads within the library, if there is one.
+    pub fn uploads(&self) -> Option<&str> {
+        self.uploads.as_deref()
+    }
+
     /// Of files with these SHA-256, those that never came.
     pub fn wanted(&self, all: Vec<String>) -> Result<Vec<String>> {
         let conn = self.db.conn();
@@ -576,18 +621,58 @@ impl Photos {
         Ok(out)
     }
 
+    /// Of files with these fingerprints, those that are in the library or
+    /// were uploaded once, with where they are. No file: it came, and is not
+    /// there now.
+    pub fn known(&self, prints: Vec<String>) -> Result<Vec<Known>> {
+        let all = self.all();
+        let conn = self.db.conn();
+        let mut q = conn.prepare_cached("SELECT file FROM photo_uploads WHERE fingerprint = ?1")?;
+        let mut out = Vec::new();
+        for fingerprint in prints {
+            let file = match all.find(&fingerprint).filter(|p| self.is_there(&p.file, &fingerprint)) {
+                Some(p) => Some(p.file.clone()),
+                None => {
+                    let came = q.query_map([&fingerprint], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+                    if came.is_empty() {
+                        continue;
+                    }
+                    came.into_iter().find(|f| self.is_there(f, &fingerprint))
+                }
+            };
+            out.push(Known { fingerprint, file });
+        }
+        Ok(out)
+    }
+
+    /// Whether this very file is still at its place: by now there may be
+    /// another with its name.
+    fn is_there(&self, file: &str, fingerprint: &str) -> bool {
+        let there = self.lib.path(file).and_then(|p| prmp_photos::library::fingerprint_of(&p).ok());
+        there.as_deref() == Some(fingerprint)
+    }
+
     /// Where the file with this SHA-256 was put when it was uploaded.
     fn uploaded(&self, sha256: &str) -> Result<Option<String>> {
         let conn = self.db.conn();
         Ok(conn.query_row("SELECT file FROM photo_uploads WHERE sha256 = ?1", [sha256], |r| r.get(0)).optional()?)
     }
 
-    /// Begin to take a file.
-    pub fn upload(&self) -> std::result::Result<Upload, UploadError> {
+    /// The photo in the library that is this very file, however it came
+    /// there.
+    fn same(&self, fingerprint: &str, sha256: &str) -> Option<String> {
+        let all = self.all();
+        let p = all.find(fingerprint)?;
+        let there = sha256_of(&self.lib.path(&p.file)?).ok()?;
+        (there == sha256).then(|| p.file.clone())
+    }
+
+    /// Begin to take a file, of so many bytes if that is known.
+    pub fn upload(&self, bytes: Option<u64>) -> std::result::Result<Upload, UploadError> {
         let folder = self.uploads.as_ref().ok_or(Error::NotFound)?;
         let dir = self.lib.root().join(folder);
         fs::create_dir_all(&dir)?;
-        if crate::recordings::free_bytes(&dir).is_some_and(|f| f < KEEP_FREE) {
+        if crate::recordings::free_bytes(&dir).is_some_and(|f| f < KEEP_FREE + bytes.unwrap_or(0)) {
             return Err(UploadError::Full);
         }
         let name = crate::auth::hex(&crate::auth::random_bytes::<8>());
@@ -596,22 +681,40 @@ impl Photos {
         Ok(Upload { path, file, hash: ring::digest::Context::new(&ring::digest::SHA256), placed: false })
     }
 
-    /// Put a file that arrived in its place: `Uploads/Device/2026-07/name`,
-    /// the month from the photo itself, else from `taken`.
+    /// Put a file that arrived in its place: into `Uploads/Folder` or
+    /// `Uploads/Folder/2026-07`, or else `Uploads/Device/2026-07`; the month
+    /// is from the photo itself, its name or `taken`. A file that came
+    /// before, or that the library has, does not come twice.
     pub fn place(
         &self,
         mut u: Upload,
         sha256: &str,
-        name: &str,
         device: &str,
-        taken: Option<&str>,
+        about: &About,
     ) -> std::result::Result<Uploaded, UploadError> {
         let hash = u.hash.clone().finish();
         if crate::auth::hex(hash.as_ref()) != sha256 {
             return Err(UploadError::Damaged);
         }
         let _one = self.storing.lock().unwrap();
-        if let Some(file) = self.uploaded(sha256)? {
+        let fingerprint = prmp_photos::library::fingerprint_of(&u.path)?;
+        if let Some(file) = self.uploaded(sha256)?
+            && (!about.again || self.is_there(&file, &fingerprint))
+        {
+            return Ok(Uploaded { file, stored: false });
+        }
+        let taken = about.taken.as_deref();
+        let is_photo = prmp_photos::is_photo(&about.name);
+        let own = if is_photo { prmp_photos::library::date_of(&u.path)? } else { None };
+        let came = |file: &str| -> Result<()> {
+            self.db.conn().execute(
+                "INSERT OR REPLACE INTO photo_uploads(sha256, file, added, fingerprint) VALUES(?1, ?2, ?3, ?4)",
+                params![sha256, file, now(), fingerprint],
+            )?;
+            Ok(())
+        };
+        if let Some(file) = self.same(&fingerprint, sha256) {
+            came(&file)?;
             return Ok(Uploaded { file, stored: false });
         }
         let folder = self.uploads.clone().ok_or(Error::NotFound)?;
@@ -620,14 +723,21 @@ impl Photos {
             u.file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(t.max(0) as u64))?;
         }
         u.file.sync_all()?;
-        let own = prmp_photos::library::date_of(&u.path)?;
-        let date = own.as_deref().or(taken).filter(|d| d.len() >= 7 && d.is_ascii());
+        let in_name = prmp_photos::library::date_in(&about.name);
+        let date = own.as_deref().or(in_name.as_deref()).or(taken).filter(|d| d.len() >= 7 && d.is_ascii());
         let month = date.map_or_else(|| crate::recordings::local_stamp(now())[..7].to_string(), |d| d[..7].to_string());
         let device = Some(plain_name(device)).filter(|d| !d.is_empty()).unwrap_or_else(|| "Phone".into());
-        let folder = format!("{folder}/{device}/{}", plain_name(&month));
+        let named: Vec<_> =
+            about.folder.iter().flat_map(|f| f.split('/')).map(plain_name).filter(|p| !p.is_empty()).collect();
+        let month = plain_name(&month);
+        let folder = match &named[..] {
+            [] => format!("{folder}/{device}/{month}"),
+            parts if about.monthly => format!("{folder}/{}/{month}", parts.join("/")),
+            parts => format!("{folder}/{}", parts.join("/")),
+        };
         let dir = self.lib.root().join(&folder);
         fs::create_dir_all(&dir)?;
-        let name = plain_name(name);
+        let name = plain_name(&about.name);
         let (stem, end) = name.rsplit_once('.').unwrap_or((&name, "jpg"));
         let mut names = std::iter::once(format!("{stem}.{end}")).chain((2..).map(|n| format!("{stem} ({n}).{end}")));
         let file = loop {
@@ -645,14 +755,10 @@ impl Photos {
             return Err(e.into());
         }
         u.placed = true;
-        let photo = self.lib.add(&file)?;
-        self.db
-            .conn()
-            .execute(
-                "INSERT OR REPLACE INTO photo_uploads(sha256, file, added) VALUES(?1, ?2, ?3)",
-                params![sha256, photo.file, now()],
-            )
-            .map_err(Error::from)?;
+        if is_photo {
+            self.lib.add(&file)?;
+        }
+        came(&file)?;
         Ok(Uploaded { file, stored: true })
     }
 }

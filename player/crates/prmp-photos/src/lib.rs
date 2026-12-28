@@ -46,8 +46,7 @@ pub enum Error {
     Conflict,
 }
 
-/// Whether a file is a photo by its name.
-pub use head::is_photo;
+pub use head::{is_companion, is_photo};
 
 /// Result with this crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;

@@ -1,10 +1,11 @@
 //! Photos: the library, its albums, and what phones upload.
 
 use super::*;
-use crate::photos::{self, MAX_UPLOAD, Photos, SIZES, UploadError, photo_json};
+use crate::photos::{self, About, MAX_COMPANION, MAX_UPLOAD, Photos, SIZES, UploadError, photo_json};
 use prmp_photos::Error;
 use prmp_photos::album::{self, Album, Entry, Stored};
 use prmp_photos::picture::View;
+use std::collections::HashSet;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -18,6 +19,7 @@ pub fn routes() -> Router<AppState> {
         .route("/photos/albums/{id}/photos", post(album_add).put(album_arrange))
         .route("/photos/albums/{id}/photos/{index}", put(album_change))
         .route("/photos/uploads/wanted", post(wanted))
+        .route("/photos/uploads/known", post(known))
         .route("/photos/uploads/{sha256}", put(upload))
 }
 
@@ -70,6 +72,7 @@ async fn overview(State(app): State<AppState>) -> ApiResult {
                          "order": s.order},
             "photos": all.all().len(),
             "loose": ph.loose().len(),
+            "uploads": ph.uploads(),
             "unreadable": why(&all.unreadable, "file"),
             "unreadable_albums": why(&ph.albums.list().1, "id"),
             "scan": ph.scan_status(),
@@ -112,7 +115,7 @@ async fn folder(State(app): State<AppState>, Query(q): Query<FolderQ>) -> ApiRes
             .into_iter()
             .map(|f| {
                 let name = f.folder.rsplit('/').next();
-                json!({"folder": f.folder, "name": name, "photos": f.photos, "cover": photo_json(f.cover)})
+                json!({"folder": f.folder, "name": name, "photos": f.photos, "folders": f.folders, "cover": photo_json(f.cover)})
             })
             .collect();
         let photos: Vec<Value> = all.inside(&q.folder, ph.settings().order).into_iter().map(photo_json).collect();
@@ -300,6 +303,9 @@ struct AddReq {
     /// Those new in the folder it was made from.
     #[serde(default)]
     new: bool,
+    /// Leave out those the album has already.
+    #[serde(default)]
+    unique: bool,
     index: Option<usize>,
 }
 
@@ -318,6 +324,10 @@ async fn album_add(
             if r.new {
                 let all = ph.all();
                 photos.extend(new_files(ph, a).iter().filter_map(|f| all.get(f)).map(Entry::of));
+            }
+            if r.unique {
+                let mut here: HashSet<String> = a.photos.iter().map(|e| e.file.clone()).collect();
+                photos.retain(|e| here.insert(e.file.clone()));
             }
             a.add(r.index, photos)
         })?)
@@ -385,17 +395,25 @@ async fn wanted(State(app): State<AppState>, Body(r): Body<WantedReq>) -> ApiRes
     if r.photos.len() > 1000 || r.photos.iter().any(|p| !is_sha256(&p.sha256)) {
         return Err(ApiError::bad("at most 1000 photos, each with the SHA-256 of its file (64 digits 0-9a-f)"));
     }
-    let all = r.photos.into_iter().filter(|p| p.bytes <= MAX_UPLOAD as u64).map(|p| p.sha256).collect();
+    let all = r.photos.into_iter().filter(|p| p.bytes <= MAX_UPLOAD).map(|p| p.sha256).collect();
     let wanted = blocking(move || Ok(ph.wanted(all)?)).await?;
     Ok(Json(json!({"wanted": wanted})))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct UploadQ {
-    name: String,
-    /// The phone's date of the photo, for one that has none itself.
-    taken: Option<String>,
+struct KnownReq {
+    fingerprints: Vec<String>,
+}
+
+/// Which files the library has, wherever they came from.
+async fn known(State(app): State<AppState>, Body(r): Body<KnownReq>) -> ApiResult {
+    let ph = uploads(&app)?;
+    if r.fingerprints.len() > 1000 {
+        return Err(ApiError::bad("at most 1000 fingerprints"));
+    }
+    let known = blocking(move || Ok(ph.known(r.fingerprints)?)).await?;
+    Ok(Json(json!({"known": known})))
 }
 
 /// So long without anything arriving, and the upload is given up.
@@ -409,7 +427,8 @@ async fn upload(
     State(app): State<AppState>,
     who: Caller,
     Path(sha256): Path<String>,
-    Query(q): Query<UploadQ>,
+    Query(q): Query<About>,
+    headers: axum::http::HeaderMap,
     body: axum::body::Body,
 ) -> ApiResult {
     use futures_util::StreamExt;
@@ -417,11 +436,25 @@ async fn upload(
     if !is_sha256(&sha256) {
         return Err(ApiError::bad("the address must end with the SHA-256 of the file (64 digits 0-9a-f)"));
     }
-    if !prmp_photos::is_photo(&q.name) {
-        return Err(unreadable(format!("{:?} is no photo of a kind prmp reads, by its name", q.name)));
+    let most = match &q.name {
+        n if prmp_photos::is_photo(n) => MAX_UPLOAD,
+        n if prmp_photos::is_companion(n) => MAX_COMPANION,
+        n => {
+            return Err(unreadable(format!(
+                "{n:?} is no photo of a kind prmp reads, nor a film or raw file, by its name"
+            )));
+        }
+    };
+    let too_large = || {
+        let limit = format!("such a file may have at most {} MB", most >> 20);
+        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", limit)
+    };
+    let bytes = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+    if bytes.is_some_and(|b| b > most) {
+        return Err(too_large());
     }
     let p = ph.clone();
-    let mut file = blocking(move || Ok(p.upload()?)).await?;
+    let mut file = blocking(move || Ok(p.upload(bytes)?)).await?;
     let mut body = body.into_data_stream();
     let (mut all, mut piece) = (0, Vec::new());
     loop {
@@ -431,10 +464,9 @@ async fn upload(
         let over = data.is_none();
         piece.extend_from_slice(&data.unwrap_or_default());
         if over || piece.len() >= PIECE {
-            all += piece.len();
-            if all > MAX_UPLOAD {
-                let limit = format!("a photo may have at most {} MB", MAX_UPLOAD >> 20);
-                return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", limit));
+            all += piece.len() as u64;
+            if all > most {
+                return Err(too_large());
             }
             let data = std::mem::take(&mut piece);
             file = blocking(move || {
@@ -451,7 +483,7 @@ async fn upload(
         Caller::Device(d) => d.name,
         Caller::Local => "prmpctl".to_string(),
     };
-    let done = blocking(move || Ok(ph.place(file, &sha256, &q.name, &device, q.taken.as_deref())?)).await?;
+    let done = blocking(move || Ok(ph.place(file, &sha256, &device, &q)?)).await?;
     if done.stored {
         app.player.photo_came();
     }

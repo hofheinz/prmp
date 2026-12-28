@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+X-KDE-Solid-Predicate=[ StorageVolume.ignored == false AND StorageVolume.usage == 'FileSystem' ]
+X-KDE-AliasFor=io.github.hofheinz.prmp.photos
+Actions=open;
+
+[Desktop Action open]
+Name=Copy Photos into prmp’s Library
+Name[de]=Fotos in die Bibliothek von prmp kopieren
+Exec=prmp-photos %f
+Icon=io.github.hofheinz.prmp.photos

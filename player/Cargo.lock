@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-audio"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "alsa",
  "prmp-media",
@@ -1400,7 +1400,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-bluetooth"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-cec"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "libc",
  "nix",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-display"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "drm",
  "serde",
@@ -1429,11 +1429,11 @@ dependencies = [
 
 [[package]]
 name = "prmp-dvb"
-version = "1.1.1"
+version = "1.2.0"
 
 [[package]]
 name = "prmp-info"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -1446,7 +1446,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-library"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "image",
  "prmp-media",
@@ -1459,7 +1459,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-lights"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "image",
  "prmp-zigbee",
@@ -1474,7 +1474,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-media"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "aes",
  "cbc",
@@ -1489,14 +1489,14 @@ dependencies = [
 
 [[package]]
 name = "prmp-ogg"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "prmp-photos"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "fast_image_resize",
  "image",
@@ -1512,14 +1512,14 @@ dependencies = [
 
 [[package]]
 name = "prmp-teletext"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "prmp-zigbee"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "nix",
  "rand",
@@ -1533,7 +1533,7 @@ dependencies = [
 
 [[package]]
 name = "prmpctl"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "prmpd"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",

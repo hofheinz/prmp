@@ -1,0 +1,1051 @@
+# German texts of prmp Photos, in the words of the app (docs/STYLE.md).
+msgid ""
+msgstr ""
+"Project-Id-Version: prmp-photos\n"
+"Report-Msgid-Bugs-To: https://github.com/hofheinz/prmp/issues\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, kde-format
+msgctxt "@title:menu"
+msgid "&Album"
+msgstr "&Album"
+
+#, kde-format
+msgctxt "@title:menu"
+msgid "&TV"
+msgstr "&Fernseher"
+
+#, kde-format
+msgctxt "@title:menu"
+msgid "Main Toolbar"
+msgstr "Haupt-Werkzeugleiste"
+
+#, kde-format
+msgctxt "@info"
+msgid "The drive did not do this."
+msgstr "Das Laufwerk hat das nicht ausgeführt."
+
+#, kde-format
+msgctxt "@info"
+msgid "The drive is not there any more."
+msgstr "Das Laufwerk ist nicht mehr da."
+
+#, kde-format
+msgctxt "@title job"
+msgid "Copying photos into the library"
+msgstr "Fotos werden in die Bibliothek kopiert"
+
+#, kde-format
+msgctxt "@label source of the files"
+msgid "From"
+msgstr "Von"
+
+#, kde-format
+msgctxt "@label destination of the files"
+msgid "To"
+msgstr "Nach"
+
+#, kde-format
+msgctxt "@info"
+msgid "The file cannot be read."
+msgstr "Die Datei kann nicht gelesen werden."
+
+#, kde-format
+msgctxt "@info a photo of a memory card"
+msgid "In the library"
+msgstr "In der Bibliothek"
+
+#, kde-format
+msgctxt "@info a photo of a memory card"
+msgid "Was in the library"
+msgstr "War in der Bibliothek"
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Copy photos into the library"
+msgstr "Fotos in die Bibliothek kopieren"
+
+#, kde-format
+msgctxt "@option:check"
+msgid "Hide those in the library"
+msgstr "Die in der Bibliothek ausblenden"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "The usual folder can be changed in the settings."
+msgstr "Der übliche Ordner lässt sich in den Einstellungen ändern."
+
+#, kde-format
+msgctxt "@item:inlistbox a folder of the library"
+msgid "This one:"
+msgstr "Dieser:"
+
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Name of the folder"
+msgstr "Name des Ordners"
+
+#, kde-format
+msgctxt "@label:listbox"
+msgid "Folder in the library:"
+msgstr "Ordner in der Bibliothek:"
+
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Name of the album"
+msgstr "Name des Albums"
+
+#, kde-format
+msgctxt "@label:listbox"
+msgid "Add to album:"
+msgstr "Zu Album hinzufügen:"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "The library keeps them beside the photos. prmp does not show them."
+msgstr "Die Bibliothek bewahrt sie bei den Fotos auf. prmp zeigt sie nicht."
+
+#, kde-format
+msgctxt "@action:button a memory card"
+msgid "Safely Remove"
+msgstr "Sicher entfernen"
+
+#, kde-format
+msgctxt "@item:inlistbox no album"
+msgid "None"
+msgstr "Keins"
+
+#, kde-format
+msgctxt "@item:inlistbox"
+msgid "A new one:"
+msgstr "Ein neues:"
+
+#, kde-format
+msgctxt "@info"
+msgid "Looking for photos…"
+msgstr "Fotos werden gesucht…"
+
+#, kde-format
+msgid "%1 file"
+msgid_plural "%1 files"
+msgstr[0] "%1 Datei"
+msgstr[1] "%1 Dateien"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"There are no photos, films or raw files here that the library could take."
+msgstr "Hier sind keine Fotos, Filme oder Raw-Dateien für die Bibliothek."
+
+#, kde-format
+msgctxt "@info"
+msgid "Connecting with the player…"
+msgstr "Verbindung mit dem Player…"
+
+#, kde-format
+msgctxt "@info"
+msgid "The player does not answer. The program tries again by itself."
+msgstr ""
+"Der Player antwortet nicht. Das Programm versucht es von selbst wieder."
+
+#, kde-format
+msgctxt "@info"
+msgid "Comparing with the library…"
+msgstr "Vergleich mit der Bibliothek…"
+
+#, kde-format
+msgid "%1 photo"
+msgid_plural "%1 photos"
+msgstr[0] "%1 Foto"
+msgstr[1] "%1 Fotos"
+
+#, kde-format
+msgid "%1 of them new"
+msgid_plural "%1 of them new"
+msgstr[0] "%1 davon neu"
+msgstr[1] "%1 davon neu"
+
+#, kde-format
+msgctxt "@info name of a memory card: photos, new ones"
+msgid "%1: %2, %3"
+msgstr "%1: %2, %3"
+
+#, kde-format
+msgctxt "@info"
+msgid "All photos are in the library."
+msgstr "Alle Fotos sind in der Bibliothek."
+
+#, kde-format
+msgctxt "@info"
+msgid "There are only films and raw files here."
+msgstr "Hier sind nur Filme und Raw-Dateien."
+
+#, kde-format
+msgctxt "@item:inlistbox %1 is a folder with one for each month in it"
+msgid "%1, by month"
+msgstr "%1, nach Monaten"
+
+#, kde-format
+msgctxt "@option:check %2: their size"
+msgid "Also copy %1 film or raw file (%2)"
+msgid_plural "Also copy %1 films and raw files (%2)"
+msgstr[0] "Auch %1 Film oder Raw-Datei kopieren (%2)"
+msgstr[1] "Auch %1 Filme und Raw-Dateien kopieren (%2)"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Copy"
+msgstr "Kopieren"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Copy %1 Photo"
+msgid_plural "Copy %1 Photos"
+msgstr[0] "%1 Foto kopieren"
+msgstr[1] "%1 Fotos kopieren"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Copy %1 File"
+msgid_plural "Copy %1 Files"
+msgstr[0] "%1 Datei kopieren"
+msgstr[1] "%1 Dateien kopieren"
+
+#, kde-format
+msgctxt "@action:button end the copying"
+msgid "Stop"
+msgstr "Anhalten"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Close"
+msgstr "Schließen"
+
+#, kde-format
+msgctxt "@info:progress files, size"
+msgid "%1 of %2 files, %3 of %4"
+msgstr "%1 von %2 Dateien, %3 von %4"
+
+#, kde-format
+msgid "%1 new file is in the library."
+msgid_plural "%1 new files are in the library."
+msgstr[0] "%1 neue Datei ist in der Bibliothek."
+msgstr[1] "%1 neue Dateien sind in der Bibliothek."
+
+#, kde-format
+msgctxt "@info"
+msgid "Stopped; the other files are only here."
+msgstr "Angehalten; die übrigen Dateien sind nur hier."
+
+#, kde-format
+msgid "%1 file could not be copied:"
+msgid_plural "%1 files could not be copied:"
+msgstr[0] "%1 Datei konnte nicht kopiert werden:"
+msgstr[1] "%1 Dateien konnten nicht kopiert werden:"
+
+#, kde-format
+msgid "%1 film or raw file was not copied."
+msgid_plural "%1 films and raw files were not copied."
+msgstr[0] "%1 Film oder Raw-Datei wurde nicht kopiert."
+msgstr[1] "%1 Filme und Raw-Dateien wurden nicht kopiert."
+
+#, kde-format
+msgctxt "@info"
+msgid "The photos are in the album “%1”."
+msgstr "Die Fotos sind im Album „%1“."
+
+#, kde-format
+msgctxt "@info"
+msgid "They could not be added to the album: %1"
+msgstr "Sie konnten nicht zum Album hinzugefügt werden: %1"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Open the Folder"
+msgstr "Ordner öffnen"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Open the Album"
+msgstr "Album öffnen"
+
+#, kde-format
+msgctxt "@info"
+msgid "The card can be taken out."
+msgstr "Die Karte kann entnommen werden."
+
+#, kde-format
+msgctxt "@title the name of the program"
+msgid "prmp Photos"
+msgstr "prmp Fotos"
+
+#, kde-format
+msgid "Albums of your photo library, shown on the TV by prmp"
+msgstr "Alben deiner Fotobibliothek, von prmp auf dem Fernseher gezeigt"
+
+#, kde-format
+msgctxt "@info:shell"
+msgid "Folder of a memory card, or photos, to copy into the library"
+msgstr ""
+"Ordner einer Speicherkarte oder Fotos, die in die Bibliothek kopiert werden "
+"sollen"
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Pair with the player"
+msgstr "Mit dem Player koppeln"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"Run “prmpctl pair” on the player and enter here what it shows. Or paste the "
+"link from there into the first field."
+msgstr ""
+"Führe auf dem Player „prmpctl pair“ aus und gib hier ein, was dort steht. "
+"Oder füge den Link von dort ins erste Feld ein."
+
+#, kde-format
+msgctxt "@label:textbox"
+msgid "Address or link:"
+msgstr "Adresse oder Link:"
+
+#, kde-format
+msgctxt "@label:spinbox of a network address"
+msgid "Port:"
+msgstr "Port:"
+
+#, kde-format
+msgctxt "@label:textbox for pairing"
+msgid "Code:"
+msgstr "Code:"
+
+#, kde-format
+msgctxt "@label:textbox"
+msgid "Name of this computer:"
+msgstr "Name dieses Computers:"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Pair"
+msgstr "Koppeln"
+
+#, kde-format
+msgctxt "@info"
+msgid "No player answers at this address."
+msgstr "Unter dieser Adresse antwortet kein Player."
+
+#, kde-format
+msgctxt "@info"
+msgid "Another player answers at this address than the one the link is from."
+msgstr ""
+"Unter dieser Adresse antwortet ein anderer Player als der, von dem der Link "
+"stammt."
+
+#, kde-kuit-format
+msgctxt "@info"
+msgid ""
+"<para>Compare this fingerprint with the one “prmpctl pair” shows on the "
+"player:</para><para><resource>%1</resource></para>"
+msgstr ""
+"<para>Vergleiche diesen Fingerabdruck mit dem, den „prmpctl pair“ auf dem "
+"Player zeigt:</para><para><resource>%1</resource></para>"
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Is this the player?"
+msgstr "Ist das der Player?"
+
+#, kde-format
+msgctxt "@action:button two fingerprints"
+msgid "They Are the Same"
+msgstr "Sie sind gleich"
+
+#, kde-format
+msgctxt "@info"
+msgid "This photo is not in the library any more. The slideshow skips it."
+msgstr ""
+"Dieses Foto ist nicht mehr in der Bibliothek. Die Diashow überspringt es."
+
+#, kde-format
+msgctxt "@info"
+msgid "This photo cannot be shown."
+msgstr "Dieses Foto kann nicht gezeigt werden."
+
+#, kde-format
+msgctxt "@info"
+msgid "The photo"
+msgstr "Das Foto"
+
+#, kde-format
+msgctxt "@info:tooltip photo"
+msgid "Previous"
+msgstr "Vorheriges"
+
+#, kde-format
+msgctxt "@info:tooltip photo"
+msgid "Next"
+msgstr "Nächstes"
+
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Caption"
+msgstr "Bildunterschrift"
+
+#, kde-format
+msgctxt "@item:inlistbox shape of the frame"
+msgid "Any shape"
+msgstr "Beliebig"
+
+#, kde-format
+msgctxt "@item:inlistbox shape of the frame"
+msgid "16:9 (TV)"
+msgstr "16:9 (Fernseher)"
+
+#, kde-format
+msgctxt "@item:inlistbox shape of the frame"
+msgid "As the photo"
+msgstr "Wie das Foto"
+
+#, kde-format
+msgctxt "@label:listbox"
+msgid "Shape of the frame"
+msgstr "Form des Rahmens"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Whole Photo"
+msgstr "Ganzes Foto"
+
+#, kde-format
+msgctxt "@info"
+msgid "This applies to this album only. The photo itself is not changed."
+msgstr "Das gilt nur für dieses Album. Das Foto selbst wird nicht verändert."
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Apply"
+msgstr "Übernehmen"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#, kde-format
+msgctxt "@info photo %1 of %2"
+msgid "%1 of %2"
+msgstr "%1 von %2"
+
+#, kde-format
+msgctxt "@info a photo"
+msgid "Missing"
+msgstr "Fehlt"
+
+#, kde-format
+msgctxt "@info a photo"
+msgid "Changed"
+msgstr "Geändert"
+
+#, kde-format
+msgctxt "@info a photo"
+msgid "On the TV"
+msgstr "Auf dem Fernseher"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"Another player answers at this address. Pair again if it was set up anew."
+msgstr ""
+"Unter dieser Adresse antwortet ein anderer Player. Kopple neu, wenn er neu "
+"eingerichtet wurde."
+
+#, kde-format
+msgctxt "@info"
+msgid "The player does not answer."
+msgstr "Der Player antwortet nicht."
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"The player has an older version than this program. Update it to the same "
+"version."
+msgstr ""
+"Der Player hat eine ältere Version als dieses Programm. Bring ihn auf "
+"dieselbe Version."
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"The player has no photo library. It is switched on in the player’s "
+"configuration, in the section [photos]."
+msgstr ""
+"Der Player hat keine Fotobibliothek. Eingeschaltet wird sie in der "
+"Konfiguration des Players, im Abschnitt [photos]."
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"The player takes no photos. That is switched on in its configuration "
+"([photos] uploads)."
+msgstr ""
+"Der Player nimmt keine Fotos an. Eingeschaltet wird das in seiner "
+"Konfiguration ([photos] uploads)."
+
+#, kde-format
+msgctxt "@info"
+msgid "The player is not waiting for a device. Run “prmpctl pair” on it."
+msgstr ""
+"Der Player wartet gerade nicht auf ein Gerät. Führe dort „prmpctl pair“ aus."
+
+#, kde-format
+msgctxt "@info"
+msgid "Wrong pairing code."
+msgstr "Falscher Kopplungscode."
+
+#, kde-format
+msgctxt "@info"
+msgid "Too many wrong codes. Run “prmpctl pair” on the player again."
+msgstr ""
+"Zu viele falsche Codes. Führe „prmpctl pair“ auf dem Player erneut aus."
+
+#, kde-format
+msgctxt "@info"
+msgid "The player’s disk for photos is full."
+msgstr "Die Festplatte des Players für Fotos ist voll."
+
+#, kde-format
+msgctxt "@info"
+msgid "The album was changed elsewhere meanwhile."
+msgstr "Das Album wurde inzwischen anderswo geändert."
+
+#, kde-format
+msgctxt "@info"
+msgid "The player refused this (%1)."
+msgstr "Der Player hat das abgelehnt (%1)."
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Settings"
+msgstr "Einstellungen"
+
+#, kde-format
+msgctxt "@title:group"
+msgid "Slideshow (on every device)"
+msgstr "Diashow (für alle Geräte)"
+
+#, kde-format
+msgctxt "@item:valuesuffix"
+msgid " second"
+msgid_plural " seconds"
+msgstr[0] " Sekunde"
+msgstr[1] " Sekunden"
+
+#, kde-format
+msgctxt "@label:spinbox"
+msgid "Time per photo:"
+msgstr "Zeit pro Foto:"
+
+#, kde-format
+msgctxt "@item:inlistbox sort by"
+msgid "Date taken"
+msgstr "Aufnahmedatum"
+
+#, kde-format
+msgctxt "@item:inlistbox sort by"
+msgid "Name"
+msgstr "Name"
+
+#, kde-format
+msgctxt "@item:inlistbox sort by"
+msgid "Date of the file"
+msgstr "Datum der Datei"
+
+#, kde-format
+msgctxt "@label:listbox"
+msgid "Order of a folder’s photos:"
+msgstr "Reihenfolge der Fotos eines Ordners:"
+
+#, kde-format
+msgctxt "@option:check"
+msgid "Fade from one photo into the next"
+msgstr "Von einem Foto ins nächste überblenden"
+
+#, kde-format
+msgctxt "@option:check"
+msgid "Show captions"
+msgstr "Bildunterschriften zeigen"
+
+#, kde-format
+msgctxt "@option:check"
+msgid "Random order"
+msgstr "Zufällige Reihenfolge"
+
+#, kde-format
+msgctxt "@title:group"
+msgid "Photos copied from this computer"
+msgstr "Von diesem Computer kopierte Fotos"
+
+#, kde-format
+msgctxt "@label:textbox"
+msgid "Folder in the library:"
+msgstr "Ordner in der Bibliothek:"
+
+#, kde-format
+msgctxt "@option:check"
+msgid "With a folder for each month"
+msgstr "Mit einem Ordner für jeden Monat"
+
+#, kde-format
+msgctxt "@info %1: the path of a folder"
+msgid "For example: %1"
+msgstr "Zum Beispiel: %1"
+
+#, kde-format
+msgctxt "@title:group"
+msgid "Player"
+msgstr "Player"
+
+#, kde-format
+msgctxt "@info player and its address"
+msgid "%1 (%2)"
+msgstr "%1 (%2)"
+
+#, kde-format
+msgctxt "@info"
+msgid "Not paired"
+msgstr "Nicht gekoppelt"
+
+#, kde-format
+msgctxt "@label"
+msgid "Paired with:"
+msgstr "Gekoppelt mit:"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Pair with Another…"
+msgstr "Mit einem anderen koppeln…"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Pair…"
+msgstr "Koppeln…"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Unpair…"
+msgstr "Entkoppeln…"
+
+#, kde-format
+msgctxt "@info"
+msgid "To use the program again, you need a new code from the player."
+msgstr ""
+"Um das Programm wieder zu verwenden, brauchst du einen neuen Code vom Player."
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Unpair this computer?"
+msgstr "Diesen Computer entkoppeln?"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Unpair"
+msgstr "Entkoppeln"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Random order"
+msgstr "Zufällige Reihenfolge"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Close the slideshow"
+msgstr "Diashow schließen"
+
+#, kde-format
+msgctxt "@info a slideshow of all photos"
+msgid "All photos"
+msgstr "Alle Fotos"
+
+#, kde-format
+msgctxt "@info slideshow: title, photo %2 of %3"
+msgid "On the TV: %1, %2 of %3"
+msgstr "Auf dem Fernseher: %1, %2 von %3"
+
+#, kde-format
+msgctxt "@info:tooltip slideshow"
+msgid "Continue"
+msgstr "Fortsetzen"
+
+#, kde-format
+msgctxt "@info:tooltip slideshow"
+msgid "Pause"
+msgstr "Pause"
+
+#, kde-format
+msgctxt "photos in a folder that an album does not have"
+msgid "%1 new"
+msgid_plural "%1 new"
+msgstr[0] "%1 neu"
+msgstr[1] "%1 neu"
+
+#, kde-format
+msgctxt "@title:group"
+msgid "Albums"
+msgstr "Alben"
+
+#, kde-format
+msgctxt "@item photos"
+msgid "In no album"
+msgstr "In keinem Album"
+
+#, kde-format
+msgctxt "@item"
+msgid "Photo library"
+msgstr "Fotobibliothek"
+
+#, kde-format
+msgctxt "@title:group"
+msgid "Cards and drives"
+msgstr "Karten und Laufwerke"
+
+#, kde-format
+msgctxt "@title:group"
+msgid "Photo library"
+msgstr "Fotobibliothek"
+
+#, kde-format
+msgctxt "@item of the photo library"
+msgid "Folders"
+msgstr "Ordner"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Copy photos from here into the library"
+msgstr "Fotos von hier in die Bibliothek kopieren"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size of the pictures"
+msgstr "Größe der Bilder"
+
+#, kde-format
+msgid "Reading the photo library (%1 file)"
+msgid_plural "Reading the photo library (%1 files)"
+msgstr[0] "Die Fotobibliothek wird eingelesen (%1 Datei)"
+msgstr[1] "Die Fotobibliothek wird eingelesen (%1 Dateien)"
+
+#, kde-format
+msgctxt "@action"
+msgid "New Album…"
+msgstr "Neues Album…"
+
+#, kde-format
+msgctxt "@action"
+msgid "Copy Photos from a Folder…"
+msgstr "Fotos aus einem Ordner kopieren…"
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Copy photos from"
+msgstr "Fotos kopieren aus"
+
+#, kde-format
+msgctxt "@action"
+msgid "Open"
+msgstr "Öffnen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Back to the Overview"
+msgstr "Zurück zur Übersicht"
+
+#, kde-format
+msgctxt "@action"
+msgid "Turn Left"
+msgstr "Nach links drehen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Turn Right"
+msgstr "Nach rechts drehen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Crop"
+msgstr "Zuschneiden"
+
+#, kde-format
+msgctxt "@action"
+msgid "Caption"
+msgstr "Bildunterschrift"
+
+#, kde-format
+msgctxt "@action"
+msgid "Remove from the Album"
+msgstr "Aus dem Album entfernen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Open Its Folder"
+msgstr "Ordner öffnen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Add to Album"
+msgstr "Zu Album hinzufügen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Rename Album…"
+msgstr "Album umbenennen…"
+
+#, kde-format
+msgctxt "@action"
+msgid "Delete Album…"
+msgstr "Album löschen…"
+
+#, kde-format
+msgctxt "@action"
+msgid "Sort by Date Taken"
+msgstr "Nach Aufnahmedatum sortieren"
+
+#, kde-format
+msgctxt "@action"
+msgid "Sort by Name"
+msgstr "Nach Namen sortieren"
+
+#, kde-format
+msgctxt "@action"
+msgid "Show on the TV"
+msgstr "Auf dem Fernseher zeigen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Show in Random Order"
+msgstr "In zufälliger Reihenfolge zeigen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Show on the TV from Here On"
+msgstr "Ab hier auf dem Fernseher zeigen"
+
+#, kde-format
+msgctxt "@action"
+msgid "Look for New Photos"
+msgstr "Nach neuen Fotos suchen"
+
+#, kde-format
+msgctxt "@action:intoolbar to the overview"
+msgid "Back"
+msgstr "Zurück"
+
+#, kde-format
+msgctxt "@action:intoolbar photos of a memory card or folder"
+msgid "Copy Photos"
+msgstr "Fotos kopieren"
+
+#, kde-format
+msgctxt "@info"
+msgid "This computer is not paired with a player yet."
+msgstr "Dieser Computer ist noch mit keinem Player gekoppelt."
+
+#, kde-format
+msgctxt "@info"
+msgid "This computer is not paired with the player any more."
+msgstr "Dieser Computer ist nicht mehr mit dem Player gekoppelt."
+
+#, kde-format
+msgid "%1 new photo in “%2”"
+msgid_plural "%1 new photos in “%2”"
+msgstr[0] "%1 neues Foto in „%2“"
+msgstr[1] "%1 neue Fotos in „%2“"
+
+#, kde-format
+msgctxt "@action:button new photos"
+msgid "Add"
+msgstr "Hinzufügen"
+
+#, kde-format
+msgctxt "@action:button new photos"
+msgid "Not Wanted"
+msgstr "Nicht gewünscht"
+
+#, kde-format
+msgid "%1 photo is not in the library any more. The slideshow skips it."
+msgid_plural ""
+"%1 photos are not in the library any more. The slideshow skips them."
+msgstr[0] ""
+"%1 Foto ist nicht mehr in der Bibliothek. Die Diashow überspringt es."
+msgstr[1] ""
+"%1 Fotos sind nicht mehr in der Bibliothek. Die Diashow überspringt sie."
+
+#, kde-format
+msgid ""
+"%1 photo has another size than when it was turned or cropped here. It is "
+"shown as it is until you edit it again."
+msgid_plural ""
+"%1 photos have another size than when they were turned or cropped here. They "
+"are shown as they are until you edit them again."
+msgstr[0] ""
+"%1 Foto hat eine andere Größe als beim Drehen oder Zuschneiden. Es wird so "
+"gezeigt, wie es ist, bis du es neu bearbeitest."
+msgstr[1] ""
+"%1 Fotos haben eine andere Größe als beim Drehen oder Zuschneiden. Sie "
+"werden so gezeigt, wie sie sind, bis du sie neu bearbeitest."
+
+#, kde-format
+msgid "%1 folder"
+msgid_plural "%1 folders"
+msgstr[0] "%1 Ordner"
+msgstr[1] "%1 Ordner"
+
+#, kde-format
+msgctxt "photos"
+msgid "%1 chosen"
+msgid_plural "%1 chosen"
+msgstr[0] "%1 ausgewählt"
+msgstr[1] "%1 ausgewählt"
+
+#, kde-format
+msgctxt "@info"
+msgid "This could not be loaded"
+msgstr "Das konnte nicht geladen werden"
+
+#, kde-format
+msgctxt "@info"
+msgid "No photos in this album yet"
+msgstr "Noch keine Fotos in diesem Album"
+
+#, kde-format
+msgctxt "@info"
+msgid "Open a folder, choose photos and drag them onto the album at the left."
+msgstr "Öffne einen Ordner, wähle Fotos aus und ziehe sie links auf das Album."
+
+#, kde-format
+msgctxt "@info"
+msgid "Every photo is in an album"
+msgstr "Jedes Foto ist in einem Album"
+
+#, kde-format
+msgctxt "@info"
+msgid "No photos here"
+msgstr "Hier sind keine Fotos"
+
+#, kde-format
+msgctxt "@info"
+msgid "The player shows the photos in the folder set in its configuration."
+msgstr ""
+"Der Player zeigt die Fotos aus dem Ordner, der in seiner Konfiguration steht."
+
+#, kde-format
+msgctxt "@info"
+msgid "Sorted by date taken"
+msgstr "Nach Aufnahmedatum sortiert"
+
+#, kde-format
+msgctxt "@info"
+msgid "Sorted by name"
+msgstr "Nach Namen sortiert"
+
+#, kde-format
+msgid "%1 photo removed from the album"
+msgid_plural "%1 photos removed from the album"
+msgstr[0] "%1 Foto aus dem Album entfernt"
+msgstr[1] "%1 Fotos aus dem Album entfernt"
+
+#, kde-format
+msgctxt "@label:textbox of an album"
+msgid "Name:"
+msgstr "Name:"
+
+#, kde-format
+msgid "Name of the album with %1 photo:"
+msgid_plural "Name of the album with %1 photos:"
+msgstr[0] "Name des Albums mit %1 Foto:"
+msgstr[1] "Name des Albums mit %1 Fotos:"
+
+#, kde-format
+msgctxt "@title:window"
+msgid "New album"
+msgstr "Neues Album"
+
+#, kde-format
+msgid "%1 photo added to “%2”"
+msgid_plural "%1 photos added to “%2”"
+msgstr[0] "%1 Foto zu „%2“ hinzugefügt"
+msgstr[1] "%1 Fotos zu „%2“ hinzugefügt"
+
+#, kde-format
+msgctxt "@info"
+msgid "The photos of the folder are in “%1”"
+msgstr "Die Fotos des Ordners sind in „%1“"
+
+#, kde-format
+msgctxt "@info"
+msgid "“%1” has these photos already"
+msgstr "„%1“ hat diese Fotos schon"
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Rename album"
+msgstr "Album umbenennen"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"“%1” is deleted for all devices, with its order, crops and captions. The "
+"photos themselves stay in the library."
+msgstr ""
+"„%1“ wird für alle Geräte gelöscht, mit Reihenfolge, Ausschnitten und "
+"Bildunterschriften. Die Fotos selbst bleiben in der Bibliothek."
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Delete the album?"
+msgstr "Album löschen?"
+
+#, kde-format
+msgctxt "@action"
+msgid "Make an Album of It…"
+msgstr "Album daraus machen…"
+
+#, kde-format
+msgctxt "@info"
+msgid "The TV is showing another input. Switch it to the player?"
+msgstr "Der Fernseher zeigt einen anderen Eingang. Auf den Player umschalten?"
+
+#, kde-format
+msgctxt "@title:window"
+msgid "The TV is in use"
+msgstr "Der Fernseher wird verwendet"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Switch"
+msgstr "Umschalten"
+
+#, kde-format
+msgctxt "@action"
+msgid "Copy Photos into the Library…"
+msgstr "Fotos in die Bibliothek kopieren…"
+
+#, kde-format
+msgctxt "@action"
+msgid "Safely Remove"
+msgstr "Sicher entfernen"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"Photos are still being copied. If you quit now, the rest of them are not."
+msgstr ""
+"Es werden noch Fotos kopiert. Wenn du jetzt beendest, fehlen die übrigen."
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Quit?"
+msgstr "Beenden?"

@@ -61,6 +61,8 @@ pub fn pair(p: &Player, role: Option<Role>) -> anyhow::Result<()> {
     println!("  Code:     {a} {b}");
     println!("  Check that the app shows this fingerprint: {}", s(&r["fingerprint_short"]));
     println!("  New device role: {}", s(&r["role"]));
+    println!("\nOr, on a computer with prmp Photos, paste this link into its pairing window:");
+    println!("  {}", s(&r["uri"]));
     let minutes = r["expires_minutes"].as_u64().unwrap_or(5);
     println!("\nWaiting for the app (valid for {minutes} minutes, Ctrl-C to stop waiting)…");
     let deadline = Instant::now() + Duration::from_secs(minutes * 60 + 5);

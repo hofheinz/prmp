@@ -66,5 +66,8 @@ Die App lädt kurz nach dem Fotografieren hoch, wenn der Player erreichbar ist. 
 - Die Fotos kommen unverändert an, mit Datum und Aufnahmeort. Erlaubst du der App nicht, den Ort zu lesen, wenn Android danach fragt, fehlt er.
 - Videos werden nicht hochgeladen.
 
+## Von einem Computer
+**prmp Fotos** ist ein Programm für Computer mit Linux und der Arbeitsumgebung KDE. Es hat dieselbe Fotobibliothek und dieselben Alben wie diese App. Außerdem kopiert es Fotos von der Speicherkarte einer Kamera in die Bibliothek und lässt dabei die weg, die schon dort sind. Das Programm gehört zu jeder Version von prmp. Beschrieben ist es auf **github.com/hofheinz/prmp** im Dokument **docs/DESKTOP.md** (auf Englisch).
+
 ## Welche Dateien
-JPEG, PNG, WebP, HEIC und AVIF. HEIC ist das Format, in dem viele Smartphones Fotos speichern. HEIC und AVIF liest der Player mit ffmpeg. Rohdaten von Kameras und Videos bleiben außen vor.
+JPEG, PNG, WebP, HEIC und AVIF. HEIC ist das Format, in dem viele Smartphones Fotos speichern. HEIC und AVIF liest der Player mit ffmpeg. Rohdaten von Kameras und Videos werden nicht gezeigt.

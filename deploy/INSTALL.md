@@ -121,8 +121,8 @@ To upgrade, download and install the new package the same way; see
    logs kept); it takes effect once logrotate is installed
    (`doas apk add logrotate`, run daily by crond).
 
-4. Pair the app: `doas prmpctl pair` shows a QR code and a code to type
-   in. The app connects on port 7443 (TLS, with a self-signed certificate
+4. Pair the app: `doas prmpctl pair` shows a QR code, a code to type in,
+   and a link for the desktop program. The app connects on port 7443 (TLS, with a self-signed certificate
    that the QR code pins). The first device becomes an administrator,
    later ones get the role *control*; `prmpctl pair --role admin|control`
    chooses. `prmpctl devices` lists the paired devices,
@@ -747,6 +747,10 @@ prmpd makes the folder itself if it may write to `path`. Without a folder it
 can write to, the log says so, and the app does not offer to upload. A
 library that must stay as it is altogether can have `uploads = ""`. In the app,
 uploading is switched on for each phone in the menu ⋮ of the Photos tab.
+
+**From a computer**: the desktop program prmp Photos copies photos from memory
+cards into the same folder, and manages the albums:
+[DESKTOP.md](../docs/DESKTOP.md).
 
 A slideshow uses the remote control: left and right for the photo before and
 after, OK to stop and go on, up and down for the date and the place in the

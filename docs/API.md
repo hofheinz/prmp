@@ -521,10 +521,10 @@ with its `version`, as [playlists](#lists-versions-and-concurrency) do.
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /photos` | — | `{settings, photos, loose, unreadable: [{file, why}], unreadable_albums: [{id, why}], scan: {scanning, last}}`; `photos`: how many there are, `loose`: how many of them are in no album. `settings`: `seconds` a photo is shown (3–600, default 8), `fade` into the next (default true), `captions` (default true), `shuffle` (default false), `order` of the photos of a folder (`taken`, `name`, `modified`; default `taken`) |
+| `GET /photos` | — | `{settings, photos, loose, uploads, unreadable: [{file, why}], unreadable_albums: [{id, why}], scan: {scanning, last}}`; `photos`: how many there are, `loose`: how many of them are in no album; `uploads`: the folder for uploads, null without one. `settings`: `seconds` a photo is shown (3–600, default 8), `fade` into the next (default true), `captions` (default true), `shuffle` (default false), `order` of the photos of a folder (`taken`, `name`, `modified`; default `taken`) |
 | `PUT /photos` | Any of the settings | As GET. Event `photos` |
 | `POST /photos/rescan` | — | `{"ok": true}`; 409 `busy`. Looks for changes now (the player also sees them by itself) |
-| `GET /photos/folder` | `folder` (default: the library itself) | `{folder, folders: [{folder, name, photos, cover}], photos: [photo]}`: the folders and photos right in it; the `photos` of a folder in it are counted with those of its own folders |
+| `GET /photos/folder` | `folder` (default: the library itself) | `{folder, folders: [{folder, name, photos, folders, cover}], photos: [photo]}`: the folders and photos right in it; the `photos` of a folder in it are counted with those of its own folders, of which `folders` are right in it |
 | `GET /photos/loose` | `limit` (default 500) | `{photos}`: those in no album, latest first |
 | `GET /photos/image` | `file`, `size` (240, 480, 1080 or 2160: the longer edge), `rotate`, `crop` (four numbers with commas), `version` (a client's own mark for its cache) | A JPEG picture; 404 `not_found`, 422 `unreadable` |
 | `GET /photos/albums` | — | `{albums: [summary]}`, by title |
@@ -532,11 +532,12 @@ with its `version`, as [playlists](#lists-versions-and-concurrency) do.
 | `GET /photos/albums/{id}` | — | `{album: summary, photos: [photo], new: [photo]}` |
 | `PUT /photos/albums/{id}` | Any of `title`, `skip_new: true` (the photos new in its folder are not wanted); `If-Match` | Summary |
 | `DELETE /photos/albums/{id}` | `If-Match` | `{"ok": true}`. The photos stay |
-| `POST /photos/albums/{id}/photos` | Any of `files`, `folder`, `new: true` (those new in its folder), and `index` (default: at the end); `If-Match` | Summary |
+| `POST /photos/albums/{id}/photos` | Any of `files`, `folder`, `new: true` (those new in its folder); `unique: true` (without those the album has already) and `index` (default: at the end); `If-Match` | Summary |
 | `PUT /photos/albums/{id}/photos` | `{order: [index]}`: the photos by their places until now, in their new order; what is left out leaves the album; `If-Match` | Summary |
 | `PUT /photos/albums/{id}/photos/{index}` | Any of `rotate`, `crop` (`[0, 0, 1, 1]`: all of it), `caption`; `If-Match` | Summary |
 | `POST /photos/uploads/wanted` | `{photos: [{sha256, bytes}]}`, at most 1000 | `{wanted: [sha256]}`: those the player never got. 404 `no_photo_uploads` without the capability `photo_uploads` |
-| `PUT /photos/uploads/{sha256}` | `name` (the file's name), `taken` (optional, `2026-07-12T12:39:10`: for a photo that does not say so itself); body: the file, at most 300 MB | `{file, stored}`; `stored` false: it was there already. 400 if the body has another SHA-256, 422 `unreadable` for what is no photo, 507 `disk_full`. It is put into the folder for uploads, in one with the device's name and one for the month |
+| `POST /photos/uploads/known` | `{fingerprints: [text]}`, at most 1000. A fingerprint is the size of the file in bytes, a hyphen, and the first 32 digits of the SHA-256 of its first 64 KiB | `{known: [{fingerprint, file}]}`: those in the library, however they came there, with their place; `file` null: it was uploaded once and is not there any more. The others are left out |
+| `PUT /photos/uploads/{sha256}` | `name` (the file's name), `taken` (optional, `2026-07-12T12:39:10`: for a photo that does not say so itself), `folder` (optional: a folder within that for uploads), `monthly` (optional, `true`: in `folder`, into one for each month), `again` (optional, `true`: also if it was uploaded once and is not there any more); body: the file, a photo of at most 300 MB, or a film or raw file, which the library keeps and does not show, of at most 100 GB | `{file, stored}`; `stored` false: it came before, or is in the library already, at `file`. 400 if the body has another SHA-256, 413 `too_large`, 422 `unreadable` for what is no photo, 507 `disk_full`. It is put into the folder for uploads: into `folder`, with `monthly` into one for the month there (`Uploads/anna/2026-07`), and without `folder` into one with the device's name and one for the month |
 
 A slideshow is started with [`PUT /player/overlay`](#playing-and-settings),
 `kind` `photos`: with `album` (its ID) or `folder` (`""`: all photos), at

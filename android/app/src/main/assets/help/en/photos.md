@@ -66,5 +66,8 @@ The app uploads shortly after you take photos, if the player can be reached. Awa
 - The photos arrive as they are, with their date and the place where they were taken. If you do not allow the app to read the place when Android asks, they come without it.
 - Videos are not uploaded.
 
+## From a computer
+**prmp Photos** is a program for computers with Linux and the KDE desktop. It has the same photo library and the same albums as this app. It also copies photos from the memory card of a camera into the library, and leaves out those that are there already. The program comes with each release of prmp. It is described at **github.com/hofheinz/prmp**, in the document **docs/DESKTOP.md**.
+
 ## Which files
-JPEG, PNG, WebP, HEIC and AVIF. HEIC is the format many phones use for photos; the player reads HEIC and AVIF with ffmpeg. Raw files of cameras and videos are left out.
+JPEG, PNG, WebP, HEIC and AVIF. HEIC is the format many phones use for photos; the player reads HEIC and AVIF with ffmpeg. Raw files of cameras and videos are not shown.

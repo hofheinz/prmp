@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.hofheinz.prmp.photos</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>prmp Photos</name>
+  <name xml:lang="de">prmp Fotos</name>
+  <summary>Albums of your photo library, shown on the TV by prmp</summary>
+  <summary xml:lang="de">Alben deiner Fotobibliothek, von prmp auf dem Fernseher gezeigt</summary>
+  <description>
+    <p>The photo library of a prmp player: put photos into albums, arrange, turn and crop them, write captions, and show them on the TV. Photos of a memory card are copied into the library, without those that are there already.</p>
+    <p xml:lang="de">Die Fotobibliothek eines prmp-Players: Stelle Fotos zu Alben zusammen, ordne, drehe und beschneide sie, schreibe Bildunterschriften und zeige sie auf dem Fernseher. Die Fotos einer Speicherkarte werden in die Bibliothek kopiert, ohne die, die schon da sind.</p>
+    <p>It needs a computer in the network that runs prmp.</p>
+    <p xml:lang="de">Es braucht einen Rechner im Netz, auf dem prmp läuft.</p>
+  </description>
+  <launchable type="desktop-id">io.github.hofheinz.prmp.photos.desktop</launchable>
+  <url type="homepage">https://github.com/hofheinz/prmp</url>
+  <url type="bugtracker">https://github.com/hofheinz/prmp/issues</url>
+  <developer id="io.github.hofheinz">
+    <name>The prmp authors</name>
+  </developer>
+  <provides>
+    <binary>prmp-photos</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

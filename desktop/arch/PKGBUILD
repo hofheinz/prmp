@@ -1,0 +1,35 @@
+# The desktop program for the photo library, for Arch Linux and CachyOS.
+#
+# Built from the repository with `make arch` (top-level Makefile), which
+# creates the source tarball and sets pkgver from player/Cargo.toml.
+pkgname=prmp-photos
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Photo albums of a prmp player: put them together, copy photos from memory cards, show them on the TV"
+arch=(x86_64)
+url="https://github.com/hofheinz/prmp"
+license=(MIT)
+# kio-extras makes the previews of what is on a memory card.
+depends=(gcc-libs glibc hicolor-icon-theme kconfig kconfigwidgets kcoreaddons kcrash kdbusaddons
+	kfilemetadata ki18n kiconthemes kio kio-extras kjobwidgets kwidgetsaddons kwindowsystem kxmlgui qt6-base
+	qt6-websockets solid)
+makedepends=(cmake extra-cmake-modules ninja)
+optdepends=('kimageformats: previews of HEIC and raw photos on a memory card'
+	'libheif: previews of HEIC photos on a memory card, with kimageformats')
+options=(!debug)
+source=("prmp-$pkgver.tar.gz")
+sha256sums=(SKIP)
+
+build() {
+	cmake -S "prmp-$pkgver/desktop" -B build -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr
+	cmake --build build
+}
+
+check() {
+	QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -E appstream
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+	install -Dm644 "prmp-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
