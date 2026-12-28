@@ -128,6 +128,33 @@ class ModelsTest {
         assertTrue(status(""""mode":"video","video":{"id":7,"title":"Film"}""").video!!.isVideo(7))
     }
 
+    /** Something else is only started after asking while a video begins, which takes a while. */
+    @Test
+    fun whatBeginsToPlay() {
+        fun status(extra: String) = ApiJson.decodeFromString(PlayerStatus.serializer(), """{"state":"paused",$extra}""")
+        fun video(extra: String) = status(""""mode":"video","video":{"id":0,"title":"V",$extra}""")
+        val lookedUp = status(""""starting":{"kind":"online","id":"https://example.org/v","name":"V","phase":"opening"}""")
+        assertTrue(lookedUp.begins!!.takesLong)
+        // The same once mpv has it, until it plays.
+        val loading = video(""""state":"loading","wait_ms":5200,"online":{"url":"https://example.org/v","title":"V"}""")
+        assertEquals(lookedUp.begins, loading.begins)
+        assertTrue(loading.begins!!.isOnline("https://example.org/v"))
+        assertEquals(null, video(""""state":"playing","online":{"url":"https://example.org/v","title":"V"}""").begins)
+        assertEquals(null, video(""""state":"buffering","recording":3""").begins)
+        assertTrue(video(""""state":"loading","recording":3""").begins!!.isRecording(3))
+        assertTrue(status(""""video":{"id":7,"title":"Film","state":"loading"}""").begins!!.isVideo(7))
+        // Channels are switched through, and sound starts at once.
+        assertTrue(!video(""""state":"loading","channel":{"id":4,"number":1,"name":"One"}""").begins!!.takesLong)
+        assertTrue(!status(""""starting":{"kind":"radio","id":1,"name":"R","phase":"tv"}""").begins!!.takesLong)
+        // What the site makes it wait, counted down; then nothing.
+        val snap = StatusSnapshot(loading, receivedAt = 1000)
+        assertEquals(6, snap.waitNow(1000))
+        assertEquals(5, snap.waitNow(1200))
+        assertEquals(1, snap.waitNow(6100))
+        assertEquals(null, snap.waitNow(6200))
+        assertEquals(null, StatusSnapshot(lookedUp, receivedAt = 1000).waitNow(1000))
+    }
+
     /** prmpd's radio status (player_radio.rs `radio_status()`) and a search answer. */
     @Test
     fun decodesRadio() {

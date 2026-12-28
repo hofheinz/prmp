@@ -381,8 +381,7 @@ private fun RecordingRow(r: Recording, onDetails: () -> Unit, onEnd: () -> Unit,
         modifier = Modifier.combinedClickable(onLongClick = menu::show) {
             when {
                 here is Here.Playing -> repo.togglePlay()
-                // Starting: nothing to do yet.
-                here != null -> {}
+                here is Here.Starting -> repo.onItsWay(here.what)
                 r.playable -> repo.play(r)
                 else -> onDetails()
             }

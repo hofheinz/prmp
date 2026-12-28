@@ -159,7 +159,7 @@ impl Player {
 
     /// Open a page on the TV.
     pub async fn web_play(self: &Arc<Self>, pick: WebPick, force: bool) -> Result<(), PlayerError> {
-        let _op = self.op.lock().await;
+        let Some(_op) = self.turn(self.wish()).await else { return Ok(()) };
         self.web_play_locked(pick, force).await
     }
 
@@ -179,7 +179,9 @@ impl Player {
         }
         let name = bookmark.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| crate::net::short_url(&url));
         let starting = self.starting("web", json!(bookmark.as_ref().map(|b| b.id)), &name);
-        self.take_over(&starting, force).await?;
+        if !self.take_over(&starting, force).await? {
+            return Ok(());
+        }
         self.display.release();
         if let Some(l) = &self.lights {
             l.suspend(true);

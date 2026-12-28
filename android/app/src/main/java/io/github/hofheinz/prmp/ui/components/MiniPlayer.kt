@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -24,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
+import io.github.hofheinz.prmp.api.Starting
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.StatusSnapshot
@@ -41,12 +45,17 @@ import io.github.hofheinz.prmp.ui.radio.StationLogo
 import io.github.hofheinz.prmp.ui.radio.radioStateText
 import io.github.hofheinz.prmp.ui.tv.ChannelLogo
 import io.github.hofheinz.prmp.ui.tv.onAirTitle
+import io.github.hofheinz.prmp.ui.videos.rememberWait
+import io.github.hofheinz.prmp.ui.videos.startingText
 import io.github.hofheinz.prmp.ui.web.webStateText
 
 /** Whether there is anything for [MiniPlayer] and [TopPlayer] to show. */
-val PlayerStatus.hasCurrent: Boolean get() = video != null || radio != null || web != null || current?.track != null
+val PlayerStatus.hasCurrent: Boolean get() = begun != null || video != null || radio != null || web != null || current?.track != null
 
-/** What the overviews show of what plays. */
+/** What is being started, if it has a name to show. */
+private val PlayerStatus.begun: Starting? get() = begins?.takeIf { it.name.isNotEmpty() }
+
+/** What the overviews show of what plays, or is being started. */
 private class Overview(
     val title: String,
     /** The artist, the programme on air, what the station plays, …. */
@@ -56,15 +65,30 @@ private class Overview(
     val running: Boolean,
     /** False: nothing to play or pause (a web page without a video). */
     val pausable: Boolean = true,
+    /** It does not play yet: only to be stopped. */
+    val begins: Boolean = false,
     /** What "next" leads to; null: there is no next one. */
     val next: Int? = null,
     /** The picture, as high as asked for. */
     val picture: @Composable (Dp) -> Unit,
 )
 
-/** A video, the radio, a web page or the current track, in that order; null without any of them. */
+/** What is being started, a video, the radio, a web page or the current track, in that order; null without any of them. */
 @Composable
-private fun overview(s: PlayerStatus): Overview? {
+private fun overview(snap: StatusSnapshot?): Overview? {
+    val s = snap?.status ?: return null
+    s.begun?.let { b ->
+        return Overview(
+            title = b.name,
+            line = startingText(b, rememberWait(snap).value),
+            length = null,
+            running = false,
+            begins = true,
+            picture = { h ->
+                Box(Modifier.size(h), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(h * 0.7f), strokeWidth = 3.dp) }
+            },
+        )
+    }
     s.video?.let { v ->
         val onTv = listOfNotNull(stringResource(R.string.video_on_tv), v.year?.toString()).joinToString(" · ")
         val channel = v.channel
@@ -126,14 +150,22 @@ private fun Progress(snap: StatusSnapshot?, length: Long?, modifier: Modifier) {
     )
 }
 
-/** Play or pause, and the next one where there is one. */
+/** Play or pause, and the next one where there is one; for what is being started: stop. */
 @Composable
 private fun Buttons(o: Overview, repo: PlayerRepository) {
+    if (o.begins) {
+        IconButton(onClick = { repo.command { stop() } }) { Icon(Icons.Filled.Stop, stringResource(R.string.action_stop)) }
+        return
+    }
     if (o.pausable) PlayPauseButton(o.running)
     if (o.next != null) {
         IconButton(onClick = { repo.command { next() } }) { Icon(Icons.Filled.SkipNext, stringResource(o.next)) }
     }
 }
+
+/** The colour of the bars: they stand out while something is being started, as nothing else moves then. */
+@Composable
+private fun barColor(o: Overview, usual: Color): Color = if (o.begins) MaterialTheme.colorScheme.secondaryContainer else usual
 
 /**
  * What plays, in a bar below the other screens, in windows too narrow for
@@ -146,8 +178,8 @@ private fun Buttons(o: Overview, repo: PlayerRepository) {
 fun MiniPlayer(onOpen: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
-    val o = overview(snap?.status ?: return) ?: return
-    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    val o = overview(snap) ?: return
+    Surface(color = barColor(o, MaterialTheme.colorScheme.surface), tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Column(Modifier.navigationBarsPadding()) {
             Progress(snap, o.length, Modifier.fillMaxWidth())
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -176,11 +208,11 @@ fun MiniPlayer(onOpen: () -> Unit) {
 fun TopPlayer(onOpen: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
-    val o = overview(snap?.status ?: return) ?: return
+    val o = overview(snap) ?: return
     Surface(
         onClick = onOpen,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = barColor(o, MaterialTheme.colorScheme.surfaceContainerHigh),
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth().height(TOP_PLAYER_HEIGHT),
     ) {

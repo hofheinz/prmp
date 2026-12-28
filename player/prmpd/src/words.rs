@@ -28,6 +28,14 @@ impl Lang {
         format!("{n} {}", self.words().behind)
     }
 
+    /// "Starts in about 6 s": a site makes a video wait.
+    pub fn starts_in(self, secs: u64) -> String {
+        match self {
+            Lang::En => format!("Starts in about {secs} s"),
+            Lang::De => format!("Startet in etwa {secs} s"),
+        }
+    }
+
     /// Under the banner when Play started a channel again from live: it was
     /// paused longer than the player keeps.
     pub fn live_again(self) -> &'static str {
@@ -111,6 +119,7 @@ pub struct Words {
     pub no_channel: &'static str,
     pub no_station: &'static str,
     pub not_now: &'static str,
+    pub starting: &'static str,
     pub not_found: &'static str,
     pub on: &'static str,
     pub shuffle: &'static str,
@@ -228,6 +237,7 @@ const EN: Words = Words {
     no_channel: "No channel with this number",
     no_station: "No station with this number",
     not_now: "Not possible now",
+    starting: "Starting – one moment",
     not_found: "Not found",
     on: "On",
     shuffle: "Shuffle",
@@ -341,6 +351,7 @@ const DE: Words = Words {
     no_channel: "Kein Sender mit dieser Nummer",
     no_station: "Kein Sender mit dieser Nummer",
     not_now: "Geht gerade nicht",
+    starting: "Startet – einen Moment",
     not_found: "Nicht gefunden",
     on: "An",
     shuffle: "Zufall",

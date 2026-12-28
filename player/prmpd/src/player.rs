@@ -498,6 +498,11 @@ pub struct Player {
     status_seq: std::sync::atomic::AtomicU64,
     /// A video being started (see `Starting` in player_start.rs), shown until it plays.
     starting: Mutex<Option<Value>>,
+    /// Counts what was asked for (see `Wish` in player_start.rs).
+    wishes: tokio::sync::watch::Sender<u64>,
+    /// While a video of an online list is looked up: "next" (and
+    /// "previous") asked for meanwhile, which go on from that one.
+    online_steps: tokio::sync::watch::Sender<Option<i32>>,
     /// Internet radio (when `[radio] enabled` and mpv is there).
     radio: Option<Arc<crate::radio::Radio>>,
     /// The station playing, paused or failed.
@@ -767,6 +772,8 @@ impl Player {
             chapter_steps: Mutex::new((0, 0, 0)),
             status_seq: Default::default(),
             starting: Mutex::new(None),
+            wishes: tokio::sync::watch::channel(0).0,
+            online_steps: tokio::sync::watch::channel(None).0,
             radio,
             radio_now: Mutex::new(None),
             layers: Default::default(),
@@ -1068,7 +1075,12 @@ impl Player {
     /// `any`: a video, the radio or a web page that is on goes on;
     /// otherwise it ends for the music.
     async fn play_or(self: &Arc<Self>, item: Option<u64>, any: bool, force: bool) -> Result<(), PlayerError> {
-        let _op = self.op.lock().await;
+        // On its way already.
+        if any && self.video_starting() {
+            return Ok(());
+        }
+        let wish = if any { self.last_wish() } else { self.wish() };
+        let Some(_op) = self.turn(wish).await else { return Ok(()) };
         if any {
             match self.on_now() {
                 OnNow::Web(s) => {
@@ -1136,7 +1148,9 @@ impl Player {
                 ));
             }
         };
-        self.take_over(&self.starting_sound("test", Value::Null, ""), force).await?;
+        if !self.take_over(&self.starting_sound("test", Value::Null, ""), force).await? {
+            return Ok(());
+        }
         self.idle_from_now();
         self.emit_status();
         blocking(|| self.engine.speaker_test(seq));
@@ -1161,7 +1175,9 @@ impl Player {
             return Err(PlayerError::BadRequest("a video is playing".into()));
         }
         l.test_ready().map_err(|e| PlayerError::BadRequest(e.to_string()))?;
-        self.take_over(&self.starting_sound("test", Value::Null, ""), force).await?;
+        if !self.take_over(&self.starting_sound("test", Value::Null, ""), force).await? {
+            return Ok(());
+        }
         self.idle_from_now();
         self.emit_status();
         let plan = l.lights.test(kind);
@@ -1205,7 +1221,14 @@ impl Player {
                 let _op = self.op.lock().await;
                 // mpv's own state now: the reported one may lag a command behind.
                 let paused = a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))?;
-                return if paused { self.video_resume(&a, force).await } else { self.video_pause(&a, true).await };
+                return if paused {
+                    self.video_resume(&a, force).await
+                } else if a.mpv.state().started {
+                    self.video_pause(&a, true).await
+                } else {
+                    // Not there yet (an impatient press): it plays once it is.
+                    Ok(())
+                };
             }
             OnNow::Radio(_) => self.radio_active(),
             OnNow::Music(s) => s == Status::Playing,
@@ -1220,6 +1243,10 @@ impl Player {
     /// Stop what plays. `by`: who or what asked, for the log ("why did the
     /// TV go black?").
     pub async fn stop(&self, by: &str) {
+        // What is being started gives way at once, and what still waits for
+        // its turn.
+        self.wish();
+        let begun = self.video_starting();
         let _op = self.op.lock().await;
         if let Some(what) = self.now_named() {
             tracing::info!("stopped by {by}: {what}");
@@ -1228,6 +1255,8 @@ impl Player {
             OnNow::Web(_) => self.web_stop_locked().await,
             OnNow::Video(_) => self.video_stop_locked().await,
             OnNow::Radio(_) => self.radio_stop_locked().await,
+            // Only the start was stopped: the music stays paused.
+            OnNow::Music(s) if begun && s != Status::Playing => {}
             OnNow::Music(_) => {
                 self.halt(Status::Stopped);
                 self.save();
@@ -1241,6 +1270,9 @@ impl Player {
     /// favourite, or the next track of the queue (stopping after the last
     /// unless the queue repeats). Nothing on a web page.
     pub async fn next(self: &Arc<Self>) -> Result<(), PlayerError> {
+        if self.online_step_on(1) {
+            return Ok(());
+        }
         let _op = self.op.lock().await;
         if let Some(r) = self.step_other(true).await {
             return r;
@@ -1267,6 +1299,9 @@ impl Player {
     /// As [`next`](Self::next), backwards; a track more than 3 s in starts
     /// again instead.
     pub async fn previous(self: &Arc<Self>) -> Result<(), PlayerError> {
+        if self.online_step_on(-1) {
+            return Ok(());
+        }
         let _op = self.op.lock().await;
         if let Some(r) = self.step_other(false).await {
             return r;

@@ -214,9 +214,10 @@ fn could_go_on(digits: &str, numbers: &[u32]) -> bool {
 }
 
 /// Whether a key waits while something starts, as its meaning depends on
-/// what is on. Sound, lights and stop need not, nor do steps while a
-/// `channel` starts: they go on from it.
-pub fn waits_for_start(m: &Meaning, channel: bool) -> bool {
+/// what is on. Sound, lights and stop need not, nor do steps while what
+/// starts, `kind`, is a channel or an online video: they go on from it.
+pub fn waits_for_start(m: &Meaning, kind: &str) -> bool {
+    let channel = kind == "channel";
     if m.digit().is_some() {
         // A number is shown while it is typed.
         return !channel;
@@ -225,6 +226,7 @@ pub fn waits_for_start(m: &Meaning, channel: bool) -> bool {
     m.does(Now { on, tv: true, teletext: true, own: true }).is_none_or(|d| match d.action.name {
         "volume_up" | "volume_down" | "mute" | "volume" | "stop" | "none" => false,
         "channel_up" | "channel_down" => !channel,
+        "next" | "previous" => kind != "online",
         _ => d.action.group != "lights",
     })
 }
@@ -452,9 +454,9 @@ impl Player {
         self.keys_seen.fetch_add(1, Ordering::Relaxed);
         // Between two channels nothing is on: OK would be Play, not the
         // guide. So it has its turn after the start.
-        let starting = self.starting.lock().unwrap().as_ref().map(|s| s["kind"] == "channel");
-        if let Some(channel) = starting
-            && self.key_meaning(&p.slot).is_some_and(|m| waits_for_start(&m, channel))
+        let starting = self.starting.lock().unwrap().as_ref().and_then(|s| s["kind"].as_str().map(str::to_string));
+        if let Some(kind) = starting
+            && self.key_meaning(&p.slot).is_some_and(|m| waits_for_start(&m, &kind))
         {
             let _ = tokio::time::timeout(KEY_START, self.op.lock()).await;
         }
@@ -762,6 +764,10 @@ impl Player {
         if self.keys.notices.load(Ordering::SeqCst) != run || self.page_open() || self.active_video().is_some() {
             return;
         }
+        // What is being started, if that was there before.
+        if self.start_on_black().await {
+            return;
+        }
         let d = self.display.clone();
         let _ = tokio::task::spawn_blocking(move || {
             if d.shows_picture() {
@@ -960,18 +966,22 @@ mod tests {
         let usual = |c: u8| Meaning { key: Key::Cec(c), act: None };
         let act = |a: &str| Meaning { key: Key::Cec(key::SELECT), act: Some(Do::parse(a).unwrap()) };
         // OK is the guide with a channel on, but Play with nothing on.
-        assert!(waits_for_start(&usual(key::SELECT), true));
-        assert!(waits_for_start(&usual(key::EXIT), true));
-        assert!(!waits_for_start(&usual(key::VOLUME_UP), true));
-        assert!(!waits_for_start(&usual(key::STOP), false));
+        assert!(waits_for_start(&usual(key::SELECT), "channel"));
+        assert!(waits_for_start(&usual(key::EXIT), "channel"));
+        assert!(!waits_for_start(&usual(key::VOLUME_UP), "channel"));
+        assert!(!waits_for_start(&usual(key::STOP), "video"));
         // Steps go on from the channel about to start, but not from a film.
-        assert!(!waits_for_start(&usual(key::CHANNEL_UP), true));
-        assert!(!waits_for_start(&usual(key::NUMBER_0 + 1), true) && waits_for_start(&usual(key::NUMBER_0 + 1), false));
-        assert!(waits_for_start(&usual(key::UP), false));
+        assert!(!waits_for_start(&usual(key::CHANNEL_UP), "channel"));
+        assert!(
+            !waits_for_start(&usual(key::NUMBER_0 + 1), "channel")
+                && waits_for_start(&usual(key::NUMBER_0 + 1), "video")
+        );
+        assert!(waits_for_start(&usual(key::UP), "video"));
         // What the user assigned counts.
-        assert!(waits_for_start(&act("guide"), true));
-        assert!(!waits_for_start(&act("channel_down"), true));
-        assert!(!waits_for_start(&act("mute"), false));
-        assert!(!waits_for_start(&act("lights"), false));
+        assert!(waits_for_start(&act("guide"), "channel"));
+        assert!(!waits_for_start(&act("channel_down"), "channel"));
+        assert!(!waits_for_start(&act("mute"), "video"));
+        assert!(waits_for_start(&act("next"), "video") && !waits_for_start(&act("next"), "online"));
+        assert!(!waits_for_start(&act("lights"), "video"));
     }
 }

@@ -402,7 +402,7 @@ fun TitleRow(
             when (here) {
                 null -> vm.play(true, t.id)
                 is Here.Playing -> repo.togglePlay()
-                Here.Starting -> {}
+                is Here.Starting -> repo.onItsWay(here.what)
             }
         }.padding(vertical = 8.dp),
     ) {

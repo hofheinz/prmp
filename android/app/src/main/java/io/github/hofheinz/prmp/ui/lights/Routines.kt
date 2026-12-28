@@ -346,7 +346,7 @@ private fun DeleteRoutine(r: LightRoutine, onDismiss: () -> Unit, onDelete: () -
     stringResource(R.string.routine_delete_text),
     stringResource(R.string.action_delete),
     onDismiss,
-    onDelete,
+    onConfirm = onDelete,
 )
 
 @StringRes

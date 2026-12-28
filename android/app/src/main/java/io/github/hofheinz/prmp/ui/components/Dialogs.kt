@@ -47,10 +47,17 @@ import kotlinx.coroutines.launch
 /**
  * Asks before something that cannot be undone: [title] the question,
  * [text] what is lost, [confirm] the word for doing it (the same as in the
- * question). Closes itself.
+ * question), [cancel] the one for leaving it. Closes itself.
  */
 @Composable
-fun ConfirmDialog(title: String, text: String?, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmDialog(
+    title: String,
+    text: String?,
+    confirm: String,
+    onDismiss: () -> Unit,
+    cancel: String = stringResource(R.string.action_cancel),
+    onConfirm: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -61,7 +68,7 @@ fun ConfirmDialog(title: String, text: String?, confirm: String, onDismiss: () -
                 onConfirm()
             }) { Text(confirm) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(cancel) } },
     )
 }
 

@@ -211,7 +211,7 @@ internal class InfoPagesViewModel(application: Application) : AndroidViewModel(a
     fun toggleTv(onTv: Boolean) {
         val at = _state.value.at
         if (onTv) repo.command { closeOverlay() }
-        else repo.startCommand { force -> showInfoPage(at.page, at.item, at.view.takeIf { at.item != null }, at.step, force) }
+        else repo.showCommand { force -> showInfoPage(at.page, at.item, at.view.takeIf { at.item != null }, at.step, force) }
     }
 }
 
@@ -434,7 +434,7 @@ fun InfoPageButton(s: PlayerStatus, info: InfoSettings?, z: TransportSizes) {
     val menu = rememberMenu()
     val pages = info?.pages.orEmpty().withIndex().filter { it.value.items.isNotEmpty() }
     val on = s.infoPage != null
-    fun show(page: Int) = repo.startCommand { force -> showInfoPage(page, force = force) }
+    fun show(page: Int) = repo.showCommand { force -> showInfoPage(page, force = force) }
     Box {
         Box(
             contentAlignment = Alignment.Center,

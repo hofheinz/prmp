@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LongState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayerStatus
+import io.github.hofheinz.prmp.api.Starting
 import io.github.hofheinz.prmp.api.VideoDecoder
 import io.github.hofheinz.prmp.api.VideoNow
 import io.github.hofheinz.prmp.api.VideoOutput
@@ -93,7 +95,7 @@ import java.util.Locale
 
 /** Now playing while mpv shows a video on the TV: transport, tracks, chapters, titles. */
 @Composable
-fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: LongState, rows: List<List<NowButton>>) {
+fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: LongState, wait: State<Int?>, rows: List<List<NowButton>>) {
     val repo = LocalContext.current.app.repository
     val seek = rememberSeek(listOf(v.id, v.title, v.discTitle), { position.longValue }, v.durationMs ?: 0L) { ms -> repo.command { seek(ms) } }
     Column(
@@ -149,19 +151,17 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: LongState, rows: Lis
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Movie, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             Text(
-                " " + if (channel != null) {
-                    stringResource(if (v.state == "loading") R.string.tv_tuning else R.string.tv_live)
-                } else if (online != null) {
-                    stringResource(if (v.state == "loading") R.string.starting_opening else if (online.live) R.string.online_live_on_tv else R.string.online_on_tv)
-                } else if (v.state == "loading") {
-                    stringResource(R.string.starting_opening)
-                } else {
-                    listOfNotNull(stringResource(R.string.video_on_tv), v.year?.toString()).joinToString(" · ")
+                " " + when {
+                    v.loading -> startingText(Starting.of(v), wait.value)
+                    channel != null -> stringResource(R.string.tv_live)
+                    online != null -> stringResource(if (online.live) R.string.online_live_on_tv else R.string.online_on_tv)
+                    else -> listOfNotNull(stringResource(R.string.video_on_tv), v.year?.toString()).joinToString(" · ")
                 },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        if (v.loading && online != null) StartingNote(Starting.of(v))
         if (!v.picture) {
             Text(
                 stringResource(R.string.video_picture_off_note),

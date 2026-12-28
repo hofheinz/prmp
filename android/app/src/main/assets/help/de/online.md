@@ -28,6 +28,11 @@ Die Link-Schaltfläche oben (**Adresse abspielen**) spielt eine Adresse (https:/
 
 Du kannst ein Video auch aus der YouTube-App oder einem Browser an diese App teilen. Dann öffnet sich der Reiter Online-Videos mit der Adresse.
 
+## Bis ein Video startet
+Es kann einige Sekunden dauern, bis ein Video startet. Der Player fragt es zuerst bei der Website an, und manche Websites senden es erst nach der Zeit, die eine Werbung dauern würde. Währenddessen zeigen der Eintrag in der Liste, die Leiste mit der Wiedergabe und der Fernseher, dass es gestartet wird. Lässt die Website den Player warten, zählen sie auch die Sekunden herunter.
+
+Tippst du noch einmal auf dasselbe Video, ändert das nichts. Tippst du auf ein anderes, fragt die App, ob sie stattdessen das andere abspielen soll. Die Stopptaste in der Leiste bricht den Start ab.
+
 ## Livestreams
 Bei einem laufenden Livestream steht **Live** anstelle der Länge. Er beginnt beim aktuellen Moment. Mit den Tasten für 10 Sekunden zurück und vor springst du in dem, was der Player seit dem Einschalten behalten hat.
 

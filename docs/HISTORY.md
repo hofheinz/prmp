@@ -107,6 +107,7 @@ other document. A new version's record goes before the last chapter.
 - [1.0.1](#101-a-tv-switched-off-stays-off) A TV switched off stays off
 - [1.0.2](#102-youtube-videos-that-take-their-time) YouTube videos that take their time
 - [1.0.3](#103-mpv-042-and-alpine-edge-only) mpv 0.42, and Alpine edge only
+- [1.0.4](#104-until-an-online-video-starts) Until an online video starts
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5776,6 +5777,44 @@ edge has and 3.23 has not, and nobody needed prmp for 3.23.
 
 *Not tried*: HDR passthrough and decoding in hardware with this mpv, which need
 the Pi and a TV.
+
+## 1.0.4 Until an online video starts
+
+*Why*: from the tap on a YouTube video to its picture it can take several seconds:
+yt-dlp asks the site, and the site sends the video only after the time an ad
+would take. The app showed a small circle in the row, the TV nothing. So people
+tapped again, or on other videos. Each tap waited for its turn and then started,
+one video after the other, and each asked YouTube, which can end in its limit.
+
+*Changed*:
+
+- The TV shows a card with the title, "Starting – one moment", and the seconds
+  left as soon as they are known: first on the black screen, then in mpv.
+- The app shows what is being started in its bar, with a circle, the seconds
+  left and a stop button, and marks the row. Until now the bar showed nothing, or
+  what had played before; and once mpv ran, the row said "Playing now · 0:00".
+- A tap on the same video says that it is on its way. A tap on something else
+  asks: "Keep waiting" or "Play the other one". The question closes by itself once
+  the video plays or has failed. It is asked for films, recordings and online
+  videos, not for channels.
+- In the player, what was asked for last counts. A start that is passed by a
+  newer one, or stopped, gives up while it still waits for its turn, the TV or
+  yt-dlp. Before, a stop during the look-up took effect only after it.
+- Next and previous during a look-up go on from the video being started, and
+  only the one they end at is looked up.
+- Play/pause during the start is ignored: it would have paused a video before
+  its first picture.
+- `prmpctl status` says that a video is being started and in how many seconds.
+- Forced subtitles could be missing at the start of a film: mpv can say that it
+  plays just before it says which sound it chose, and prmpd then knew no
+  language to choose them by. It now waits for the sound, at most a second.
+
+*Considered*: a card that covers the whole app, with "Cancel" alone. It would
+stop every tap, but also what does no harm meanwhile, such as the volume, the
+lights or looking for the next video.
+
+*Not tried*: the card on the Pi's own black screen, before mpv takes over. It is
+drawn like a typed channel number, which works there.
 
 ## The configuration file's format, version by version
 

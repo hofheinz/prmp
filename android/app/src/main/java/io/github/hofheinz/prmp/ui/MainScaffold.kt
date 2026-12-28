@@ -184,7 +184,7 @@ private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector
  * The app once paired: the navigation (a bottom bar, or a rail in wider
  * windows) with a tab per part of the player that is switched on,
  * the navigation host of all screens, the mini player, the snackbar for
- * [UiEvent.Message], the dialog for [UiEvent.ConfirmTakeOver], and banners
+ * [UiEvent.Message], the dialogs for the other events, and banners
  * for a revoked pairing, a player and an app of different versions, missing local network access or a lost
  * connection. [onPairAgain] opens the pairing screen. [open]: the screen to
  * go to, for a shortcut on the home screen; [onOpened] once that is done.
@@ -207,6 +207,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var takeOver by remember { mutableStateOf<UiEvent.ConfirmTakeOver?>(null) }
+    var instead by remember { mutableStateOf<UiEvent.ConfirmInstead?>(null) }
     val snap by repo.status.collectAsStateWithLifecycle()
     val connection by repo.connection.collectAsStateWithLifecycle()
     val unauthorized by repo.unauthorized.collectAsStateWithLifecycle()
@@ -385,6 +386,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                     }
                 }
                 is UiEvent.ConfirmTakeOver -> takeOver = ev
+                is UiEvent.ConfirmInstead -> instead = ev
             }
         }
     }
@@ -626,6 +628,18 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             stringResource(R.string.takeover_confirm),
             onDismiss = { takeOver = null },
         ) { scope.launch { ev.retry() } }
+    }
+    instead?.let { ev ->
+        // Once it plays, or has failed, there is nothing left to decide.
+        val begins = snap?.status?.begins
+        LaunchedEffect(begins == null) { if (begins == null) instead = null }
+        ConfirmDialog(
+            stringResource(R.string.instead_title),
+            stringResource(R.string.instead_text, begins?.name ?: ev.name),
+            stringResource(R.string.instead_confirm),
+            onDismiss = { instead = null },
+            cancel = stringResource(R.string.instead_wait),
+        ) { ev.start() }
     }
 }
 

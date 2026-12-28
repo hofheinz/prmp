@@ -193,7 +193,15 @@ pub fn now_line(st: &Value) -> String {
             Some(n) if n > 1 => format!(", {} of {n}", v["online"]["index"].as_u64().unwrap_or(0) + 1),
             _ => String::new(),
         };
-        return format!("{what} ({}{of}).", s(&v["state"]));
+        let wait = match v["wait_ms"].as_u64() {
+            Some(ms) => format!(", starts in about {} s", ms.div_ceil(1000)),
+            None => String::new(),
+        };
+        return format!("{what} ({}{wait}{of}).", s(&v["state"]));
+    }
+    let begins = &st["starting"];
+    if let Some(what) = begins["name"].as_str().filter(|n| !n.is_empty()) {
+        return format!("{what} (starting).");
     }
     let w = &st["web"];
     if w.is_object() {
@@ -317,6 +325,11 @@ mod tests {
             now_line(&json!({"video": {"title": "x", "state": "loading", "online": {"count": 3, "index": 1}}})),
             "x (loading, 2 of 3)."
         );
+        assert_eq!(
+            now_line(&json!({"video": {"title": "x", "state": "loading", "wait_ms": 5100}})),
+            "x (loading, starts in about 6 s)."
+        );
+        assert_eq!(now_line(&json!({"starting": {"kind": "online", "name": "x"}, "state": "paused"})), "x (starting).");
         assert_eq!(
             now_line(&json!({"web": {"name": "Football", "playing": true, "watching": true}})),
             "Web page Football (playing)."

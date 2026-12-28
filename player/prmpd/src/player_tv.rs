@@ -79,10 +79,15 @@ impl Player {
     /// Play a TV channel. Steps up or down that come while another channel
     /// is still being switched to are gone in one.
     pub async fn tv_play(self: &Arc<Self>, pick: Pick, force: bool) -> Result<(), PlayerError> {
-        if let Pick::Step(d) = pick {
-            self.tv_steps.fetch_add(d, Ordering::SeqCst);
-        }
-        let _op = self.op.lock().await;
+        let wish = match pick {
+            // It goes on from what was chosen last.
+            Pick::Step(d) => {
+                self.tv_steps.fetch_add(d, Ordering::SeqCst);
+                self.last_wish()
+            }
+            _ => self.wish(),
+        };
+        let turn = self.turn(wish).await;
         let pick = match pick {
             Pick::Step(_) => match self.tv_steps.swap(0, Ordering::SeqCst) {
                 0 => return Ok(()), // gone with the one before, or back again
@@ -90,6 +95,7 @@ impl Player {
             },
             p => p,
         };
+        let Some(_op) = turn else { return Ok(()) };
         self.tv_play_locked(pick, force).await
     }
 
@@ -155,7 +161,9 @@ impl Player {
         // The guide leaves the box, while the channel before ends.
         let tuner = videos.channels.as_ref().map(|c| c.tuner.clone()).unwrap_or_default();
         let _opening = tuner.opening(&channel.url);
-        self.take_over(&starting, force).await?;
+        if !self.take_over(&starting, force).await? {
+            return Ok(());
+        }
         let target = crate::video::Target::Stream(channel.url.clone());
         let plan = videos.plan(&target).await;
         let (mpv, target) = self.play_in_mpv(&videos, target, 0, plan, &channel.name).await?;
@@ -186,12 +194,14 @@ impl Player {
     pub async fn recording_play(self: &Arc<Self>, id: i64, resume: bool, force: bool) -> Result<(), PlayerError> {
         let rec = self.recorder()?;
         let videos = self.videos.clone().ok_or(Off(Part::Recordings))?;
-        let _op = self.op.lock().await;
+        let Some(_op) = self.turn(self.wish()).await else { return Ok(()) };
         let r = rec.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
         let path = rec.path(&r).filter(|p| p.is_file()).ok_or(PlayerError::NoSuchItem)?;
         let start = if resume { r.resume_ms.unwrap_or(0).max(0) as u64 } else { 0 };
         let starting = self.starting("recording", json!(id), &r.title);
-        self.take_over(&starting, force).await?;
+        if !self.take_over(&starting, force).await? {
+            return Ok(());
+        }
         let title = format!("{} – {}", r.channel, r.title);
         let target = crate::video::Target::File(path.clone());
         let plan = videos.plan(&target).await;

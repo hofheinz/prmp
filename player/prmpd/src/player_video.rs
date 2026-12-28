@@ -118,7 +118,7 @@ impl Player {
         force: bool,
     ) -> Result<(), PlayerError> {
         let videos = self.videos.clone().ok_or(Off(Part::Videos))?;
-        let _op = self.op.lock().await;
+        let Some(_op) = self.turn(self.wish()).await else { return Ok(()) };
         let video =
             videos.lib.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
         let starting = self.starting("video", json!(id), &video.title);
@@ -133,7 +133,9 @@ impl Player {
             None
         };
         let (start, title, next) = choose_start(&video, titles.as_ref(), resume, title);
-        self.take_over(&starting, force).await?;
+        if !self.take_over(&starting, force).await? {
+            return Ok(());
+        }
         let target = videos.target(&video, title);
         let plan = videos.plan(&target).await;
         let (mpv, played) = self.play_in_mpv(&videos, target.clone(), start, plan, &video.title).await?;
@@ -650,6 +652,8 @@ impl Player {
             "kind": v.kind,
             "has_poster": v.has_poster,
             "state": if !st.started { "loading" } else if st.paused { "paused" } else if st.idle { "buffering" } else { "playing" },
+            // For so long the site still makes it wait.
+            "wait_ms": st.waits().map(|w| w.as_millis() as u64),
             "position_ms": st.position_now(),
             // A live stream has none; mpv's is how much it has read.
             "duration_ms": st.duration_ms.filter(|_| !a.online.as_ref().is_some_and(|o| o.item().live)),

@@ -28,6 +28,11 @@ The link button at the top (**Play address**) plays an address (https://…), fo
 
 You can also share a video from the YouTube app or a browser to this app. The Online videos tab then opens with the address.
 
+## Until a video starts
+It can take several seconds until a video starts. The player first asks the site for it, and some sites send it only after the time an ad would take. Meanwhile, its row, the bar with what plays and the TV show that it is being started. If the site makes the player wait, they also count down the seconds.
+
+Tapping the same video again changes nothing. If you tap another one, the app asks whether to play that instead. The stop button in the bar cancels the start.
+
 ## Live streams
 A stream that is live is marked **Live** in place of its length. It starts at the current moment. The buttons for 10 seconds back and forward work within what the player has kept since you started watching.
 

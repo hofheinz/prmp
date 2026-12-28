@@ -75,6 +75,7 @@ impl Route {
 }
 
 struct World {
+    player: Arc<Player>,
     network: Router,
     socket: Router,
     admin: String,
@@ -84,6 +85,11 @@ struct World {
 
 /// A player with nothing in its libraries, which reaches nothing.
 fn world() -> World {
+    world_with("/bin/false")
+}
+
+/// The same with another yt-dlp.
+fn world_with(yt_dlp: &str) -> World {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     for f in ["music", "films", "recordings"] {
@@ -107,7 +113,7 @@ path = "{at}/recordings"
 enabled = true
 [online_video]
 enabled = true
-yt_dlp = "/bin/false"
+yt_dlp = "{yt_dlp}"
 [downloads]
 enabled = false
 [cec]
@@ -165,7 +171,110 @@ cache_dir = "{at}/cache"
         port: 7443,
         pairing_minutes: 1,
     });
-    World { network: router(app), socket, admin, control, _dir: dir }
+    World { player: app.player.clone(), network: router(app), socket, admin, control, _dir: dir }
+}
+
+/// A player whose yt-dlp notes what it is asked for, and never answers.
+struct Asked {
+    world: World,
+    dir: tempfile::TempDir,
+}
+
+impl Asked {
+    fn new() -> Asked {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (program, log) = (dir.path().join("yt-dlp"), dir.path().join("asked"));
+        let script =
+            format!("#!/bin/sh\nfor a; do last=$a; done\necho \"$last\" >> {}\nexec sleep 60\n", log.display());
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Asked { world: world_with(program.to_str().unwrap()), dir }
+    }
+
+    fn list(n: usize) -> crate::player::online_ctl::OnlineNow {
+        let item = |i| crate::online::Item {
+            url: format!("https://example.org/{i}"),
+            title: format!("Video {i}"),
+            ..Default::default()
+        };
+        let one = crate::player::online_ctl::OnlineNow::single(item(0));
+        crate::player::online_ctl::OnlineNow { items: Arc::new((0..n).map(item).collect()), ..one }
+    }
+
+    /// Play video `i` of the list, not waiting for it.
+    fn play(&self, i: usize) -> tokio::task::JoinHandle<bool> {
+        let (p, now) = (self.world.player.clone(), Self::list(4).at(i).unwrap());
+        tokio::spawn(async move { p.online_play(now, true, true).await.is_ok() })
+    }
+
+    /// Wait until yt-dlp was asked for these, and nothing else.
+    async fn until(&self, videos: &[usize]) {
+        let want: String = videos.iter().map(|i| format!("https://example.org/{i}\n")).collect();
+        let mut got = String::new();
+        for _ in 0..200 {
+            got = std::fs::read_to_string(self.dir.path().join("asked")).unwrap_or_default();
+            if got == want {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("asked for {got:?}, not {want:?}");
+    }
+
+    fn starting(&self) -> Value {
+        self.world.player.status()["starting"]["id"].clone()
+    }
+}
+
+/// Taps on one video after the other while the first is still looked up:
+/// only the last one is started, and the site is not asked for the others.
+#[tokio::test]
+async fn only_the_newest_start_counts() {
+    let a = Asked::new();
+    let first = a.play(0);
+    a.until(&[0]).await;
+    assert_eq!(a.starting(), "https://example.org/0");
+    // The same again: on its way.
+    assert!(tokio::time::timeout(std::time::Duration::from_secs(1), a.play(0)).await.unwrap().unwrap());
+    let others = [a.play(1), a.play(2), a.play(3)];
+    a.until(&[0, 3]).await;
+    assert_eq!(a.starting(), "https://example.org/3");
+    // Stopped: at once, not once it plays.
+    let asked = std::time::Instant::now();
+    a.world.player.stop("a test").await;
+    assert!(asked.elapsed() < std::time::Duration::from_secs(2), "{:?}", asked.elapsed());
+    assert!(a.world.player.status()["starting"].is_null() && a.world.player.status()["video"].is_null());
+    assert!(first.await.unwrap());
+    for o in others {
+        assert!(o.await.unwrap());
+    }
+    a.until(&[0, 3]).await;
+}
+
+/// "Next" while a video of a list is looked up goes on from that one, and
+/// several presses are gone in one; at the end of the list nothing changes.
+#[tokio::test]
+async fn steps_while_a_video_is_looked_up() {
+    let a = Asked::new();
+    let playing = a.play(0);
+    a.until(&[0]).await;
+    let p = &a.world.player;
+    p.next().await.unwrap();
+    p.next().await.unwrap();
+    a.until(&[0, 2]).await;
+    assert_eq!(a.starting(), "https://example.org/2");
+    for _ in 0..5 {
+        p.next().await.unwrap();
+    }
+    a.until(&[0, 2, 3]).await;
+    p.next().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    a.until(&[0, 2, 3]).await;
+    p.previous().await.unwrap();
+    a.until(&[0, 2, 3, 2]).await;
+    p.stop("a test").await;
+    assert!(playing.await.unwrap());
 }
 
 /// The answer's status and, if it is JSON, its body.

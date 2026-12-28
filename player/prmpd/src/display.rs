@@ -73,6 +73,10 @@ impl Display {
         if s.released
             && let Some(b) = s.black.as_mut()
         {
+            // What was drawn for the start (mpv may have ended at once).
+            if let Err(e) = b.clear() {
+                tracing::debug!("display: black after a video: {e}");
+            }
             match b.take_back() {
                 Ok(()) => {}
                 // Never master on this device (EACCES): the kernel gives it

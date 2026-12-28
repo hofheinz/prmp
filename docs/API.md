@@ -164,10 +164,10 @@ object. Keys:
 | `shuffle`, `repeat`, `replaygain`, `layout`, `upmix`, `upmix_params`, `tv_standby`, `tv_on`, `tv_on_idle`, `volume_on_tv`, `subtitles`, `video_mode`, `black_bars`, `online_autoplay` | The settings of [`PUT /player/options`](#playing-and-settings), under the same names |
 | `power` | `{cec, tv, active_source, switched_on_by_us}`. `tv`: `on`, `standby`, `to_on`, `to_standby`, `unknown`, or null if the player does not know, as with a TV that was off when the player started and gives it no HDMI-CEC address: a power button should send `on` then, unless something is on |
 | `volume` | `{kind: "cec" \| "software" \| "none", player: {level, muted}}`; with `software` also `level` and `muted` |
-| `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `previous_channel` (`{id, number, name}` of the channel watched before it, or null), `recording`, `online`, `picture`, `decoder`, `output`, `view`, … ; else null. `online.live`: it is live now, as yt-dlp said before the start; `duration_ms` is then null. `view`: `{deinterlace, aspect, zoom, quality, audio_delay_ms, crop, statistics}`, as in `PUT /player/video` |
+| `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `previous_channel` (`{id, number, name}` of the channel watched before it, or null), `recording`, `online`, `picture`, `decoder`, `output`, `view`, … ; else null. `online.live`: it is live now, as yt-dlp said before the start; `duration_ms` is then null. `state`: `loading` until it plays for the first time, then `playing`, `buffering` or `paused`. `wait_ms`: while it loads, how much longer the site makes the player wait before it sends the video (YouTube: as long as an ad would take), else null. `view`: `{deinterlace, aspect, zoom, quality, audio_delay_ms, crop, statistics}`, as in `PUT /player/video` |
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
 | `web` | While a page is open: `{bookmark, name, url, title, page, address, back, forward, media, playing, paused, fullscreen, watching, handoff}`; else null. `url`: the address opened, without query and fragment; `page`: the page shown now, likewise; `address`: that page's full address; `back`, `forward`: whether those lead anywhere |
-| `starting` | While something starts, also the next one of a list: `{kind, id, name, phase}`, `kind` `video`, `channel`, `recording`, `online`, `web`, `music`, `radio`, `test` (the speaker test) or `tv` (only the TV is switched on), `name` empty where there is none, with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
+| `starting` | While something starts, also the next one of a list: `{kind, id, name, phase}`, `kind` `video`, `channel`, `recording`, `online`, `web`, `music`, `radio`, `test` (the speaker test) or `tv` (only the TV is switched on), `name` empty where there is none, with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null. After it, `video.state` is `loading` until the video plays |
 | `overlay` | What lies over the picture (or on the black screen) as `{kind, …}`, else null. `kind` `guide` (the TV guide as a list) and `guide_page` (the illustrated one) have nothing more; `teletext` has `{channel, page, sub, mode}`, `info_page` `{page, item, view, step}`, each from 0 (`item` null: the whole page). Shown and closed with [`/player/overlay`](#playing-and-settings) |
 | `server` | Only in `GET /status` and the first event: `{name, version, api_version, capabilities}`; `name` is the machine's host name ("prmp" if it has none), which apps paired with several players show |
 | `music_scan`, `video_scan` | Only in `GET /status`: the libraries' scans, `{scanning}`; the music's also `last`, the counts of the last scan |
@@ -223,13 +223,18 @@ changes. Largest message accepted: 64 KiB.
 
 ## Playing and settings
 
+Starting something can take a while (the TV comes on, a site is asked). **What
+was asked for last counts**: a newer start, or a stop, ends one that is still
+under way, whose request is then answered with the status like any other. Asking
+again for the online video that is being started changes nothing.
+
 | Route | Request | Answer, notes |
 |---|---|---|
 | `GET /status` | — | The status with `server` and the scans |
 | `GET /events` | WebSocket upgrade | The [events](#events-websocket) |
 | `POST /player/play` | `{item_id?, force}` | Status. Without `item_id`: resumes what is paused (a page's video, a video, the radio, the music), else plays the queue from its current or first item; with `item_id`: plays the queue from that item, ending whatever else plays. 409 `empty_queue`, 404 |
 | `POST /player/toggle` | `{force}` | Status. Play or pause |
-| `POST /player/pause`, `POST /player/stop`, `POST /player/next`, `POST /player/previous` | — | Status. They act on what plays: music, a video, a channel (next/previous: the next channel), the radio (the next favourite), a list of online videos |
+| `POST /player/pause`, `POST /player/stop`, `POST /player/next`, `POST /player/previous` | — | Status. They act on what plays: music, a video, a channel (next/previous: the next channel), the radio (the next favourite), a list of online videos. While a video is being started, `stop` cancels it, and next/previous of a list go on to another video without starting this one |
 | `POST /player/seek` | `{position_ms}` | Status |
 | `PUT /player/options` | Any of: `shuffle` (bool), `repeat` (`off`, `all`, `one`), `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby` (`pause`, `stop`, `rewake`), `tv_on` (`live_tv`, `resume`, `blank`), `tv_on_idle` (`blank`, `live_tv`, `radio`: when nothing was on before), `volume_on_tv` (bool: the volume is shown on the TV when it changes), `subtitles` (`off`, `forced`, `on`), `video_mode` (`auto` or a name from `GET /player/video-modes`), `black_bars` (`never`, `always`, `dvd`), `online_autoplay` (bool: an online playlist goes on to its next video by itself) | Status. Shared by all apps and kept across restarts |
 | `GET /player/upmix` | — | `{presets: [{name, params}], fields: [{name, min, max, step, unit}], current, params, custom}` |

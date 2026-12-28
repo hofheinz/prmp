@@ -405,7 +405,7 @@ private fun VideoBody(
         if (here != null) PlayingButtons(here, onOpen)
         if (v.series) {
             if (here == null) SeriesPlayButtons(v, titles.value) { vm.play(it) }
-        } else if (here != Here.Starting) {
+        } else if (here !is Here.Starting) {
             if (here == null) Button(onClick = { vm.play(true) }) { IconText(Icons.Filled.PlayArrow, playLabel(v.resumeMs)) }
             if (here != null || v.resumeMs != null) {
                 OutlinedButton(onClick = { vm.play(false) }) { IconText(Icons.Filled.Replay, stringResource(R.string.video_from_start)) }

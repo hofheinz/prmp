@@ -9,7 +9,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **1.0.3**, configuration format **31**, interface version **2**, December 2026.
+State: version **1.0.4**, configuration format **31**, interface version **2**, December 2026.
 
 ## 1. What prmp is
 
@@ -73,7 +73,7 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 150 as of 1.0.3 without the Robolectric ones, one skipped
+- Unit tests: 151 as of 1.0.4 without the Robolectric ones, one skipped
   (`LiveServerTest`, which runs the API client against a real player when
   `PRMP_E2E_URI` holds a pairing link; CI does that in the `android-e2e`
   job).
@@ -83,7 +83,7 @@ cd android
   runs; in a sandbox without that access, leave these tests (and the
   Robolectric dependency) out of a local run, and let CI run them.
 - Lint: `app/build/reports/lint-results-debug.xml` lists 13 issues as of
-  1.0.3 (known, accepted warnings). A change must not add any. Typical
+  1.0.4 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use
   `collectAsStateWithLifecycle()`), hard-coded strings (use
   `stringResource`/`pluralStringResource`).
@@ -128,7 +128,7 @@ cd android
    git -c user.name=hofheinz -c user.email=hofheinz@users.noreply.github.com commit
    ```
 
-   Message: `1.0.3: <what changed, short>`, a blank line, then one
+   Message: `1.0.4: <what changed, short>`, a blank line, then one
    bullet per change, saying what and why in the owner's terms.
 
 ## 4. Releasing

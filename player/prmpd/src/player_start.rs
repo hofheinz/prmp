@@ -9,11 +9,14 @@
 //!    the audio engine.
 //! 4. What ends or fails: [`Player::back_to_music`].
 //!
-//! All of it with `op` held, the lock of whatever changes what plays.
+//! All of it with `op` held, the lock of whatever changes what plays. Only
+//! the newest [`Wish`] has its turn: who taps around while a video takes its
+//! time to start does not get all of it played one after the other.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::video::card::Card;
 use crate::video::mpv::{Mpv, MpvError, State};
 use crate::video::picture::Plan;
 use crate::video::{Active, Target, Videos};
@@ -21,6 +24,28 @@ use crate::video::{Active, Target, Videos};
 /// The TV takes longer than this to come on: the apps show it for music and
 /// radio, too (a video says so at once).
 const TV_SLOW: Duration = Duration::from_millis(700);
+
+/// What someone chose to play, or that they stop it. A newer one passes
+/// it: it does not start any more if it still waits for `op`, nor if its
+/// video is still looked up.
+pub(super) struct Wish {
+    no: u64,
+    last: tokio::sync::watch::Receiver<u64>,
+}
+
+impl Wish {
+    pub fn passed(&self) -> bool {
+        *self.last.borrow() != self.no
+    }
+
+    /// Return once a newer one has come.
+    pub async fn passes(&mut self) {
+        let no = self.no;
+        if self.last.wait_for(|n| *n != no).await.is_err() {
+            std::future::pending().await
+        }
+    }
+}
 
 /// While something is being started (waking the TV, reading a disc, opening
 /// a stream), the status says so in `starting`: `{kind, id, name, phase}`;
@@ -35,6 +60,18 @@ pub(crate) struct Starting<'a> {
 }
 
 impl Starting<'_> {
+    /// What is started, by name.
+    pub fn name(&self) -> &str {
+        self.what["name"].as_str().unwrap_or_default()
+    }
+
+    /// Another one is started in its place.
+    pub fn instead(&mut self, id: Value, name: &str) {
+        self.what["id"] = id;
+        self.what["name"] = json!(name);
+        self.phase("opening");
+    }
+
     /// The step under way: `preparing`, `tv` (switching the TV on) or `opening`.
     pub fn phase(&self, phase: &str) {
         let mut what = self.what.clone();
@@ -88,6 +125,41 @@ impl Player {
     fn starts(&self, kind: &str, id: Value, name: &str, sound: bool) -> Starting<'_> {
         let what = json!({"kind": kind, "id": id, "name": name});
         Starting { player: self, what, sound, shown: AtomicBool::new(false) }
+    }
+
+    /// Something new is asked for.
+    pub(super) fn wish(&self) -> Wish {
+        let mut no = 0;
+        self.wishes.send_modify(|n| {
+            *n += 1;
+            no = *n;
+        });
+        Wish { no, last: self.wishes.subscribe() }
+    }
+
+    /// What was asked for last.
+    pub(super) fn last_wish(&self) -> Wish {
+        let last = self.wishes.subscribe();
+        let no = *last.borrow();
+        Wish { no, last }
+    }
+
+    /// `op`, for `wish`; `None`: a newer one came while it was waited for,
+    /// and counts instead.
+    pub(super) async fn turn(&self, wish: Wish) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let op = self.op.lock().await;
+        if wish.passed() {
+            tracing::info!("not started: something newer was asked for meanwhile");
+            return None;
+        }
+        Some(op)
+    }
+
+    /// A video, a channel or a page is being started, and not yet there.
+    pub(super) fn video_starting(&self) -> bool {
+        const KINDS: [&str; 5] = ["video", "channel", "recording", "online", "web"];
+        let starting = self.starting.lock().unwrap();
+        starting.as_ref().and_then(|s| s["kind"].as_str()).is_some_and(|k| KINDS.contains(&k))
     }
 
     /// What is on, playing or paused.
@@ -168,17 +240,37 @@ impl Player {
 
     /// Room for what `starting` stands for: the TV ready, unless it shows
     /// the player already (a refusal, "the TV shows another source", changes
-    /// nothing); then what plays ends, and the music pauses.
-    pub(super) async fn take_over(&self, starting: &Starting<'_>, force: bool) -> Result<(), PlayerError> {
+    /// nothing); then what plays ends, and the music pauses. False: a newer
+    /// wish came meanwhile (a TV takes its time to come on), so this one is
+    /// given up.
+    pub(super) async fn take_over(&self, starting: &Starting<'_>, force: bool) -> Result<bool, PlayerError> {
+        let wish = self.last_wish();
         self.make_room(starting, force).await?;
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
         }
+        if wish.passed() {
+            self.give_up(starting);
+            return Ok(false);
+        }
         if !starting.sound {
             starting.phase("opening");
         }
-        Ok(())
+        Ok(true)
+    }
+
+    /// `starting` does not start after all: it was stopped, or something
+    /// newer was asked for.
+    pub(super) fn give_up(&self, starting: &Starting<'_>) {
+        tracing::info!("\"{}\" given up before it started: stopped, or something newer was asked for", starting.name());
+        if starting.sound {
+            // Kept open for the next station. (A page on the TV stays.)
+            blocking(|| self.engine.stop());
+        } else {
+            self.display.clear();
+        }
+        self.back_to_music();
     }
 
     /// [`Player::take_over`] for the music, which goes on in its own queue.
@@ -244,11 +336,36 @@ impl Player {
                 plan.switched = true;
             }
         }
-        // A number just typed stays while mpv starts.
-        if self.number_on_black().await {
+        // A number just typed stays while mpv starts, and what starts.
+        if self.number_on_black().await || self.start_on_black().await {
             self.display.release_drawn();
         } else {
             self.display.release();
+        }
+    }
+
+    /// What is being started, on the black screen: an online video takes
+    /// seconds to look up, and the TV would show nothing meanwhile. False:
+    /// nothing that takes long, the picture is switched off, or there is no
+    /// black screen.
+    pub(super) async fn start_on_black(&self) -> bool {
+        if self.videos.as_ref().is_some_and(|v| v.picture_off.load(Ordering::SeqCst)) {
+            return false;
+        }
+        let name = {
+            let starting = self.starting.lock().unwrap();
+            starting.as_ref().filter(|s| s["kind"] == "online").and_then(|s| s["name"].as_str().map(str::to_string))
+        };
+        let Some(name) = name else { return false };
+        let (d, card) = (self.display.clone(), Card::starts(&name, self.lang(), None));
+        tokio::task::spawn_blocking(move || super::info_ctl::draw_message(&d, &card, false)).await.unwrap_or(false)
+    }
+
+    /// The same over mpv's still black picture, until it plays.
+    fn show_start(&self, videos: &Videos, a: &Active) {
+        if a.online.is_some() && !videos.picture_off.load(Ordering::SeqCst) {
+            let mpv = a.mpv.clone();
+            tokio::spawn(async move { mpv.show_start().await });
         }
     }
 
@@ -307,6 +424,7 @@ impl Player {
     /// started; `other_tried`: the other disc format was tried already.
     pub(super) fn now_in_mpv(self: &Arc<Self>, videos: Arc<Videos>, a: Active, start_ms: u64, other_tried: bool) {
         a.label_mpv(self.lang());
+        self.show_start(&videos, &a);
         *videos.active.lock().unwrap() = Some(a.clone());
         self.power.playback_started();
         tokio::spawn(self.clone().video_watch(videos, a, start_ms, other_tried));
@@ -340,8 +458,20 @@ impl Player {
             }
             starting.phase("opening");
             self.display_back().await;
+            self.start_on_black().await;
         }
-        let plan = videos.plan(&target).await;
+        let plan = loop {
+            let mut wish = self.last_wish();
+            tokio::select! {
+                plan = videos.plan(&target) => break plan,
+                () = wish.passes() => {}
+            }
+            // Someone ends it: no need to look further. (Or tried to.)
+            let _op = self.op.lock().await;
+            if !self.still_current(a) {
+                return None;
+            }
+        };
         let _op = self.op.lock().await;
         if !self.still_current(a) {
             return None;
@@ -349,12 +479,13 @@ impl Player {
         let mpv = match self.launch(videos, &target, start_ms, plan).await {
             Ok(m) => m,
             Err(e) => {
-                tracing::warn!("{}: {e}", starting.what["name"].as_str().unwrap_or_default());
+                tracing::warn!("{}: {e}", starting.name());
                 return Some(Err(e));
             }
         };
         let run = next(Active { mpv, target, ..a.clone() });
         run.label_mpv(self.lang());
+        self.show_start(videos, &run);
         *videos.active.lock().unwrap() = Some(run.clone());
         Some(Ok(run))
     }

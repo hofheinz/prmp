@@ -83,6 +83,7 @@ import io.github.hofheinz.prmp.ui.toggleFavorite
 import io.github.hofheinz.prmp.ui.tv.details
 import io.github.hofheinz.prmp.ui.videos.StartingView
 import io.github.hofheinz.prmp.ui.videos.VideoNowPlaying
+import io.github.hofheinz.prmp.ui.videos.rememberWait
 import io.github.hofheinz.prmp.ui.web.WebNowPlaying
 
 /**
@@ -109,8 +110,8 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
             val connection by repo.connection.collectAsStateWithLifecycle()
             NothingPlays(if (connection == Connection.CONNECTING) R.string.now_connecting else R.string.now_not_connected)
         }
-        starting != null -> NowFrame("now-playing", onCustomize) { StartingView(starting) }
-        video != null -> NowFrame("now-playing", onCustomize) { VideoNowPlaying(s, video, position, rows) }
+        starting != null -> NowFrame("now-playing", onCustomize) { StartingView(starting, onCancel = { repo.command { stop() } }) }
+        video != null -> NowFrame("now-playing", onCustomize) { VideoNowPlaying(s, video, position, rememberWait(snap), rows) }
         radio != null -> NowFrame("radio", onCustomize) { RadioNowPlaying(s, radio, rows) }
         web != null -> NowFrame("web", onCustomize) { WebNowPlaying(s, web, rows) }
         // The queue is a tab of Music; the button opens it from here.

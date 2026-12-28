@@ -133,7 +133,7 @@ internal fun PlayerRepository.keepOnlinePlaylist(source: String, title: String) 
 
 /**
  * One video or online playlist: a tap plays it (while it plays: pauses it
- * or goes on), the menu, also by a long press, has the rest. [onPlay] plays
+ * or goes on; while it is being started: says so), the menu, also by a long press, has the rest. [onPlay] plays
  * it in the list it is in, from where it was left or (`false`) from the
  * start; [ownItems] are that list's menu entries, [handle] comes last.
  */
@@ -182,13 +182,13 @@ internal fun OnlineRow(
                 handle()
             }
         },
-        colors = rowColors(here is Here.Playing),
+        colors = rowColors(here != null),
         modifier = Modifier.combinedClickable(
             onLongClick = menu::show,
             onClick = {
                 when (here) {
                     is Here.Playing -> repo.togglePlay()
-                    Here.Starting -> {}
+                    is Here.Starting -> repo.onItsWay(here.what)
                     null -> onPlay(true)
                 }
             },

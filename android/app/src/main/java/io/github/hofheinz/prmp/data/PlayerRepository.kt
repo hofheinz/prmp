@@ -18,6 +18,7 @@ import io.github.hofheinz.prmp.api.RadioStation
 import io.github.hofheinz.prmp.api.Recording
 import io.github.hofheinz.prmp.api.RecordingList
 import io.github.hofheinz.prmp.api.RemoteKeys
+import io.github.hofheinz.prmp.api.Starting
 import io.github.hofheinz.prmp.ui.tv.start
 import io.github.hofheinz.prmp.ui.videos.title
 import kotlinx.coroutines.CoroutineScope
@@ -101,6 +102,12 @@ data class StatusSnapshot(val status: PlayerStatus, val receivedAt: Long = Syste
         return v.durationMs?.let { pos.coerceAtMost(it) } ?: pos
     }
 
+    /** The seconds, rounded up, that the site still makes the video wait; null: it does not (any more). */
+    fun waitNow(now: Long = SystemClock.elapsedRealtime()): Int? {
+        val left = (status.video?.waitMs ?: return null) - (now - receivedAt).coerceAtLeast(0)
+        return if (left > 0) ((left + 999) / 1000).toInt() else null
+    }
+
     companion object {
         /** [s]'s music position moved on by the time since [receivedAt] if it plays (pure, for tests). */
         fun extrapolate(s: PlayerStatus, receivedAt: Long, now: Long): Long {
@@ -122,6 +129,9 @@ sealed interface UiEvent {
 
     /** The TV shows another input; ask before taking it over, then call [retry]. */
     data class ConfirmTakeOver(val retry: suspend () -> Unit) : UiEvent
+
+    /** [name] is being started, which takes a while; ask before [start] puts something else in its place. */
+    data class ConfirmInstead(val name: String, val start: () -> Unit) : UiEvent
 }
 
 /**
@@ -146,7 +156,8 @@ sealed interface UiEvent {
  * Commands: [exec] (suspending) and [command] (fire and forget) run an
  * [ApiClient] call and turn failures into [UiEvent.Message]s;
  * [execStart] and [startCommand] also ask before taking the TV over from
- * another input.
+ * another input, and [startCommand] before it puts something in the place
+ * of a video that is still being started.
  */
 class PlayerRepository(private val store: ServerStore, private val scope: CoroutineScope) {
     private val _servers = MutableStateFlow(store.all())
@@ -913,10 +924,29 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         scope.launch { exec(block) }
     }
 
-    /** [execStart] on the repository's scope, not waiting for it. */
-    fun startCommand(block: suspend ApiClient.(force: Boolean) -> Any?) {
+    /**
+     * [execStart] on the repository's scope, not waiting for it; for what
+     * takes the place of what plays now ([instead]).
+     */
+    fun startCommand(block: suspend ApiClient.(force: Boolean) -> Any?) = instead { showCommand(block) }
+
+    /** The same for what lies over a picture (an information page) and ends nothing. */
+    fun showCommand(block: suspend ApiClient.(force: Boolean) -> Any?) {
         scope.launch { execStart(block) }
     }
+
+    /**
+     * [start], but while a video is being started that takes a while, only
+     * if that is wanted: nothing seems to happen then, which invites taps
+     * on this and that.
+     */
+    private fun instead(start: () -> Unit) {
+        val begins = _status.value?.status?.begins
+        if (begins?.takesLong == true) _events.tryEmit(UiEvent.ConfirmInstead(begins.name, start)) else start()
+    }
+
+    /** [what] was chosen once more while it is being started: say that it is on its way. */
+    fun onItsWay(what: Starting) = message(R.string.starting_on_its_way, what.name)
 
     /**
      * Add to the queue, then play the added item at [offset] (item IDs of one
@@ -928,9 +958,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /** Like [addAndPlay] with a free choice of the item to play (null: none). */
     fun <R> addThenPlay(pick: (R) -> Long?): (suspend ApiClient.() -> R) -> Unit = { add ->
-        scope.launch {
-            val item = ask(add)?.let(pick)
-            if (item != null) execStart { force -> play(itemId = item, force = force) }
+        instead {
+            scope.launch {
+                val item = ask(add)?.let(pick)
+                if (item != null) execStart { force -> play(itemId = item, force = force) }
+            }
         }
     }
 

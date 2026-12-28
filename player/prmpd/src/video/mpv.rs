@@ -405,9 +405,10 @@ pub struct State {
     pub disc_titles: Vec<DiscTitle>,
     /// Playback has started (a position was reported).
     pub started: bool,
-    /// The yt-dlp hook said that it waits until the site sends the video.
+    /// The yt-dlp hook waits until then: the site sends the video only
+    /// after the time an ad would take ([`State::waits`]).
     #[serde(skip)]
-    pub waited: bool,
+    pub waits_until: Option<Instant>,
     #[serde(skip)]
     pub position_at: Option<Instant>,
     /// `end-file` reason: eof, stop, quit, error, …
@@ -468,6 +469,13 @@ impl State {
             (false, Some(at)) => p + at.elapsed().as_millis() as u64,
             _ => p,
         })
+    }
+
+    /// How long the site still makes it wait before it starts; `None`: it
+    /// does not (any more), or it plays.
+    pub fn waits(&self) -> Option<Duration> {
+        let left = self.waits_until.filter(|_| !self.started)?.saturating_duration_since(Instant::now());
+        (!left.is_zero()).then_some(left)
     }
 
     /// Why mpv ended without playing: its `end-file` error, else its last
@@ -923,13 +931,19 @@ fn version_in(said: &str) -> Option<(u32, u32)> {
     Some((number()?, number()?))
 }
 
-/// How the message of mpv's yt-dlp hook begins, that it waits for the site.
-const HOOK_WAITS: &str = "[ytdl_hook] Waiting";
+/// How long mpv's yt-dlp hook waits for the site, from its message
+/// (`[ytdl_hook] Waiting 5.98 seconds for the stream to become available...`).
+fn hook_waits(line: &str) -> Option<Duration> {
+    let rest = line.strip_prefix("[ytdl_hook] Waiting ")?;
+    let secs: f64 = rest.split_whitespace().next()?.parse().ok()?;
+    (!secs.is_nan()).then(|| Duration::from_secs_f64(secs.clamp(0.0, 3600.0)))
+}
 
 /// Read what mpv says until it is gone: logged, and the last lines kept for
 /// [`State::failure`]. mpv writes to stdout, and nothing but messages
-/// (`--quiet`); the libraries it uses (ALSA, Mesa) write to stderr.
-async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>) {
+/// (`--quiet`); the libraries it uses (ALSA, Mesa) write to stderr. `news`:
+/// one of them changed the state.
+async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>, news: Arc<tokio::sync::Notify>) {
     let mut from = BufReader::new(from);
     let mut said = Said::default();
     let mut buf = Vec::new();
@@ -942,7 +956,10 @@ async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>) {
         if let Some(e) = ytdl_error(&l) {
             st.ytdl_error = Some(e);
         }
-        st.waited |= l.starts_with(HOOK_WAITS);
+        if let Some(wait) = hook_waits(&l) {
+            st.waits_until = Some(Instant::now() + wait);
+            news.notify_one();
+        }
         // Once it plays, a damaged stream can make the decoder complain many
         // times a second: only the first few a minute in the usual log, the
         // rest in the debug log.
@@ -1020,12 +1037,13 @@ impl Mpv {
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         let mut child = cmd.spawn().map_err(MpvError::Spawn)?;
         let state: Arc<Mutex<State>> = Arc::default();
+        let news = Arc::new(tokio::sync::Notify::new());
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
-            readers.push(tokio::spawn(read_messages(out, state.clone())));
+            readers.push(tokio::spawn(read_messages(out, state.clone(), news.clone())));
         }
         if let Some(err) = child.stderr.take() {
-            readers.push(tokio::spawn(read_messages(err, state.clone())));
+            readers.push(tokio::spawn(read_messages(err, state.clone(), news.clone())));
         }
         let stream = match connect(&spec.socket, &mut child).await {
             Ok(s) => s,
@@ -1077,7 +1095,15 @@ impl Mpv {
             let state = mpv.state.clone();
             tokio::spawn(async move {
                 let mut lines = BufReader::new(read).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
+                loop {
+                    let line = tokio::select! {
+                        l = lines.next_line() => l,
+                        () = news.notified() => {
+                            ctx.send_modify(|n| *n += 1);
+                            continue;
+                        }
+                    };
+                    let Ok(Some(line)) = line else { break };
                     let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
                     if let Some(id) = v.get("request_id").and_then(Value::as_u64) {
                         if let Some(tx) = pending.lock().unwrap().remove(&id) {
@@ -1153,7 +1179,8 @@ impl Mpv {
     /// in the language of the sound (else of the preferred languages).
     /// Only once mpv has chosen its tracks: an audio track is selected,
     /// or its first `playback-restart` came (which may have passed before
-    /// prmpd connected). Not on `started`: mpv 0.41 reports a position
+    /// prmpd connected). mpv sends its events before what changed, so the
+    /// sound it chose can come a moment after that. Not on `started`: mpv 0.41 reports a position
     /// already at `file-loaded`, before it selects any track. Without
     /// sound, the first position must do; the check below repeats the
     /// choice if mpv's own selection came later. Always with the track
@@ -1173,6 +1200,11 @@ impl Mpv {
         if !self.wait_for(Duration::from_secs(60), known).await || self.has_exited() {
             return;
         }
+        let sound = |s: &State| {
+            let mut audio = s.tracks.iter().filter(|t| t.kind == "audio").peekable();
+            audio.peek().is_none() || audio.any(|t| t.selected)
+        };
+        self.wait_for(Duration::from_secs(1), sound).await;
         if let Some((want, langs)) = &self.accessible_audio {
             let st = self.state();
             if let Some(pick) = audio_version(&st.tracks, *want, langs) {
@@ -1513,6 +1545,34 @@ impl Mpv {
 
     fn card_runs(&self, number: bool) -> &AtomicU64 {
         if number { &self.number_run } else { &self.card_run }
+    }
+
+    /// Until it plays, a card says what starts: opening an online video
+    /// takes seconds, and longer when the site makes it wait, which the
+    /// card then counts down.
+    pub async fn show_start(&self) {
+        const LONG_MS: u64 = 120_000;
+        if !self.osd {
+            return;
+        }
+        let (mut last, mut run) = (None, 0);
+        loop {
+            let st = self.state();
+            if st.started || self.has_exited() {
+                break;
+            }
+            let label = self.label.lock().unwrap().clone();
+            let card = super::card::Card::starts(&label.title, label.lang, st.waits());
+            if last.as_ref() != Some(&card) && self.show_card(&card, LONG_MS).await {
+                run = self.card_run.load(Ordering::SeqCst);
+                last = Some(card);
+            }
+            self.wait_for(Duration::from_millis(500), |s| s.started).await;
+        }
+        // Not another one that came meanwhile (the volume).
+        if last.is_some() && self.card_run.compare_exchange(run, run + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            self.wipe(Overlay::Card).await;
+        }
     }
 
     /// Where playback is, as a card: paused or playing, the title, the
@@ -1960,7 +2020,7 @@ impl Mpv {
         // has nothing open yet that it would have to close.
         let waits = {
             let st = self.state.lock().unwrap();
-            st.waited && !st.started
+            st.waits_until.is_some() && !st.started
         };
         let patience = Duration::from_millis(if waits { 200 } else { 3000 });
         let mut rx = self.exited.clone();
@@ -2946,6 +3006,66 @@ mod tests {
         mpv.quit().await;
     }
 
+    /// The list says which sound mpv chose only after its first
+    /// `playback-restart` (a busy machine): the forced subtitles still
+    /// follow the language of the sound.
+    #[tokio::test]
+    async fn forced_subtitles_when_the_sound_is_known_late() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        // In mpv's place, something that runs; the test speaks for it.
+        let program = dir.path().join("mpv");
+        std::fs::write(&program, "#!/bin/sh\nexec sleep 20\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut spec = test_spec(dir.path(), dir.path().join("film.mkv"), &[]);
+        spec.program = program.to_str().unwrap().into();
+        spec.forced_subs = Some(vec![]);
+        let socket = spec.socket.clone();
+        let (tx, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let (stream, _) = tokio::net::UnixListener::bind(&socket).unwrap().accept().await.unwrap();
+            let (read, mut write) = stream.into_split();
+            let tracks = |chosen: bool| {
+                let list = json!([
+                    {"id": 1, "type": "audio", "lang": "deu", "selected": chosen},
+                    {"id": 1, "type": "sub", "lang": "eng", "forced": true},
+                    {"id": 2, "type": "sub", "lang": "deu", "forced": true}
+                ]);
+                format!("{}\n", json!({"event": "property-change", "name": "track-list", "data": list}))
+            };
+            write.write_all(tracks(false).as_bytes()).await.unwrap();
+            write.write_all(b"{\"event\":\"playback-restart\"}\n").await.unwrap();
+            let mut lines = BufReader::new(read).lines();
+            let late = tokio::time::sleep(Duration::from_millis(200));
+            tokio::pin!(late);
+            let mut told = false;
+            loop {
+                tokio::select! {
+                    () = &mut late, if !told => {
+                        told = true;
+                        write.write_all(tracks(true).as_bytes()).await.unwrap();
+                    }
+                    line = lines.next_line() => {
+                        let Ok(Some(line)) = line else { break };
+                        let v: Value = serde_json::from_str(&line).unwrap();
+                        let answer = json!({"request_id": v["request_id"], "error": "success"});
+                        if write.write_all(format!("{answer}\n").as_bytes()).await.is_err() {
+                            break;
+                        }
+                        if v["command"][1] == "sid" {
+                            let _ = tx.send(v["command"][2].clone());
+                        }
+                    }
+                }
+            }
+        });
+        let mpv = Mpv::start(&spec).await.unwrap();
+        let first = tokio::time::timeout(Duration::from_secs(5), asked.recv()).await.unwrap();
+        assert_eq!(first, Some(json!(2)));
+        drop(mpv);
+    }
+
     /// Subtitles "only forced": prmpd picks the forced track of the sound's
     /// language, follows a change of the sound, and keeps a full track the
     /// user chose.
@@ -2997,10 +3117,26 @@ mod tests {
         let mut spec = test_spec(dir.path(), clip, &["--vo=null", "--ao=null", "--ytdl=no"]);
         spec.args.push(format!("--script={}", hook.display()));
         let mpv = Mpv::start(&spec).await.unwrap();
-        until(&mpv, "the wait", |s| s.waited).await;
+        // Said at once, not only with the next thing mpv reports.
+        assert!(mpv.wait_for(Duration::from_secs(10), |s| s.waits().is_some()).await);
+        let left = mpv.state().waits().unwrap();
+        assert!(left > Duration::from_secs(12) && left <= Duration::from_secs(20), "{left:?}");
         let asked = Instant::now();
         mpv.quit().await;
         assert!(asked.elapsed() < Duration::from_millis(1500), "{:?}", asked.elapsed());
+    }
+
+    #[test]
+    fn how_long_the_site_makes_it_wait() {
+        let said = "[ytdl_hook] Waiting 5.98 seconds for the stream to become available...";
+        assert_eq!(hook_waits(said), Some(Duration::from_millis(5980)));
+        assert_eq!(hook_waits("[ytdl_hook] Waiting for the stream"), None);
+        assert_eq!(hook_waits("[ffmpeg] Waiting 5 seconds"), None);
+        assert_eq!(hook_waits("[ytdl_hook] Waiting nan seconds"), None);
+        let soon = Instant::now() + Duration::from_secs(5);
+        assert!(State { waits_until: Some(soon), ..Default::default() }.waits().is_some());
+        assert_eq!(State { waits_until: Some(soon), started: true, ..Default::default() }.waits(), None);
+        assert_eq!(State { waits_until: Some(Instant::now()), ..Default::default() }.waits(), None);
     }
 
     #[test]

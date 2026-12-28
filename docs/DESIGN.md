@@ -142,7 +142,11 @@ prmpd is one process (tokio, several threads). In outline:
   sound only) and `web` (a browser, driven over the DevTools protocol).
 - **One way to start**: `player_start.rs` starts, follows on and ends playback
   for everything. Starting one mode stops the other; afterwards the display
-  goes back to the black screen (`display.rs`).
+  goes back to the black screen (`display.rs`). One start at a time holds the
+  lock `op`. **The newest wish counts**: choosing or stopping something makes a
+  `Wish`, and a start whose wish is no longer the newest gives up, whether it
+  still waits for the lock, for the TV or for yt-dlp. So taps on this and that
+  do not queue up and play one after the other.
 - **One way to lie over the picture**: `player_layer.rs` knows which view does
   (the list guide, the illustrated guide, teletext, an information page): one
   at a time, and keys go to it first. `player_page.rs` puts full pages on the
@@ -416,7 +420,9 @@ rule of §5.2, a systemd unit, Alpine packages signed with a published key
 events, and lists that are loaded when needed. Screens read it and send
 commands; they never guess the new state, except where waiting would be felt
 (a slider, a list being sorted): then the change shows at once and is taken
-back if the player refuses it. The parts:
+back if the player refuses it. While a film, a recording or an online video is
+being started, `startCommand` asks before it starts something else in its
+place; not for channels, which one switches through. The parts:
 
 - `Loader` / `Loaded`: something loaded from the player: the value, whether it
   is loading, why it failed. What is shown stays while it is loaded again.
@@ -1078,6 +1084,14 @@ connect to all kinds of sites. Setting up: `deploy/INSTALL.md`, "Online videos".
   mpv does not quit meanwhile, so a stop kills it after 0.2 s instead of the
   usual 3 s. A video refused all the same is tried once more, with new addresses
   from yt-dlp.
+- **Waiting is shown.** The look-up and that wait take several seconds, in which
+  nothing would seem to happen and people would tap again. So the TV shows a
+  card with the title (on the black screen first, then in mpv, which takes the
+  display at once), and the app a circle, the title and a stop button in its
+  bar. Both count down the wait, whose length mpv's hook logs (`video.wait_ms`).
+  The same video chosen again is ignored. Next and previous during a look-up are
+  added up, and only the video they lead to is asked for: each question to the
+  site counts towards its limit.
 - **Format.** YouTube has no HEVC, so the Pi decodes in software. The default is
   VP9 up to 1080p at 30 fps, else H.264 up to 1080p: YouTube's H.264 looks
   clearly worse, while VP9 at 60 fps and AV1 are too much work (HISTORY 0.8.12).

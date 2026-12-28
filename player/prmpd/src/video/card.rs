@@ -56,6 +56,15 @@ impl Card {
         Card { icon: Icon::Speaker, level, ..Card::notice(kicker, text) }
     }
 
+    /// Something that takes a moment to start; `wait`: for so long the site
+    /// makes it wait.
+    pub fn starts(title: &str, lang: crate::words::Lang, wait: Option<std::time::Duration>) -> Card {
+        Card {
+            detail: wait.map(|w| lang.starts_in(w.as_secs_f64().ceil() as u64)),
+            ..Card::notice(lang.words().starting, title)
+        }
+    }
+
     /// The number typed so far, and what it stands for.
     pub fn number(kicker: &str, digits: &str, title: &str) -> Card {
         Card { badge: Some(digits.to_string()), number: true, ..Card::notice(kicker, title) }
@@ -313,6 +322,17 @@ mod tests {
         assert_eq!(edges(false).1, HEIGHT - BOTTOM);
         let (top, bottom) = edges(true);
         assert!(top >= 24 && bottom < GUIDE_TOP, "{top}–{bottom}");
+    }
+
+    #[test]
+    fn something_starts() {
+        use crate::words::Lang;
+        let c = Card::starts("A video", Lang::En, None);
+        assert_eq!(c.brief(), ("Starting – one moment".into(), "A video".into(), None));
+        // Rounded up: at the end "1 s", not "0 s".
+        let c = Card::starts("Ein Video", Lang::De, Some(std::time::Duration::from_millis(5_100)));
+        let ass = shown(&c);
+        assert!(ass.contains("STARTET – EINEN MOMENT") && ass.contains("Startet in etwa 6 s"), "{ass}");
     }
 
     #[test]

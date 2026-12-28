@@ -578,7 +578,15 @@
     <string name="starting_preparing">Getting ready…</string>
     <string name="starting_tv">Switching on the TV…</string>
     <string name="starting_opening">Opening…</string>
+    <string name="starting_opening_online">Asking the site for the video…</string>
+    <string name="starting_waits">Starts in about %1$d s</string>
     <string name="starting_note">Playback starts in a moment.</string>
+    <string name="starting_note_online">This can take several seconds. Some sites send a video only after the time an ad would take. Choosing it again does not make it faster.</string>
+    <string name="starting_on_its_way">“%1$s” is being started. This can take several seconds.</string>
+    <string name="instead_title">Play something else?</string>
+    <string name="instead_text">“%1$s” is still being started. This can take several seconds.</string>
+    <string name="instead_confirm">Play the other one</string>
+    <string name="instead_wait">Keep waiting</string>
     <string name="video_resume_at">Resume at %1$s</string>
     <string name="video_from_start">From the start</string>
     <string name="video_wikipedia">Wikipedia</string>

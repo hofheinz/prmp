@@ -136,7 +136,9 @@ impl Player {
 
     /// Play a station.
     pub async fn radio_play(self: &Arc<Self>, pick: RadioPick, force: bool) -> Result<(), PlayerError> {
-        let _op = self.op.lock().await;
+        // A step goes on from what was chosen last.
+        let wish = if matches!(pick, RadioPick::Step(_)) { self.last_wish() } else { self.wish() };
+        let Some(_op) = self.turn(wish).await else { return Ok(()) };
         self.radio_play_locked(pick, force).await
     }
 
@@ -151,7 +153,9 @@ impl Player {
             }
         }
         let starting = self.starting_sound("radio", json!(station.fav_id), &station.name);
-        self.take_over(&starting, force).await?;
+        if !self.take_over(&starting, force).await? {
+            return Ok(());
+        }
         drop(starting);
         let session = RadioSession::new(station.clone(), RState::Running);
         let (tx, source) = prmp_audio::live_channel(48_000);

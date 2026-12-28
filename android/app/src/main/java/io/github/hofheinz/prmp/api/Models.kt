@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp.api
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * JSON settings shared by the API client and the event stream. Fields the
@@ -377,6 +378,9 @@ data class PlayerStatus(
 ) {
     /** The parts of the player that are switched on; null: not known yet. */
     val parts: Set<Part>? get() = server?.parts
+
+    /** What does not play yet, but will: what is being [starting], or the [video] that is still being opened. */
+    val begins: Starting? get() = starting ?: video?.takeIf { it.loading }?.let(Starting::of)
 
     /** Whether [part] is switched on, as far as is known. */
     fun has(part: Part): Boolean = parts?.contains(part) == true
@@ -954,6 +958,19 @@ data class Starting(
     fun isVideo(video: Long) = kind == "video" && number == video
     fun isRecording(recording: Long) = kind == "recording" && number == recording
     fun isOnline(address: String) = kind == "online" && url == address
+
+    /** It can take a while (a disc, a file on a sleeping disk, a site that makes it wait): no channel, no sound. */
+    val takesLong: Boolean get() = kind == "online" || kind == "video" || kind == "recording"
+
+    companion object {
+        /** [v] while it is still being opened. */
+        fun of(v: VideoNow): Starting = when {
+            v.channel != null -> Starting("channel", JsonPrimitive(v.channel.id), v.title, "opening")
+            v.online != null -> Starting("online", JsonPrimitive(v.online.url), v.title, "opening")
+            v.recording != null -> Starting("recording", JsonPrimitive(v.recording), v.title, "opening")
+            else -> Starting("video", JsonPrimitive(v.id), v.title, "opening")
+        }
+    }
 }
 
 /** The video mpv is playing (`status.video`). */
@@ -966,6 +983,8 @@ data class VideoNow(
     @SerialName("has_poster") val hasPoster: Boolean = false,
     /** loading, playing, paused, or buffering (playing, but seeking or waiting for data); see [running]. */
     val state: String = "loading",
+    /** While it loads: the site sends it only after so many ms (as long as an ad would take). */
+    @SerialName("wait_ms") val waitMs: Long? = null,
     /** Null until known (while loading). */
     @SerialName("position_ms") val positionMs: Long? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
@@ -1008,11 +1027,14 @@ data class VideoNow(
     /** Whether this is video [video] of the library (not a channel, recording or online video). */
     fun isVideo(video: Long) = id == video && video > 0 && channel == null && online == null && recording == null
 
+    /** It is being opened, and has not played yet. */
+    val loading: Boolean get() = state == "loading"
+
     /** Playing, or meant to play but standing still for a moment (seeking, waiting for data). */
     val running: Boolean get() = state == "playing" || state == "buffering"
 
     /** It stands still for its data: it is being opened, or did not keep up. */
-    val waiting: Boolean get() = state == "loading" || state == "buffering"
+    val waiting: Boolean get() = loading || state == "buffering"
 }
 
 /** How mpv decodes the picture (`status.video.decoder`): [hwdec] "no" is software decoding. */
