@@ -72,7 +72,7 @@ pub(super) fn draw_message(d: &crate::display::Display, card: &crate::video::car
 }
 
 /// The player's local time: seconds ahead of UTC at a Unix time.
-fn local_offset(t: i64) -> i32 {
+pub(crate) fn local_offset(t: i64) -> i32 {
     // SAFETY: a tm of zeros is valid, both pointers are, and localtime_r is
     // thread-safe.
     unsafe {

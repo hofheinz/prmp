@@ -53,6 +53,7 @@ mod net;
 mod netfilter;
 mod online;
 mod parts;
+mod photos;
 mod places;
 mod player;
 mod playlists;
@@ -212,6 +213,13 @@ fn main() -> anyhow::Result<()> {
     {
         tracing::warn!("recordings folder {}: {e}", dir.display());
     }
+    if cfg.photos.enabled {
+        let _ = std::fs::create_dir_all(cfg.photo_albums_dir());
+        // Not the library itself: its disk may not be mounted.
+        if let Some(u) = cfg.photos.uploads_in_library().filter(|_| cfg.photos.path.is_dir()) {
+            let _ = std::fs::create_dir_all(cfg.photos.path.join(u));
+        }
+    }
     // Lights: the Zigbee stick is looked for now, before the sandbox.
     let zigbee = cfg.lights.zigbee_path();
     // Sandbox (DESIGN.md §5.4): applied before the runtime starts its threads, so that
@@ -267,6 +275,12 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
     }
     if cfg.video.enabled {
         ro.push(cfg.video.path.clone());
+    }
+    // Photos are only read; new files go into the folder for uploads.
+    if cfg.photos.enabled {
+        ro.push(cfg.photos.path.clone());
+        rw.push(cfg.photo_albums_dir());
+        rw.extend(cfg.photos.uploads_in_library().map(|u| cfg.photos.path.join(u)));
     }
     // Hardware video decoding (the Pi 5's HEVC decoder through V4L2,
     // frames in DMA buffers); udev's database names the devices.
@@ -652,6 +666,9 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         let v = v.clone();
         tokio::spawn(async move { video::rescan(&p, &v, false).await });
     }
+    if let Ok(ph) = player.photos() {
+        ph.scan(player.clone());
+    }
     // Changes in the libraries (new albums, films): rescan by themselves.
     let mut watchers = Vec::new();
     let ignore: Vec<std::path::PathBuf> =
@@ -678,6 +695,20 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         })
         .await;
         watchers.extend(w);
+    }
+    if let Ok(ph) = player.photos() {
+        let (p, scan) = (player.clone(), ph.clone());
+        let (root, albums) = (watch::real(&cfg.photos.path), watch::real(&cfg.photo_albums_dir()));
+        let own = [vec![albums.clone()], ignore.clone()].concat();
+        watchers.extend(watch::spawn("photos", root, own, move || scan.scan(p.clone())).await);
+        // Album files that another program wrote.
+        let p = player.clone();
+        let w = watch::spawn("photo albums", albums, vec![], move || {
+            p.emit(serde_json::json!({"type": "photos", "what": "albums"}));
+            ph.tell();
+            true
+        });
+        watchers.extend(w.await);
     }
     for l in listeners {
         tokio::spawn(api::serve_tls(l, filter.clone(), tls_cfg.clone(), router.clone()));

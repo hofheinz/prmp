@@ -15,7 +15,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     ("playback", "Playback", "Wiedergabe"),
     ("sound", "Sound", "Ton"),
     ("tv", "Live TV and radio", "Fernsehen und Radio"),
-    ("open", "Music, web and information pages", "Musik, Web und Infoseiten"),
+    ("open", "Music, web, information pages and photos", "Musik, Web, Infoseiten und Fotos"),
     ("picture", "Picture and display", "Bild und Anzeige"),
     ("lights", "Lights", "Licht"),
     ("other", "TV and keys", "Fernseher und Tasten"),
@@ -36,6 +36,8 @@ pub enum Choice {
     Page,
     /// An information page, by its name or number.
     InfoPage,
+    /// A photo album, by its title.
+    Album,
     Room,
     /// `Room/Scene`.
     Scene,
@@ -79,7 +81,7 @@ pub struct Action {
     pub with: [&'static str; 2],
     /// Holding the key repeats it.
     pub repeats: bool,
-    /// The TV guide, teletext or information page on the TV stays.
+    /// The TV guide, teletext, information page or photos on the TV stay.
     pub beside: bool,
 }
 
@@ -192,7 +194,7 @@ pub const ACTIONS: &[Action] = &[
         "Radio: {}",
         "Radio: {}",
     ),
-    // ---- music, web, information pages ----
+    // ---- music, web, information pages, photos ----
     action("music", "open", "Music (the queue)", "Musik (die Warteschlange)"),
     action("playlist", "open", "Play a playlist", "Eine Playlist abspielen").name(
         Choice::Playlist,
@@ -208,6 +210,9 @@ pub const ACTIONS: &[Action] = &[
     action("info_page", "open", "Information page 1", "Infoseite 1")
         .name(Choice::InfoPage, false, "Information page {}", "Infoseite {}")
         .listed("Show an information page", "Eine Infoseite zeigen"),
+    action("photos", "open", "Photos (the last ones shown)", "Fotos (die zuletzt gezeigten)")
+        .name(Choice::Album, false, "Photos: {}", "Fotos: {}")
+        .listed("Show photos", "Fotos zeigen"),
     // ---- picture and display ----
     action("whats_on", "picture", "Show what is on", "Zeigen, was läuft").beside(),
     action("picture", "picture", "Picture off/on", "Bild aus/an").beside(),
@@ -381,6 +386,7 @@ impl Choice {
             Choice::OnlinePlaylist => "online_playlist",
             Choice::Page => "web",
             Choice::InfoPage => "info_page",
+            Choice::Album => "album",
             Choice::Room => "room",
             Choice::Scene => "scene",
             Choice::Atmosphere => "atmosphere",
@@ -397,6 +403,7 @@ impl Choice {
             Choice::Playlist | Choice::OnlinePlaylist => "Evening",
             Choice::Page => "Weather",
             Choice::InfoPage => "2",
+            Choice::Album => "Summer 2026",
             Choice::Room => "Kitchen",
             Choice::Scene => "Kitchen/Evening",
             Choice::Atmosphere => "Kitchen/Ocean",

@@ -24,6 +24,7 @@ import java.net.URI
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -97,6 +98,7 @@ class LiveServerTest {
         if (status.has(Part.RADIO)) radio(api)
         if (status.has(Part.LIGHTS)) lights(api)
         if (status.has(Part.KEYS)) remoteKeys(api)
+        if (status.has(Part.PHOTOS)) photos(api)
 
         playlists(api, detail)
         favorites(api, detail)
@@ -264,6 +266,64 @@ class LiveServerTest {
         assertEquals("Renamed", api.playlist(pl.id).playlist.name)
         api.playlistReplace(pl.id, fromQueue = true)
         api.deletePlaylist(pl.id)
+    }
+
+    /** An album of a folder, edited with versions; pictures; a photo uploaded once. The photos: ci/start-test-player.sh. */
+    private suspend fun photos(api: ApiClient) {
+        repeat(100) { if (api.photos().photos < 8) kotlinx.coroutines.delay(100) }
+        val folders = api.photoFolder("").folders.associateBy { it.folder }
+        assertEquals(listOf(5, 3), listOf("A walk", "Town").map { folders.getValue(it).photos })
+        val night = api.photoFolder("Town").folders.single()
+        assertEquals(listOf("Town/Night", "Night"), listOf(night.folder, night.name))
+        val town = api.photoFolder("Town/Night").photos
+        assertEquals(listOf(900 to 1200), town.map { it.width to it.height }.distinct())
+
+        val before = api.photos()
+        val title = "Kassel & Göttingen ${System.nanoTime()}"
+        val a = api.createPhotoAlbum(title, folder = "A walk")
+        assertEquals(listOf(title, "A walk", 5), listOf(a.title, a.folder, a.photos))
+        assertEquals(a.id, api.photoAlbums().single { it.title == title }.id)
+        assertEquals(before.loose - 5, api.photos().loose)
+        // Turned and cropped: the picture is as large as what is left of the photo (1600 x 1200).
+        val edited = api.editPhoto(a.id, 0, rotate = 90, crop = listOf(0f, 0.25f, 1f, 0.75f), caption = "On the way", version = a.version)
+        val conflict = runCatching { api.editPhoto(a.id, 0, rotate = 0, version = a.version) }.exceptionOrNull() as? ApiException
+        assertEquals("version_conflict", conflict?.code)
+        val p = api.photoAlbum(a.id).photos.first()
+        assertEquals(listOf(90, listOf(0f, 0.25f, 1f, 0.75f), "On the way", "ok"), listOf(p.rotate, p.crop, p.caption, p.state))
+        val picture = api.http.newCall(okhttp3.Request.Builder().url(api.photoUrl(p, 240)).build()).execute().use {
+            assertEquals(200 to "image/jpeg", it.code to it.header("Content-Type"))
+            it.body.bytes()
+        }
+        val size = javax.imageio.ImageIO.read(picture.inputStream())
+        assertEquals(240 to 160, size.width to size.height)
+        // Another order, with one left out; one from another folder at the beginning.
+        val shorter = api.photoAlbumOrder(a.id, listOf(4, 0, 1, 2), version = edited.version)
+        assertEquals(4, shorter.photos)
+        api.photoAlbumAdd(a.id, files = listOf(town.first().file), index = 0, version = shorter.version)
+        val now = api.photoAlbum(a.id)
+        assertEquals(listOf(town.first().file, p.file), listOf(now.photos[0].file, now.photos[2].file))
+        assertEquals("one taken out of the album is not new in its folder", 0, now.album.new)
+        assertEquals("Berlin", api.changePhotoAlbum(a.id, title = "Berlin").title)
+
+        // The slideshow's settings.
+        assertEquals(12 to "name", api.setPhotos(seconds = 12, order = "name").settings.run { seconds to order })
+        api.setPhotos(seconds = before.settings.seconds, order = before.settings.order)
+
+        if (api.status().has(Part.PHOTO_UPLOADS)) {
+            // One the player has not seen in an earlier run: what follows a JPEG's end is not part of the picture.
+            val file = picture + "${System.nanoTime()}".toByteArray()
+            val sha = java.security.MessageDigest.getInstance("SHA-256").digest(file).joinToString("") { "%02x".format(it) }
+            assertEquals(setOf(sha), api.wantedPhotos(listOf(sha to file.size.toLong())))
+            val up = api.uploadPhoto(sha, "Straße.jpg", "2026-07-12T12:39:10", file.toRequestBody())
+            assertTrue(up.stored)
+            assertTrue(up.file, "/2026-07/Straße" in up.file)
+            assertEquals(emptySet<String>(), api.wantedPhotos(listOf(sha to file.size.toLong())))
+            assertEquals(false, api.uploadPhoto(sha, "Straße.jpg", null, file.toRequestBody()).stored)
+            val wrong = runCatching { api.uploadPhoto(sha, "x.jpg", null, picture.toRequestBody()) }.exceptionOrNull() as? ApiException
+            assertEquals(400, wrong?.status)
+        }
+        api.deletePhotoAlbum(a.id)
+        assertTrue(api.photoAlbums().none { it.id == a.id })
     }
 
     /** Keyed as the app computes them. */

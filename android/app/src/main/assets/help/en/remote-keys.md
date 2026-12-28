@@ -14,7 +14,7 @@ The list below the two buttons shows the keys that were given a function. Tap on
 - **Playback**: play and pause, the next chapter or track, jump by any number of seconds, shuffle and repeat.
 - **Sound**: louder and quieter, a fixed volume, the next audio track, 5.1 surround on or off.
 - **Live TV and radio**: a certain channel or station, the TV guide (as a list or illustrated), a page of [teletext](teletext), back to the last channel, start or stop a recording. The **guide** key shows the TV guide as a list over the channel you are watching, and illustrated when no channel is on.
-- **Music, web and information pages**: the queue, a playlist, the last [web page](web) or a saved one, each of your [information pages](info-pages).
+- **Music, web, information pages and photos**: the queue, a playlist, the last [web page](web) or a saved one, each of your [information pages](info-pages), the [photos](photos) shown last or a certain album.
 - **Picture and display**: what is on, the picture off while the sound plays on, the next subtitles, the zoom.
 - **Lights**: a room or group on and off, brighter and dimmer, a scene, an atmosphere, a routine.
 - **TV and keys**: the TV on or off, or *Act as another key*: for example, an app key that works as *Volume up*, for a remote without that key.

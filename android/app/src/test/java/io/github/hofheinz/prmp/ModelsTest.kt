@@ -312,7 +312,7 @@ class ModelsTest {
         assertEquals(
             listOf(
                 "now", "tv_guide", "tv_channels", "recordings", "music", "playlists", "favorites", "queue", "smart", "radio",
-                "films", "online", "web", "lights", "routines", "info_pages", "settings",
+                "films", "online", "web", "photos", "lights", "routines", "info_pages", "settings",
             ),
             AppScreen.entries.map { it.key },
         )

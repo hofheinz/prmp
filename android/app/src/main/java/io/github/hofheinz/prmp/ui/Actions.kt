@@ -50,6 +50,7 @@ import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.components.MenuItem
 import io.github.hofheinz.prmp.ui.components.MoreMenu
 import io.github.hofheinz.prmp.ui.components.rememberMenu
+import io.github.hofheinz.prmp.ui.photos.PhotoRoute
 
 /** What to add to a playlist: tracks, an album or the whole queue. */
 data class PlaylistSource(val tracks: List<Long> = emptyList(), val album: String? = null, val fromQueue: Boolean = false)
@@ -76,6 +77,8 @@ interface Navigator {
     fun teletext(channel: Long)
     /** The information pages in the app, beginning with [page] (from 0). */
     fun infoPages(page: Int)
+    /** One of the screens of photos: an album, a folder, a photo, …. */
+    fun photos(route: PhotoRoute)
     /** The settings, their tab for TV and video: there the TV guide is set up. */
     fun tvSettings()
 }
@@ -95,6 +98,7 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> {
         override fun queue() {}
         override fun teletext(channel: Long) {}
         override fun infoPages(page: Int) {}
+        override fun photos(route: PhotoRoute) {}
         override fun tvSettings() {}
     }
 }

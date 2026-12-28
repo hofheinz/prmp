@@ -59,6 +59,7 @@ technical knowledge for setup (config file, shell), none needed for daily use.
 | Films tab / a film / generic | Films / film / video | Filme / Film / Video |
 | Disc image file | disc image | Abbild (Disc-Abbild); not "Disc-Image" |
 | Pages with weather, football and the like on the TV | Information page(s); what is on one: a part | Infoseite(n); was darauf steht: ein Teil |
+| Photos | photo library (the folder on the player), folder, album (a list of photos), slideshow, caption, turn, crop; upload (from a device to the player) | Fotobibliothek, Ordner, Album, Diashow, Bildunterschrift, drehen, zuschneiden; hochladen |
 | Web feature | page, web page (never "bookmark" in UI/help) | Seite, Webseite (not "Lesezeichen") |
 | Individual Zigbee lamp | light (use "bulb" only in the pairing steps of adding one) | Lampe |
 | Lights tab | Lights tab | Reiter Licht |
@@ -78,7 +79,7 @@ stands under a heading:
 - **App** / **App** (this device only): **Appearance**, **Screens** /
   **Ansichten** (the Now playing layout, tiles or lists, the queue beside other
   screens), **Behaviour** / **Bedienung** (taps, long presses, swipes, volume
-  keys), **About**.
+  keys), **Photos** / **Fotos** (**Upload from this device**), **About**.
 - **Music & sound** / **Musik & Klang**: **Sound** (**Surround sound** with a
   screen of its own, **Music lights**, loudness normalisation; stored on the
   player), **Smart shuffle**, **Lyrics and MusicBrainz** (both for this device).
@@ -88,8 +89,8 @@ stands under a heading:
   **Tasten der Fernbedienung** with a screen of their own, the volume on the
   TV, **When the TV switches off …**, **When the TV comes back on**),
   **Information pages** (their setup; the pages themselves on a control device),
-  **Live TV** / **Fernsehen** (the channel editor, administrators only), **TV
-  guide**.
+  **Photos** / **Fotos** (**Slideshow settings**), **Live TV** / **Fernsehen**
+  (the channel editor, administrators only), **TV guide**.
 - **Player** / **Player**: **Players**, **Library** (counts and **Rescan**, fetch
   all missing details, export metadata files), **Paired devices**.
 Help and docs name settings by their tab, without the heading ("Settings → TV &

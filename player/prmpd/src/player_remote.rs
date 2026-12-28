@@ -247,7 +247,7 @@ impl Player {
                 let id = self.station_names()?.find(value.unwrap_or_default())?;
                 self.radio_play(radio_ctl::RadioPick::Favorite(id), true).await
             }
-            // ---- music, web, information pages ----
+            // ---- music, web, information pages, photos ----
             "music" => self.play_music(true).await,
             "playlist" => {
                 let id = self.playlist_names()?.find(value.unwrap_or_default())?;
@@ -284,6 +284,10 @@ impl Player {
             "info_page" => {
                 let page = value.map(|v| self.info_names()?.find(v)).transpose()?.unwrap_or(0);
                 self.info_toggle(page).await
+            }
+            "photos" => {
+                let album = value.map(|v| self.album_names()?.find(v)).transpose()?;
+                self.photos_toggle(album.map(crate::photos::Source::Album)).await
             }
             // ---- picture and display ----
             "whats_on" => self.show_whats_on().await,
@@ -470,6 +474,11 @@ impl Player {
         Ok(n)
     }
 
+    fn album_names(&self) -> Result<Names<String>, PlayerError> {
+        let all = self.photos()?.albums.list().0;
+        Ok(Names::plain(all.into_iter().map(|a| (a.id.clone(), a.title().to_string()))))
+    }
+
     pub fn lights_or(&self) -> Result<Arc<crate::lights::LightsCtl>, Off> {
         self.lights.clone().ok_or(Off(Part::Lights))
     }
@@ -505,6 +514,7 @@ impl Player {
             Choice::OnlinePlaylist => list(self.online_names()),
             Choice::Page => list(self.page_names()),
             Choice::InfoPage => list(self.info_names()),
+            Choice::Album => list(self.album_names()),
             Choice::Room => light(&|l| {
                 let mut r = l.rooms();
                 r.sort_by_key(|r| !r.2);
@@ -559,6 +569,7 @@ impl Player {
             "online_playlist" => self.online().is_ok(),
             "web" => self.web.is_some(),
             "info_page" => self.info.is_some(),
+            "photos" => self.photos.is_some(),
             "tv_power" | "tv_on" | "tv_off" => self.power.cec().is_some(),
             "volume" => self.volume_kind() == VolumeKind::Software,
             _ if a.group == "lights" => self.lights.is_some(),

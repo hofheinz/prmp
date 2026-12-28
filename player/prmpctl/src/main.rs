@@ -28,6 +28,7 @@ mod keys;
 mod lights;
 mod music;
 mod online;
+mod photos;
 mod playback;
 mod radio;
 mod recordings;
@@ -105,6 +106,13 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<info::Cmd>,
     },
+    /// Photos: the albums and folders, and slideshows on the TV ([photos]
+    /// enabled = true).
+    #[command(visible_alias = "photo")]
+    Photos {
+        #[command(subcommand)]
+        cmd: Option<photos::Cmd>,
+    },
     /// Music playlists.
     #[command(visible_alias = "playlist")]
     Playlists {
@@ -115,7 +123,7 @@ enum Cmd {
     /// MusicBrainz ID) into the metadata folder. Needs [downloads] enabled.
     #[command(subcommand, visible_alias = "artist")]
     Artists(music::ArtistCmd),
-    /// Rescan the music and video libraries (or only one of them).
+    /// Rescan the music, video and photo libraries (or only one of them).
     Rescan {
         #[arg(value_enum, default_value = "all")]
         what: music::Library,
@@ -175,6 +183,7 @@ fn main() -> anyhow::Result<()> {
         Cmd::Radio { cmd } => radio::run(&p, cmd.unwrap_or(radio::Cmd::Favourites { cmd: None })),
         Cmd::Web { cmd } => web::run(&p, cmd.unwrap_or(web::Cmd::List)),
         Cmd::Info { cmd } => info::run(&p, cmd.unwrap_or(info::Cmd::List)),
+        Cmd::Photos { cmd } => photos::run(&p, cmd.unwrap_or(photos::Cmd::List)),
         Cmd::Playlists { cmd } => music::playlists(&p, cmd.unwrap_or(music::PlaylistCmd::List)),
         Cmd::Artists(c) => music::artists(&p, c),
         Cmd::Rescan { what } => music::rescan(&p, what),

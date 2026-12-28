@@ -20,10 +20,13 @@ How the app looks and works. These settings apply to this device only.
 - **Tapping a track**, **Long-pressing a track or album**, and the long-press and swipe gestures in the queue and playlists: what each of them does, for example play the album from this track or show the menu.
 - **Volume keys**: where the volume keys of this device go. *Output device* (the default) works like the volume buttons in Now playing. *The player’s own volume* changes the player's volume instead. *This device* leaves the keys to this device. **Also outside the app** lets them work with the screen locked or another app in front, while something plays.
 
+**Photos** (only if the player takes photos from devices)
+- **Upload from this device**: sends new photos of this device to the player by itself (see [Photos](photos)).
+
 **About**: the app's version and licence, and a link to the **Source code**.
 
 ## Opening a screen from the home screen
-An icon on the home screen can open a particular screen of the app: the [TV guide](tv), the channel list, the playlists, the lights or another one.
+An icon on the home screen can open a particular screen of the app: the [TV guide](tv), the channel list, the playlists, the photos, the lights or another one.
 - Long-press the home screen and choose Widgets → prmp → **prmp screen**.
 - Put the icon in its place and choose the screen. For each screen you want to open this way, add an icon of its own.
 
@@ -60,6 +63,8 @@ These settings are stored on the player and apply to all devices.
 - **When the TV comes on and nothing was on before**: *Nothing* (the default) leaves the screen black. *Live TV on the last channel* starts live TV on the channel watched last, or on the first channel if none was watched yet. *Radio with the last station* starts the [radio](radio). If the TV showed another device before, it starts only once the TV shows the player. After a restart of the player with the TV already on, nothing starts by itself. Both settings also apply to **TV on** on [Now playing](now-playing).
 
 **Information pages**: weather, football, fuel prices and motorways for the TV (see [Information pages](info-pages)). On administrator devices, **Set up pages** opens their setup; other devices see the pages.
+
+**Photos**: **Slideshow settings** has the time per photo, the fade, captions and the order (see [Photos](photos)).
 
 **Live TV**: **Edit channels** opens the list of the player's channels, to add, sort, rename or hide them (see [Live TV](tv)). Only administrator devices have it.
 

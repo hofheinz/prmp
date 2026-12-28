@@ -42,6 +42,8 @@ fn server_info(app: &AppState) -> Value {
         ("radio", p.radio().is_ok()),
         ("web", p.web().is_ok()),
         ("info_pages", p.info().is_ok()),
+        ("photos", p.photos().is_ok()),
+        ("photo_uploads", p.photos().is_ok_and(|p| p.takes_uploads())),
         ("lights", p.lights.is_some()),
         ("keys", p.cfg_remote_keys()),
         ("downloads", app.net.enabled()),

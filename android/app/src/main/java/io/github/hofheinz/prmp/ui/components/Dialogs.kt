@@ -204,20 +204,23 @@ fun <T> MultiChoiceDialog(
     )
 }
 
-/** A playlist to add to: its [name], and a [line] about it. */
-data class ListChoice(val id: Long, val name: String, val line: String)
+/** A playlist or album to add to: its [name], and a [line] about it. */
+data class ListChoice<out K : Any>(val id: K, val name: String, val line: String)
 
 /**
- * Adds something to one of the player's playlists ([load]ed when shown), or
- * to a new one with the name typed; closes when the player has done it.
+ * Adds something to one of the player's playlists or albums ([load]ed when
+ * shown), or to a new one ([new] is what that is called) with the name typed;
+ * closes when the player has done it, then [onDone].
  */
 @Composable
-fun AddToListDialog(
+fun <K : Any> AddToListDialog(
     title: String,
-    load: suspend ApiClient.() -> List<ListChoice>,
+    load: suspend ApiClient.() -> List<ListChoice<K>>,
     onNew: suspend ApiClient.(name: String) -> Unit,
-    onPick: suspend ApiClient.(id: Long) -> Unit,
+    onPick: suspend ApiClient.(id: K) -> Unit,
     onDismiss: () -> Unit,
+    new: String = stringResource(R.string.playlist_new),
+    onDone: () -> Unit = {},
 ) {
     val repo = LocalContext.current.app.repository
     val scope = rememberCoroutineScope()
@@ -230,6 +233,7 @@ fun AddToListDialog(
         if (repo.exec(block)) {
             repo.message(added.format(name))
             onDismiss()
+            onDone()
         }
     }
     AlertDialog(
@@ -241,13 +245,13 @@ fun AddToListDialog(
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it.take(200) },
-                        label = { Text(stringResource(R.string.playlist_new)) },
+                        label = { Text(new) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                     val name = newName.trim()
                     IconButton(onClick = { send(name) { onNew(name) } }, enabled = name.isNotEmpty()) {
-                        Icon(Icons.Filled.Add, stringResource(R.string.playlist_new))
+                        Icon(Icons.Filled.Add, new)
                     }
                 }
                 LoadBox(state, lists::retry) { all ->

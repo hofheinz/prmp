@@ -1,6 +1,6 @@
 # Hilfe
 
-prmp spielt Musik, Internetradio, Filme, Fernsehen, Online-Videos und Webseiten auf dem Player ab und steuert Zigbee-Lampen. Dieses Gerät ist die Fernbedienung. Die Schaltfläche **?** oben in einer Ansicht öffnet die Hilfe zu dieser Ansicht.
+prmp spielt Musik, Internetradio, Filme, Fernsehen, Online-Videos und Webseiten auf dem Player ab. Es zeigt Fotos auf dem Fernseher und steuert Zigbee-Lampen. Dieses Gerät ist die Fernbedienung. Die Schaltfläche **?** oben in einer Ansicht öffnet die Hilfe zu dieser Ansicht.
 
 ## Musik
 - [Läuft gerade](now-playing): der laufende Titel und die Schaltflächen für die Wiedergabe
@@ -22,6 +22,9 @@ prmp spielt Musik, Internetradio, Filme, Fernsehen, Online-Videos und Webseiten 
 - [Aufnahmen](recordings): Sendungen aufnehmen
 - [Online-Videos](online): YouTube, die Mediatheken und andere Seiten, mit Suche, Favoriten und Playlists
 - [Webseiten](web): Seiten, die selbst streamen (z. B. Fußball), im Vollbild auf dem Fernseher
+
+## Fotos
+- [Fotos](photos): Alben und Ordner als Diashow auf dem Fernseher, Hochladen vom Smartphone
 
 ## Information
 - [Infoseiten](info-pages): Wetter, Fußball, Spritpreise und Autobahnen auf dem Fernseher

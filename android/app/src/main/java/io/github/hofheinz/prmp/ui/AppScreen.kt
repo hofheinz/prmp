@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OndemandVideo
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Schedule
@@ -45,6 +46,7 @@ enum class AppScreen(val key: String, val icon: ImageVector, @param:StringRes va
     FILMS("films", Icons.Filled.Movie, R.string.nav_video, Part.VIDEOS),
     ONLINE("online", Icons.Filled.OndemandVideo, R.string.nav_online, Part.ONLINE_VIDEO),
     WEB("web", Icons.Filled.Language, R.string.nav_web, Part.WEB),
+    PHOTOS("photos", Icons.Filled.PhotoLibrary, R.string.nav_photos, Part.PHOTOS),
     LIGHTS("lights", Icons.Filled.Lightbulb, R.string.lights_tab, Part.LIGHTS),
     ROUTINES("routines", Icons.Filled.Schedule, R.string.routines, Part.LIGHTS),
     INFO_PAGES("info_pages", Icons.Filled.Info, R.string.pages_title, Part.INFO_PAGES),

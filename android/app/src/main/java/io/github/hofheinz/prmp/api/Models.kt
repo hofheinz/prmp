@@ -263,6 +263,10 @@ enum class Part(val wire: String) {
     RADIO("radio"),
     WEB("web"),
     INFO_PAGES("info_pages"),
+    /** The photo library, its albums and the slideshow. */
+    PHOTOS("photos"),
+    /** Devices may send their photos to the player. */
+    PHOTO_UPLOADS("photo_uploads"),
     LIGHTS("lights"),
     /** The keys of remote controls can be assigned. */
     KEYS("keys"),
@@ -295,7 +299,10 @@ data class MusicScan(val scanning: Boolean = false)
  * What lies over the picture on the TV ([kind]), and where in it the TV is:
  * for [TELETEXT] the [channel], [page], [sub] and [mode] (page or mix), for
  * [INFO_PAGE] the [page] and the [item] of it filling the screen (null: all
- * of them), with its [view] and [step], all from 0.
+ * of them), with its [view] and [step], all from 0. For [PHOTOS] the [title]
+ * of the slideshow, the [album] or [folder] it shows (or neither), the
+ * [photo] on the TV, which is number [index] (from 0) of [count], and whether
+ * it is [paused] or in random order ([shuffle]).
  */
 @Serializable
 data class Overlay(
@@ -307,10 +314,19 @@ data class Overlay(
     val item: Int? = null,
     val view: Int = 0,
     val step: Int = 0,
+    val title: String = "",
+    val album: String? = null,
+    val folder: String? = null,
+    val index: Int = 0,
+    val count: Int = 0,
+    val paused: Boolean = false,
+    val shuffle: Boolean = false,
+    val photo: Photo? = null,
 ) {
     companion object {
         const val TELETEXT = "teletext"
         const val INFO_PAGE = "info_page"
+        const val PHOTOS = "photos"
     }
 }
 
@@ -369,7 +385,7 @@ data class PlayerStatus(
     val radio: RadioNow? = null,
     /** The web page open on the TV. */
     val web: WebNow? = null,
-    /** What lies over the picture: the TV guide, teletext or an information page. */
+    /** What lies over the picture: the TV guide, teletext, an information page or a slideshow. */
     val overlay: Overlay? = null,
     /** Only in `GET /status` and the first event; see [ServerInfo]. */
     val server: ServerInfo? = null,
@@ -391,6 +407,9 @@ data class PlayerStatus(
     /** The information page on the TV, if any. */
     val infoPage: Overlay? get() = overlay?.takeIf { it.kind == Overlay.INFO_PAGE }
 
+    /** The slideshow of photos on the TV, if any. */
+    val slideshow: Overlay? get() = overlay?.takeIf { it.kind == Overlay.PHOTOS }
+
     /**
      * Whether the power button switches the TV on: it is off, or the player
      * does not know (a TV that was off when the player started may not have
@@ -399,7 +418,7 @@ data class PlayerStatus(
     val tvPowerOn: Boolean
         get() = power.tvOff ||
             (power.tv == null || power.tv == "unknown") &&
-            state != PlayState.PLAYING && video == null && radio == null && web == null
+            state != PlayState.PLAYING && video == null && radio == null && web == null && slideshow == null
 }
 
 /** One adjustable upmix setting (`GET /player/upmix`). */
@@ -2139,3 +2158,121 @@ data class LearntKey(
     /** The remote control's name; null: the TV's. */
     val remote: String? = null,
 )
+
+// ---- photos ----
+
+/**
+ * A photo of the player's library: [file] its path in there, [width] and
+ * [height] its size upright, [taken] when it was taken by the camera's clock
+ * (`2026-07-12T12:39:10`), [version] a text that changes with the file. The
+ * rest is for one in an album: its place [index] (from 0), how it is turned
+ * ([rotate], clockwise) and cropped ([crop]: left, top, right and bottom of
+ * the turned photo, from 0 to 1; null: all of it) there, its [caption], and
+ * whether the album's photo is still what it was ([state]).
+ */
+@Serializable
+data class Photo(
+    val file: String,
+    val width: Int? = null,
+    val height: Int? = null,
+    val taken: String? = null,
+    val version: String? = null,
+    val index: Int = 0,
+    val rotate: Int = 0,
+    val crop: List<Float>? = null,
+    val caption: String? = null,
+    val state: String = "ok",
+) {
+    /** It has another size than when it was turned or cropped in the album: that is set aside. */
+    val changed: Boolean get() = state == "changed"
+
+    /** It is not in the library (any more). */
+    val missing: Boolean get() = state == "missing"
+
+    /** The file's name. */
+    val name: String get() = file.substringAfterLast('/')
+
+    /** The folder it is in, within the library ("": the library itself). */
+    val folder: String get() = file.substringBeforeLast('/', "")
+}
+
+/** How a slideshow goes: [seconds] for each photo, [fade] into the next, [captions] at the start of each, [shuffle], and the [order] of a folder's photos (taken, name or modified). */
+@Serializable
+data class SlideshowSettings(
+    val seconds: Int = 8,
+    val fade: Boolean = true,
+    val captions: Boolean = true,
+    val shuffle: Boolean = false,
+    val order: String = "taken",
+)
+
+/** A file that is no photo the player can read, or an album ([id]) it cannot, and [why]. */
+@Serializable
+data class UnreadablePhoto(val file: String = "", val id: String = "", val why: String = "")
+
+/** Whether the player is looking through the photo library; [seen] files so far, [read] of them new or changed. */
+@Serializable
+data class PhotoScan(val scanning: Boolean = false, val seen: Int = 0, val read: Int = 0)
+
+/** `GET /photos`: the settings of the slideshow, and what the library has: [photos] in all, [loose] of them in no album. */
+@Serializable
+data class PhotosInfo(
+    val settings: SlideshowSettings = SlideshowSettings(),
+    val photos: Int = 0,
+    val loose: Int = 0,
+    val unreadable: List<UnreadablePhoto> = emptyList(),
+    @SerialName("unreadable_albums") val unreadableAlbums: List<UnreadablePhoto> = emptyList(),
+    val scan: PhotoScan = PhotoScan(),
+)
+
+/** A folder in a folder of the photo library: [folder] its path, [photos] counted with those of its own folders. */
+@Serializable
+data class PhotoFolderEntry(val folder: String, val name: String = "", val photos: Int = 0, val cover: Photo? = null)
+
+/** A folder of the photo library: the [folders] and [photos] right in it. */
+@Serializable
+data class PhotoFolder(
+    val folder: String = "",
+    val folders: List<PhotoFolderEntry> = emptyList(),
+    val photos: List<Photo> = emptyList(),
+)
+
+/** Photos on their own (`GET /photos/loose`). */
+@Serializable
+data class PhotoList(val photos: List<Photo> = emptyList())
+
+/**
+ * An album of photos: [version] changes with every change of it (sent back
+ * with edits, as with playlists), [photos] counts all of them, [missing] and
+ * [changed] those of them that are ([Photo.state]); [folder] is the folder
+ * it was made from, and [new] how many photos there it does not know yet;
+ * [cover] is its first photo that is there.
+ */
+@Serializable
+data class PhotoAlbum(
+    val id: String,
+    val title: String = "",
+    val version: Long = 0,
+    val photos: Int = 0,
+    val missing: Int = 0,
+    val changed: Int = 0,
+    val folder: String? = null,
+    val new: Int = 0,
+    val cover: Photo? = null,
+)
+
+/** All albums of photos (`GET /photos/albums`). */
+@Serializable
+data class PhotoAlbumList(val albums: List<PhotoAlbum> = emptyList())
+
+/** An album with its [photos] in order, and those [new] in the folder it was made from. */
+@Serializable
+data class PhotoAlbumDetail(val album: PhotoAlbum, val photos: List<Photo> = emptyList(), val new: List<Photo> = emptyList())
+
+/** Of the photos asked about, those the player does not have, by their SHA-256. */
+@Serializable
+data class WantedPhotos(val wanted: List<String> = emptyList())
+
+/** Where a photo sent to the player is; not [stored]: it was there already. */
+@Serializable
+data class UploadedPhoto(val file: String = "", val stored: Boolean = true)

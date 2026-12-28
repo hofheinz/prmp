@@ -85,8 +85,8 @@ To upgrade, download and install the new package the same way; see
 
 1. Choose the parts you want in `/etc/prmp/prmp.toml`. Each part has a
    switch `enabled` in its section: `[music]`, `[radio]`, `[video]`,
-   `[live_tv]`, `[online_video]`, `[web]` and `[lights]`. Music and radio
-   are on by default, the others off. The app shows a tab only for the
+   `[live_tv]`, `[online_video]`, `[photos]`, `[web]` and `[lights]`. Music
+   and radio are on by default, the others off. The app shows a tab only for the
    parts that are on.
 
    For the music library, set `[music] path`. The `prmp` user needs read
@@ -145,7 +145,7 @@ prmpctl also controls playback: `play`, `pause`, `toggle`, `stop`,
 `next`, `previous`, `seek 1:20:00` or `seek +5m`, `volume up|down|mute`,
 and `tv-power on|off|toggle` for the TV itself. Each part of the player has
 a command of its own (`videos`, `live-tv`, `recordings`, `online`, `radio`,
-`web`, `info`, `playlists`, `lights`, `keys`); by itself, it lists what
+`photos`, `web`, `info`, `playlists`, `lights`, `keys`); by itself, it lists what
 there is. `play` in each starts something, e.g.
 `prmpctl live-tv play CHANNEL` (`--force` takes the TV over from another
 source); `prmpctl stop` ends whatever plays. `prmpctl settings` lists the
@@ -708,6 +708,63 @@ history stop after each video. `prmpctl settings online_autoplay off` stops
 that for playlists too (the app has the same switch in Now playing and in
 Settings → TV & video).
 
+## Photos
+
+Photos from a folder on the player's computer: looked at in the app, put
+together in albums, and shown on the TV as slideshows. New photos can come
+from the phone by themselves.
+
+```toml
+[photos]
+enabled = true
+path = "/srv/photos"
+```
+
+- The folder may have any folders in it. JPEG, PNG and WebP work as they
+  are; HEIC (as iPhones and some Android phones write it) and AVIF need
+  ffmpeg: `doas apk add ffmpeg`.
+- The `prmp` user (or yours, if prmpd runs as your own user) needs to read
+  the folder. prmpd scans it at the start and whenever something changes in
+  it. A folder that is another disk or comes over the network may not say
+  when it changes; then **Rescan** in the app or `prmpctl rescan photos`
+  helps.
+- prmpd never changes a photo or its folder. Albums are small text files in a
+  folder of their own, `albums` in the metadata folder, or `[photos] albums`;
+  [PHOTO-ALBUMS.md](../docs/PHOTO-ALBUMS.md) describes them, for other
+  programs that want to read or write albums.
+
+**Uploading from a phone**: prmpd stores what the app sends in the folder
+`[photos] uploads` within `path` (default `Uploads`), by device and month,
+and may only write there. If you made the library's folder by hand, make this
+one too, and let the `prmp` user write to it:
+
+```sh
+doas mkdir /srv/photos/Uploads
+doas chown prmp /srv/photos/Uploads
+```
+
+prmpd makes the folder itself if it may write to `path`. Without a folder it
+can write to, the log says so, and the app does not offer to upload. A
+library that must stay as it is altogether can have `uploads = ""`. In the app,
+uploading is switched on for each phone in the menu ⋮ of the Photos tab.
+
+A slideshow uses the remote control: left and right for the photo before and
+after, OK to stop and go on, up and down for the date and the place in the
+album, Back to close. A key can be given an album (**Settings → TV & video →
+Remote control keys**). On the player:
+
+```sh
+doas prmpctl photos                          # the albums and folders
+doas prmpctl photos create "Summer" --folder "2026/Summer"
+doas prmpctl photos show "Summer"            # an album on the TV
+doas prmpctl photos show --folder "2026"     # a folder, with those in it
+doas prmpctl photos settings --seconds 12 --shuffle on
+doas prmpctl photos hide
+```
+
+Slideshows need prmpd's own black screen (`[display] black_screen = true`,
+the default).
+
 ## Web pages on the TV
 
 Sites that stream live themselves (e.g. football by subscription) can be
@@ -888,9 +945,11 @@ folder, `[metadata] path` (by default `metadata` in the state folder,
 
 - details and posters of films and series, pictures of artists and the
   TV guide, which the player downloads when asked in the app;
+- the photo albums (`albums`), which are made by hand: keep a copy of them;
 - lyrics and MusicBrainz pages that the apps fetch online.
 
-The music and video libraries are never written to. To keep the fetched
+The libraries are never written to, apart from the folder for a phone's
+photos. To keep the fetched
 data across reinstalls, point `[metadata] path` at a folder that your
 backups include. The apps then read the data from the player instead of
 fetching it again. **Settings → Player → Fetch all missing details now**

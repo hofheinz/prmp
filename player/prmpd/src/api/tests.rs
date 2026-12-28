@@ -17,6 +17,7 @@ const SOURCES: &[&str] = &[
     include_str!("videos.rs"),
     include_str!("tv.rs"),
     include_str!("info.rs"),
+    include_str!("photos.rs"),
     include_str!("online.rs"),
     include_str!("radio.rs"),
     include_str!("web.rs"),
@@ -92,7 +93,7 @@ fn world() -> World {
 fn world_with(yt_dlp: &str) -> World {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    for f in ["music", "films", "recordings"] {
+    for f in ["music", "films", "recordings", "photos"] {
         std::fs::create_dir(d.join(f)).unwrap();
     }
     let at = d.display();
@@ -109,6 +110,9 @@ enabled = true
 tcp_ports = [554]
 [recordings]
 path = "{at}/recordings"
+[photos]
+enabled = true
+path = "{at}/photos"
 [radio]
 enabled = true
 [online_video]
@@ -279,19 +283,24 @@ async fn steps_while_a_video_is_looked_up() {
 
 /// The answer's status and, if it is JSON, its body.
 async fn ask(r: &Router, method: &str, url: &str, token: Option<&str>, body: &str) -> (u16, Value) {
+    let (status, bytes) = send(r, method, url, token, body.as_bytes().to_vec()).await;
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+/// The same with any body, and the answer as it is.
+async fn send(r: &Router, method: &str, url: &str, token: Option<&str>, body: Vec<u8>) -> (u16, Bytes) {
     let mut req = Request::builder().method(method).uri(url);
     if let Some(t) = token {
         req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
     }
-    let mut req = req.body(HttpBody::from(body.to_string())).unwrap();
+    let mut req = req.body(HttpBody::from(body)).unwrap();
     // Each from an address of its own: failures count per address.
     static FROM: AtomicU32 = AtomicU32::new(0);
     let from = std::net::Ipv6Addr::from(FROM.fetch_add(1, Ordering::Relaxed) as u128 + (0xfd << 120));
     req.extensions_mut().insert(ConnectInfo(SocketAddr::from((from, 40000))));
     let res = r.clone().oneshot(req).await.unwrap();
     let status = res.status().as_u16();
-    let bytes = axum::body::to_bytes(res.into_body(), 1 << 24).await.unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    (status, axum::body::to_bytes(res.into_body(), 1 << 24).await.unwrap())
 }
 
 /// What only admin devices may do (docs/API.md says so for each).
@@ -411,6 +420,109 @@ async fn errors() {
     let body = r#"{"code": "AAAAAAAAAA", "device_name": "a"}"#;
     let (st, v) = ask(&w.network, "POST", &to("/pair"), None, body).await;
     assert_eq!((st, &v["error"]), (403, &json!("no_pairing")));
+}
+
+/// A picture file, each shade its own.
+fn jpeg(width: u32, height: u32, shade: u8) -> Vec<u8> {
+    let data = vec![shade; (width * height * 3) as usize];
+    prmp_photos::picture::Rgb { width, height, data }.jpeg(80).unwrap()
+}
+
+/// From the folder to the album and its slideshow, and a phone's uploads.
+#[tokio::test(flavor = "multi_thread")]
+async fn photos() {
+    let w = world();
+    let root = w._dir.path().join("photos");
+    std::fs::create_dir(root.join("Trip")).unwrap();
+    for (i, name) in ["b", "a", "c"].iter().enumerate() {
+        std::fs::write(root.join(format!("Trip/{name}.jpg")), jpeg(60, 40, 20 * i as u8)).unwrap();
+    }
+    std::fs::write(root.join("Trip/broken.jpg"), "x").unwrap();
+    let to = |p: &str| format!("{BASE}/photos{p}");
+    let token = Some(w.control.as_str());
+    let of = async |method: &str, path: &str, body: &str| ask(&w.network, method, &to(path), token, body).await;
+    let scan = async || {
+        let (st, v) = of("POST", "/rescan", "").await;
+        assert_eq!(st, 200, "{v}");
+        for _ in 0..200 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let v = of("GET", "", "").await.1;
+            if v["scan"]["scanning"] == false {
+                return v;
+            }
+        }
+        panic!("the scan does not end")
+    };
+    let v = scan().await;
+    assert_eq!((&v["photos"], &v["loose"], &v["scan"]["last"]["added"]), (&json!(3), &json!(3), &json!(4)));
+    assert_eq!(v["unreadable"][0]["file"], "Trip/broken.jpg");
+    assert_eq!(v["settings"]["seconds"], 8);
+    let (st, v) = of("PUT", "", r#"{"seconds": 1, "order": "name"}"#).await;
+    assert_eq!((st, &v["settings"]["seconds"], &v["settings"]["order"]), (200, &json!(3), &json!("name")));
+
+    let (_, v) = of("GET", "/folder", "").await;
+    assert_eq!((&v["folders"][0]["name"], &v["folders"][0]["photos"]), (&json!("Trip"), &json!(3)));
+    let (_, v) = of("GET", "/folder?folder=Trip", "").await;
+    assert_eq!((&v["photos"][0]["file"], &v["photos"][0]["width"]), (&json!("Trip/a.jpg"), &json!(60)));
+    assert_eq!(of("GET", "/folder?folder=No", "").await.0, 404);
+    let (st, pic) = send(&w.network, "GET", &to("/image?file=Trip/a.jpg&size=240&rotate=90"), token, vec![]).await;
+    assert!(st == 200 && pic.starts_with(&[0xff, 0xd8]));
+    for (q, st) in [("file=Trip/a.jpg&size=300", 400), ("file=../state/state.db", 404), ("file=Trip/broken.jpg", 404)] {
+        assert_eq!(of("GET", &format!("/image?{q}"), "").await.0, st, "{q}");
+    }
+
+    // An album of the folder, changed step by step.
+    let (st, a) = of("POST", "/albums", r#"{"title": "Our trip", "folder": "Trip"}"#).await;
+    assert_eq!((st, &a["id"], &a["photos"], &a["new"]), (200, &json!("Our trip"), &json!(3), &json!(0)));
+    let one = "/albums/Our%20trip";
+    let (st, a) = of("PUT", &format!("{one}/photos"), r#"{"order": [2, 0]}"#).await;
+    assert_eq!((st, &a["photos"], &a["new"]), (200, &json!(2), &json!(0)), "what was taken out is not new");
+    let (st, _) = of("PUT", &format!("{one}/photos/1"), r#"{"rotate": 90, "caption": "Sea"}"#).await;
+    assert_eq!(st, 200);
+    std::fs::write(root.join("Trip/d.jpg"), jpeg(30, 30, 99)).unwrap();
+    assert_eq!(scan().await["loose"], 2);
+    let (_, v) = of("GET", one, "").await;
+    assert_eq!((&v["photos"][0]["file"], &v["photos"][1]["caption"]), (&json!("Trip/c.jpg"), &json!("Sea")));
+    assert_eq!((&v["photos"][1]["rotate"], &v["new"][0]["file"]), (&json!(90), &json!("Trip/d.jpg")));
+    let (_, a) = of("POST", &format!("{one}/photos"), r#"{"new": true, "index": 0}"#).await;
+    assert_eq!((&a["photos"], &a["new"], &a["cover"]["file"]), (&json!(3), &json!(0), &json!("Trip/d.jpg")));
+    let old = Request::builder().method("DELETE").uri(to(one)).header("if-match", "\"5\"");
+    let old = old.header(header::AUTHORIZATION, format!("Bearer {}", w.control)).body(HttpBody::empty()).unwrap();
+    assert_eq!(w.network.clone().oneshot(old).await.unwrap().status(), 412);
+    // This player has no black screen to show it on.
+    let show = r#"{"kind": "photos", "album": "Our trip"}"#;
+    let (st, v) = ask(&w.network, "PUT", &format!("{BASE}/player/overlay"), token, show).await;
+    assert!(st == 400 && v["message"].as_str().unwrap().contains("black_screen"), "{v}");
+    assert_eq!(of("DELETE", one, "").await.0, 200);
+    assert_eq!(of("GET", one, "").await.0, 404);
+
+    // A phone's photos: taken once.
+    let file = jpeg(50, 50, 200);
+    let hash = crate::auth::sha256_hex(&file);
+    let ask_for = json!({"photos": [{"sha256": hash, "bytes": file.len()}]}).to_string();
+    assert_eq!(of("POST", "/uploads/wanted", &ask_for).await.1["wanted"], json!([hash]));
+    let up = to(&format!("/uploads/{hash}?name=x%2Fnew.jpg&taken=2026-07-01T10:00:00"));
+    let (st, v) = send(&w.network, "PUT", &up, token, file.clone()).await;
+    let v: Value = serde_json::from_slice(&v).unwrap();
+    assert_eq!((st, &v), (200, &json!({"file": "Uploads/test/2026-07/x_new.jpg", "stored": true})));
+    assert_eq!(std::fs::read(root.join("Uploads/test/2026-07/x_new.jpg")).unwrap(), file);
+    assert_eq!(of("POST", "/uploads/wanted", &ask_for).await.1["wanted"], json!([]));
+    std::fs::remove_file(root.join("Uploads/test/2026-07/x_new.jpg")).unwrap();
+    let (_, v) = send(&w.network, "PUT", &up, token, file.clone()).await;
+    assert!(String::from_utf8_lossy(&v).contains("\"stored\":false"), "deleted here: it does not come again");
+    // Another one with that name; one that did not arrive whole; no photo.
+    let other = jpeg(51, 50, 10);
+    std::fs::write(root.join("Uploads/test/2026-07/x_new.jpg"), "in the way").unwrap();
+    let up = |hash: &str| to(&format!("/uploads/{hash}?name=x_new.jpg&taken=2026-07-01T10:00:00"));
+    let (_, v) = send(&w.network, "PUT", &up(&crate::auth::sha256_hex(&other)), token, other.clone()).await;
+    assert!(String::from_utf8_lossy(&v).contains("x_new (2).jpg"), "{v:?}");
+    let short = jpeg(52, 50, 10);
+    let (st, _) = send(&w.network, "PUT", &up(&crate::auth::sha256_hex(&short)), token, short[..99].to_vec()).await;
+    assert_eq!(st, 400);
+    let (st, _) = send(&w.network, "PUT", &up(&crate::auth::sha256_hex(b"text")), token, b"text".to_vec()).await;
+    assert_eq!(st, 422);
+    let left = std::fs::read_dir(root.join("Uploads")).unwrap().count();
+    assert_eq!(left, 1, "nothing half done stays");
 }
 
 /// `prmpctl` pairs, and may take the admin role from the last device.

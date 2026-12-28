@@ -11,6 +11,7 @@ use crate::theme::{self, CARD, DEEP, FAINT, INK, NIGHT, SOFT};
 
 pub mod football;
 pub mod fuel;
+pub mod photo;
 pub mod traffic;
 pub mod weather;
 

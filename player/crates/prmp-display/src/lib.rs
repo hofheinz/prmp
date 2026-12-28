@@ -6,7 +6,8 @@
 //! and boot messages; on an OLED, black pixels are simply off.
 //!
 //! Instead of black it can show a picture ([`BlackScreen::show`]): the
-//! information pages while no video plays.
+//! information pages while no video plays, and photos, which
+//! [`BlackScreen::mix`] lets fade into one another.
 //!
 //! [`BlackScreen`] holds the display; [`output`] only looks (connector,
 //! modes, HDR support from the EDID) and needs no DRM master. Only one
@@ -66,6 +67,8 @@ pub struct BlackScreen {
     /// The picture in the buffer (`None`: black), to write only what
     /// changes.
     picture: Option<Picture>,
+    /// The buffer holds a mixture of this picture and another one.
+    mixed: bool,
 }
 
 /// A picture to show in place of the black ([`BlackScreen::show`]).
@@ -119,6 +122,34 @@ fn copy(buf: &mut [u8], pitch: usize, size: (usize, usize), p: &Picture, before:
             }
         }
     }
+}
+
+/// Write a mixture of two pictures of `width` pixels a row into a buffer
+/// with rows `pitch` bytes apart: `share` of 256 parts of `to`. By several
+/// threads, each with its part of the rows: a 4K picture has 33 MB, and the
+/// eye wants thirty of them a second.
+fn blend(buf: &mut [u8], pitch: usize, width: usize, from: &Picture, to: &Picture, share: u16) {
+    const THREADS: usize = 3;
+    let row = width * 4;
+    let rows = (buf.len() / pitch).min(from.height as usize);
+    let part = rows.div_ceil(THREADS).max(1);
+    std::thread::scope(|s| {
+        for (i, buf) in buf[..rows * pitch].chunks_mut(part * pitch).enumerate() {
+            s.spawn(move || {
+                // Mixed in ordinary memory first: the screen's is slow to
+                // write in small pieces.
+                let mut line = vec![0u8; row];
+                for (j, out) in buf.chunks_mut(pitch).enumerate() {
+                    let at = (i * part + j) * row;
+                    let (a, b) = (&from.pixels[at..at + row], &to.pixels[at..at + row]);
+                    for ((o, a), b) in line.iter_mut().zip(a).zip(b) {
+                        *o = ((*a as u16 * (256 - share) + *b as u16 * share) >> 8) as u8;
+                    }
+                    out[..row].copy_from_slice(&line);
+                }
+            });
+        }
+    });
 }
 
 fn connector_name(info: &connector::Info) -> String {
@@ -330,6 +361,7 @@ impl BlackScreen {
             buffer: None,
             mode,
             picture: None,
+            mixed: false,
         };
         s.apply()?;
         let (w, h) = mode.size();
@@ -352,7 +384,7 @@ impl BlackScreen {
                 let mut map = self.card.map_dumb_buffer(&mut db)?;
                 map.as_mut().fill(0);
             }
-            self.picture = None;
+            (self.picture, self.mixed) = (None, false);
             let fb = self.card.add_framebuffer(&db, 24, 32)?;
             self.fb = Some(fb);
             self.buffer = Some(db);
@@ -411,15 +443,34 @@ impl BlackScreen {
             if self.picture.as_ref().is_some_and(resized) {
                 buf.fill(0);
             }
-            copy(buf, pitch, (w as usize, h as usize), &picture, self.picture.as_ref());
+            copy(buf, pitch, (w as usize, h as usize), &picture, self.picture.as_ref().filter(|_| !self.mixed));
         }
-        self.picture = Some(picture);
+        (self.picture, self.mixed) = (Some(picture), false);
+        self.dirty();
+        Ok(())
+    }
+
+    /// Show two pictures at once, `share` of 256 parts of `to` and the rest
+    /// of `from`: one step on the way from one to the other, which
+    /// [`BlackScreen::show`] ends. Both as large as the screen, pixel for
+    /// pixel; anything else is not mixed (the call does nothing).
+    pub fn mix(&mut self, from: &Picture, to: &Picture, share: u16) -> Result<()> {
+        let (w, h) = self.size();
+        let fits = |p: &Picture| (p.width, p.height, p.scale) == (w, h, 1) && p.pixels.len() >= (w * h * 4) as usize;
+        let Some(db) = self.buffer.as_mut().filter(|_| fits(from) && fits(to)) else { return Ok(()) };
+        let pitch = drm::buffer::Buffer::pitch(db) as usize;
+        {
+            let mut map = self.card.map_dumb_buffer(db)?;
+            blend(map.as_mut(), pitch, w as usize, from, to, share.min(256));
+        }
+        (self.picture, self.mixed) = (Some(to.clone()), true);
         self.dirty();
         Ok(())
     }
 
     /// Black again after [`BlackScreen::show`].
     pub fn clear(&mut self) -> Result<()> {
+        self.mixed = false;
         if self.picture.take().is_some()
             && let Some(db) = self.buffer.as_mut()
         {
@@ -560,6 +611,19 @@ mod tests {
         let short = Picture { pixels: std::sync::Arc::new(vec![1; 5]), ..old };
         copy(&mut buf, 12, (3, 3), &short, None);
         assert!(buf.iter().all(|b| *b == 3));
+    }
+
+    #[test]
+    fn pictures_are_mixed() {
+        // 5 rows of 2 pixels, 12 bytes apart.
+        let (a, b) = (picture(2, 5, 1, 0), picture(2, 5, 1, 200));
+        for (share, value) in [(0, 0), (64, 50), (128, 100), (256, 200)] {
+            let mut buf = vec![9u8; 12 * 5];
+            blend(&mut buf, 12, 2, &a, &b, share);
+            for r in buf.chunks(12) {
+                assert_eq!((&r[..8], &r[8..]), (&[value; 8][..], &[9; 4][..]));
+            }
+        }
     }
 
     #[test]

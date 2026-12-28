@@ -12,13 +12,14 @@ members = [
     "crates/prmp-teletext",
     "crates/prmp-dvb",
     "crates/prmp-info",
+    "crates/prmp-photos",
     "prmpd",
     "prmpctl",
     "prmp-bluetooth",
 ]
 
 [workspace.package]
-version = "1.0.6"
+version = "1.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/hofheinz/prmp"
@@ -36,6 +37,7 @@ prmp-zigbee = { path = "crates/prmp-zigbee" }
 prmp-teletext = { path = "crates/prmp-teletext" }
 prmp-dvb = { path = "crates/prmp-dvb" }
 prmp-info = { path = "crates/prmp-info" }
+prmp-photos = { path = "crates/prmp-photos" }
 anyhow = "1"
 thiserror = "2"
 tracing = "0.1"
@@ -48,10 +50,23 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# Drawing the information pages takes seconds without optimisation.
+# Drawing the information pages takes seconds without optimisation, and so
+# does reading a photo.
 [profile.dev.package.tiny-skia]
 opt-level = 3
 [profile.dev.package.tiny-skia-path]
 opt-level = 3
 [profile.dev.package.prmp-info]
+opt-level = 3
+[profile.dev.package.prmp-photos]
+opt-level = 3
+[profile.dev.package.fast_image_resize]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.moxcms]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
 opt-level = 3

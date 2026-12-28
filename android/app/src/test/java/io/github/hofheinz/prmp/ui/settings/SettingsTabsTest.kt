@@ -13,6 +13,6 @@ class SettingsTabsTest {
         assertEquals(all, settingsTabs(null))
         assertEquals(all - SettingsTab.TV, settingsTabs(emptySet()))
         assertEquals(all - SettingsTab.TV, settingsTabs(setOf(Part.MUSIC, Part.RADIO, Part.LIGHTS)))
-        for (p in listOf(Part.VIDEO_OUTPUT, Part.KEYS, Part.INFO_PAGES)) assertEquals(p.name, all, settingsTabs(setOf(Part.MUSIC, p)))
+        for (p in listOf(Part.VIDEO_OUTPUT, Part.KEYS, Part.INFO_PAGES, Part.PHOTOS)) assertEquals(p.name, all, settingsTabs(setOf(Part.MUSIC, p)))
     }
 }

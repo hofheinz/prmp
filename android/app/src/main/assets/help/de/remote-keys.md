@@ -14,7 +14,7 @@ Die Liste unter den beiden Schaltflächen zeigt die Tasten, denen eine Funktion 
 - **Wiedergabe**: Abspielen und Pause, das nächste Kapitel oder der nächste Titel, um beliebig viele Sekunden springen, Zufall und Wiederholen.
 - **Ton**: lauter und leiser, eine feste Lautstärke, die nächste Tonspur, 5.1-Surround an oder aus.
 - **Fernsehen und Radio**: ein bestimmter Sender, das TV-Programm (als Liste oder bebildert), eine Seite des [Videotexts](teletext), zurück zum letzten Sender, eine Aufnahme starten oder beenden. Die **Programmtaste** zeigt das TV-Programm als Liste über dem laufenden Sender, und bebildert, wenn kein Sender läuft.
-- **Musik, Web und Infoseiten**: die Warteschlange, eine Playlist, die letzte [Webseite](web) oder eine gespeicherte, jede deiner [Infoseiten](info-pages).
+- **Musik, Web, Infoseiten und Fotos**: die Warteschlange, eine Playlist, die letzte [Webseite](web) oder eine gespeicherte, jede deiner [Infoseiten](info-pages), die zuletzt gezeigten [Fotos](photos) oder ein bestimmtes Album.
 - **Bild und Anzeige**: was läuft, das Bild aus, während der Ton weiterläuft, die nächsten Untertitel, der Zoom.
 - **Licht**: einen Raum oder eine Gruppe an- und ausschalten, heller und dunkler stellen, eine Szene, eine Atmosphäre, eine Routine.
 - **Fernseher und Tasten**: den Fernseher ein- oder ausschalten oder *Wie eine andere Taste wirken*: zum Beispiel eine App-Taste, die wie *Lauter* wirkt, für eine Fernbedienung ohne diese Taste.

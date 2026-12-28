@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OndemandVideo
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Settings
@@ -112,6 +113,14 @@ import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
 import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
 import io.github.hofheinz.prmp.ui.queue.QueueScreen
 import io.github.hofheinz.prmp.ui.settings.NowLayoutScreen
+import io.github.hofheinz.prmp.ui.photos.PhotoAlbumRoute
+import io.github.hofheinz.prmp.ui.photos.PhotoEditRoute
+import io.github.hofheinz.prmp.ui.photos.PhotoFolderRoute
+import io.github.hofheinz.prmp.ui.photos.PhotoRoute
+import io.github.hofheinz.prmp.ui.photos.PhotoUploadRoute
+import io.github.hofheinz.prmp.ui.photos.PhotoViewRoute
+import io.github.hofheinz.prmp.ui.photos.PhotosTab
+import io.github.hofheinz.prmp.ui.photos.SlideshowSettingsRoute
 import io.github.hofheinz.prmp.ui.settings.SettingsLinks
 import io.github.hofheinz.prmp.ui.settings.SettingsScreen
 import io.github.hofheinz.prmp.ui.settings.SettingsTab
@@ -165,6 +174,7 @@ import kotlinx.serialization.Serializable
 @Serializable object OnlineRoute
 @Serializable object RadioRoute
 @Serializable object WebRoute
+@Serializable object PhotosRoute
 @Serializable data class OnlinePlaylistRoute(val id: Long)
 
 /** The tabs, in the order the navigation shows them; one that [needs] a part of the player is there while that is switched on. */
@@ -176,6 +186,7 @@ private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector
     TV(LiveTvRoute, LiveTvRoute::class, Icons.Filled.LiveTv, R.string.nav_tv, Part.TV),
     ONLINE(OnlineRoute, OnlineRoute::class, Icons.Filled.OndemandVideo, R.string.nav_online, Part.ONLINE_VIDEO),
     WEB(WebRoute, WebRoute::class, Icons.Filled.Language, R.string.nav_web, Part.WEB),
+    PHOTOS(PhotosRoute, PhotosRoute::class, Icons.Filled.PhotoLibrary, R.string.nav_photos, Part.PHOTOS),
     LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab, Part.LIGHTS),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
 }
@@ -204,6 +215,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     // The tab of Music, kept while other screens are shown.
     var musicTab by rememberSaveable { mutableStateOf(MusicTab.ALBUMS) }
     var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.APP) }
+    var photosTab by rememberSaveable { mutableStateOf(PhotosTab.ALBUMS) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var takeOver by remember { mutableStateOf<UiEvent.ConfirmTakeOver?>(null) }
@@ -239,6 +251,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             override fun help(topic: String) = nav.navigate(HelpRoute(topic))
             override fun teletext(channel: Long) = nav.navigate(TeletextRoute(channel))
             override fun infoPages(page: Int) = nav.navigate(InfoPagesRoute(page))
+            override fun photos(route: PhotoRoute) = nav.navigate(route)
             override fun tvSettings() {
                 settingsTab = SettingsTab.TV
                 if (tab != Top.SETTINGS) nav.goTop(SettingsRoute)
@@ -350,6 +363,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             AppScreen.FILMS -> top(Top.VIDEO)
             AppScreen.ONLINE -> top(Top.ONLINE)
             AppScreen.WEB -> top(Top.WEB)
+            AppScreen.PHOTOS -> top(Top.PHOTOS)
             AppScreen.LIGHTS -> top(Top.LIGHTS)
             AppScreen.ROUTINES -> {
                 top(Top.LIGHTS)
@@ -485,6 +499,15 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                     }
                     composable<RadioRoute> { io.github.hofheinz.prmp.ui.radio.RadioScreen() }
                     composable<WebRoute> { io.github.hofheinz.prmp.ui.web.WebScreen() }
+                    composable<PhotosRoute> { io.github.hofheinz.prmp.ui.photos.PhotosScreen(photosTab, onTab = { photosTab = it }) }
+                    composable<PhotoAlbumRoute> { io.github.hofheinz.prmp.ui.photos.PhotoAlbumScreen(onBack = back) }
+                    composable<PhotoFolderRoute> {
+                        io.github.hofheinz.prmp.ui.photos.PhotoFolderScreen(onBack = back, onAdded = { nav.popBackStack<PhotoAlbumRoute>(inclusive = false) })
+                    }
+                    composable<PhotoViewRoute> { io.github.hofheinz.prmp.ui.photos.PhotoViewScreen(onBack = back) }
+                    composable<PhotoEditRoute> { io.github.hofheinz.prmp.ui.photos.PhotoEditScreen(onBack = back) }
+                    composable<SlideshowSettingsRoute> { io.github.hofheinz.prmp.ui.photos.SlideshowSettingsScreen(onBack = back) }
+                    composable<PhotoUploadRoute> { io.github.hofheinz.prmp.ui.photos.PhotoUploadScreen(onBack = back) }
                     composable<VideoTabRoute> {
                         io.github.hofheinz.prmp.ui.videos.VideosScreen(
                             onVideo = { nav.navigate(VideoRoute(it)) },
@@ -552,6 +575,8 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                                 remoteKeys = { nav.navigate(RemoteKeysRoute) },
                                 infoPagesSetup = { nav.navigate(InfoPagesEditorRoute) },
                                 channels = { nav.navigate(TvChannelsRoute) },
+                                slideshow = { nav.navigate(SlideshowSettingsRoute) },
+                                photoUpload = { nav.navigate(PhotoUploadRoute) },
                             ),
                         )
                     }

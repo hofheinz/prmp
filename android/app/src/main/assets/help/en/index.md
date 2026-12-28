@@ -1,6 +1,6 @@
 # Help
 
-prmp plays music, internet radio, films, live TV, online videos and web pages on the player, and it controls Zigbee lights. This device is the remote control. The **?** button at the top of a screen opens the help for that screen.
+prmp plays music, internet radio, films, live TV, online videos and web pages on the player. It shows photos on the TV, and it controls Zigbee lights. This device is the remote control. The **?** button at the top of a screen opens the help for that screen.
 
 ## Music
 - [Now playing](now-playing): the current track and the playback buttons
@@ -22,6 +22,9 @@ prmp plays music, internet radio, films, live TV, online videos and web pages on
 - [Recordings](recordings): recording TV programmes
 - [Online videos](online): YouTube, the Mediatheken and other sites, with search, favourites and playlists
 - [Web pages](web): sites that stream by themselves (such as football), full screen on the TV
+
+## Photos
+- [Photos](photos): albums and folders as a slideshow on the TV, uploading from a phone
 
 ## Information
 - [Information pages](info-pages): weather, football, fuel prices and motorways on the TV

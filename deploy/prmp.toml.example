@@ -9,14 +9,14 @@
 # prmpd starts.
 #
 # Each part of prmp has its own switch, `enabled` in its section: [music],
-# [radio], [video], [live_tv], [recordings], [online_video], [web] and
-# [lights], and what serves them: [info_pages], [downloads], [cec] (the TV)
-# and [input] (a remote control of the player's own). The app shows only the
-# parts that are on; a part that is off needs none of its other settings (no
-# music path, say, for a player of radio and TV only).
+# [radio], [video], [live_tv], [recordings], [online_video], [photos], [web]
+# and [lights], and what serves them: [info_pages], [downloads], [cec] (the
+# TV) and [input] (a remote control of the player's own). The app shows only
+# the parts that are on; a part that is off needs none of its other settings
+# (no music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 31
+version = 32
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -290,6 +290,20 @@ max_parallel = 2
 # Minutes recorded before a programme's start and after its end.
 start_early_minutes = 2
 end_late_minutes = 5
+
+[photos]
+# Photos on this host, shown as slideshows on the TV and looked at in the
+# app: a folder with folders of photos (JPEG, PNG, WebP; HEIC and AVIF
+# with ffmpeg). They are only read; albums are lists of photos in files
+# of their own (docs/PHOTO-ALBUMS.md).
+enabled = false
+path = ""
+# The folder with the albums (default: "albums" in the metadata folder).
+# albums = "/srv/photo-albums"
+# The folder in path for new photos the app uploads from a phone: the
+# only one prmpd writes to. Nothing in it is changed or removed. "":
+# phones cannot upload.
+uploads = "Uploads"
 
 [downloads]
 # Downloads the player makes itself, each only when asked in the app: the

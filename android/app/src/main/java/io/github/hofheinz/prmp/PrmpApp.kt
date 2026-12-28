@@ -9,6 +9,7 @@ import coil3.request.crossfade
 import io.github.hofheinz.prmp.data.LrcLib
 import io.github.hofheinz.prmp.data.LyricsRepository
 import io.github.hofheinz.prmp.data.MusicBrainz
+import io.github.hofheinz.prmp.data.PhotoUploads
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.ServerStore
 import io.github.hofheinz.prmp.data.UiSettings
@@ -38,6 +39,7 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
         CrashLog.install(this)
         HangLog.install(this)
         smartShuffle.start()
+        photoUploads.start()
         // A TV guide switched on in an app before 0.6.14 goes to the player once.
         io.github.hofheinz.prmp.data.GuideHandover(repository, settings, scope).start()
         // Light changes seen by the app (any client): redraw the widgets.
@@ -101,6 +103,9 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
 
     /** Smart shuffle: play history and the queue it fills. */
     val smartShuffle: SmartShuffle by lazy { SmartShuffle(this, repository, settings, scope) }
+
+    /** Sends new photos of this device to a player, if wanted. */
+    val photoUploads: PhotoUploads by lazy { PhotoUploads(this, repository, scope) }
 
     /** Lyrics from the player, else lrclib.net if enabled in the settings. */
     val lyrics: LyricsRepository by lazy {

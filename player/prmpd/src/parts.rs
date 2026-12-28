@@ -14,6 +14,7 @@ pub enum Part {
     Radio,
     Web,
     Info,
+    Photos,
     Lights,
 }
 
@@ -30,6 +31,7 @@ impl Part {
             Part::Radio => ("no_radio", "internet radio is", "[radio] enabled"),
             Part::Web => ("no_web", "web pages are", "[web] enabled"),
             Part::Info => ("no_info_pages", "information pages are", "[info_pages] enabled"),
+            Part::Photos => ("no_photos", "photos are", "[photos] enabled"),
             Part::Lights => ("no_lights", "the lights are", "[lights] enabled"),
         }
     }

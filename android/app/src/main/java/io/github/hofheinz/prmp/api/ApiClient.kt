@@ -284,7 +284,7 @@ class ApiClient(val server: ServerConfig) {
     /** `POST /tv-power/{on|off}`: the TV on, showing the player, or to standby, by HDMI-CEC. */
     suspend fun tvPower(on: Boolean): PlayerStatus = send("POST", if (on) "tv-power/on" else "tv-power/off")
 
-    /** `DELETE /player/overlay`: the TV guide, teletext or information page off the TV. */
+    /** `DELETE /player/overlay`: the TV guide, teletext, information page or slideshow off the TV. */
     suspend fun closeOverlay(): PlayerStatus = send("DELETE", "player/overlay")
 
     // ---- videos ----
@@ -1106,6 +1106,143 @@ class ApiClient(val server: ServerConfig) {
     suspend fun webReload() = webInput(buildJsonObject { put("reload", true) })
     /** `POST /web/fullscreen`: the page's video into full screen or out of it. */
     suspend fun webFullscreen(on: Boolean) { call("POST", url("web/fullscreen"), buildJsonObject { put("on", on) }) }
+
+    // ---- photos ----
+    /** `GET /photos`: the slideshow's settings, and how many photos there are. */
+    suspend fun photos(): PhotosInfo = get("photos")
+    /** `PUT /photos`: the slideshow's settings; what is null stays. */
+    suspend fun setPhotos(seconds: Int? = null, fade: Boolean? = null, captions: Boolean? = null, shuffle: Boolean? = null, order: String? = null): PhotosInfo =
+        send("PUT", "photos", buildJsonObject {
+            seconds?.let { put("seconds", it) }
+            fade?.let { put("fade", it) }
+            captions?.let { put("captions", it) }
+            shuffle?.let { put("shuffle", it) }
+            order?.let { put("order", it) }
+        })
+    /** `POST /photos/rescan`: look for changes in the library now; 409 `busy` while it does. */
+    suspend fun rescanPhotos() { call("POST", url("photos/rescan")) }
+    /** `GET /photos/folder`: what is right in [folder] ("": the library itself). */
+    suspend fun photoFolder(folder: String): PhotoFolder = get("photos/folder", "folder" to folder)
+    /** `GET /photos/loose`: the photos in no album, latest first, at most [limit]. */
+    suspend fun loosePhotos(limit: Int = 500): List<Photo> = get<PhotoList>("photos/loose", "limit" to limit).photos
+    /**
+     * `GET /photos/image`: [photo] as a JPEG picture, turned and cropped as
+     * given (in an album: as there); [size]: its longer edge in pixels, one
+     * of 240, 480, 1080 or 2160.
+     */
+    fun photoUrl(photo: Photo, size: Int, rotate: Int = photo.rotate, crop: List<Float>? = photo.crop): String = url(
+        "photos/image",
+        "file" to photo.file,
+        "size" to size,
+        "rotate" to rotate.takeIf { it != 0 },
+        "crop" to crop?.joinToString(","),
+        "version" to photo.version,
+    ).toString()
+
+    /** `GET /photos/albums`: by title. */
+    suspend fun photoAlbums(): List<PhotoAlbum> = get<PhotoAlbumList>("photos/albums").albums
+    /** `POST /photos/albums`: a new album with [files], or all of [folder] and the folders in it. */
+    suspend fun createPhotoAlbum(title: String, files: List<String> = emptyList(), folder: String? = null): PhotoAlbum =
+        send("POST", "photos/albums", buildJsonObject {
+            put("title", title)
+            if (files.isNotEmpty()) files(files)
+            folder?.let { put("folder", it) }
+        })
+    /** `GET /photos/albums/{id}`: with its photos in order. */
+    suspend fun photoAlbum(id: String): PhotoAlbumDetail = decode { call("GET", albumUrl(id)) }
+    /** `PUT /photos/albums/{id}`: another [title], or ([skipNew]) the photos new in its folder are not wanted; [version] as for [playlistAdd]. */
+    suspend fun changePhotoAlbum(id: String, title: String? = null, skipNew: Boolean = false, version: Long? = null): PhotoAlbum =
+        decode { call("PUT", albumUrl(id), buildJsonObject {
+            title?.let { put("title", it) }
+            if (skipNew) put("skip_new", true)
+        }, version) }
+    /** `DELETE /photos/albums/{id}`: the album; its photos stay in the library. */
+    suspend fun deletePhotoAlbum(id: String, version: Long? = null) { call("DELETE", albumUrl(id), version = version) }
+    /** `POST /photos/albums/{id}/photos`: add [files], all of [folder], or those [new] in its own folder, at [index] (null: at the end). */
+    suspend fun photoAlbumAdd(
+        id: String,
+        files: List<String> = emptyList(),
+        folder: String? = null,
+        new: Boolean = false,
+        index: Int? = null,
+        version: Long? = null,
+    ): PhotoAlbum = decode { call("POST", albumUrl(id, "photos"), buildJsonObject {
+        if (files.isNotEmpty()) files(files)
+        folder?.let { put("folder", it) }
+        if (new) put("new", true)
+        index?.let { put("index", it) }
+    }, version) }
+    /** `PUT /photos/albums/{id}/photos`: the photos by their places until now in their new [order]; one left out leaves the album. */
+    suspend fun photoAlbumOrder(id: String, order: List<Int>, version: Long? = null): PhotoAlbum =
+        decode { call("PUT", albumUrl(id, "photos"), buildJsonObject { putJsonArray("order") { order.forEach { add(JsonPrimitive(it)) } } }, version) }
+    /** `PUT /photos/albums/{id}/photos/{index}`: how the photo at [index] is shown in the album; what is null stays. */
+    suspend fun editPhoto(
+        id: String,
+        index: Int,
+        rotate: Int? = null,
+        crop: List<Float>? = null,
+        caption: String? = null,
+        version: Long? = null,
+    ): PhotoAlbum = decode { call("PUT", albumUrl(id, "photos", index.toString()), buildJsonObject {
+        rotate?.let { put("rotate", it) }
+        crop?.let { c -> putJsonArray("crop") { c.forEach { add(JsonPrimitive(it)) } } }
+        caption?.let { put("caption", it) }
+    }, version) }
+
+    private fun JsonObjectBuilder.files(files: List<String>) = putJsonArray("files") { files.forEach { add(JsonPrimitive(it)) } }
+
+    /** An album's ID is a file's name: one encoded path segment. */
+    private fun albumUrl(id: String, vararg more: String): HttpUrl =
+        base.newBuilder().addPathSegments("photos/albums").addPathSegment(id).apply { more.forEach { addPathSegment(it) } }.build()
+
+    /**
+     * `PUT /player/overlay`: a slideshow on the TV, of [album] or of
+     * [folder] with the folders in it ("": all photos), from the photo at
+     * [index] or [file] on; [shuffle] for this time only (null: as set).
+     */
+    suspend fun showPhotos(
+        album: String? = null,
+        folder: String? = null,
+        index: Int? = null,
+        file: String? = null,
+        shuffle: Boolean? = null,
+        force: Boolean = false,
+    ): PlayerStatus = send("PUT", "player/overlay", buildJsonObject {
+        put("kind", Overlay.PHOTOS)
+        album?.let { put("album", it) }
+        folder?.let { put("folder", it) }
+        index?.let { put("index", it) }
+        file?.let { put("file", it) }
+        shuffle?.let { put("shuffle", it) }
+        put("force", force)
+    })
+    /** `PUT /player/overlay`: the slideshow on the TV by [step] photos on or back, [paused] or not, in random order or not. */
+    suspend fun changeSlideshow(step: Int? = null, paused: Boolean? = null, shuffle: Boolean? = null): PlayerStatus =
+        send("PUT", "player/overlay", buildJsonObject {
+            put("kind", Overlay.PHOTOS)
+            step?.let { put("step", it) }
+            paused?.let { put("paused", it) }
+            shuffle?.let { put("shuffle", it) }
+        })
+
+    /** `POST /photos/uploads/wanted`: those of [photos] (SHA-256 and size, at most 1000) that the player never got. */
+    suspend fun wantedPhotos(photos: List<Pair<String, Long>>): Set<String> =
+        send<WantedPhotos>("POST", "photos/uploads/wanted", buildJsonObject {
+            putJsonArray("photos") {
+                for ((sha256, bytes) in photos) add(buildJsonObject { put("sha256", sha256); put("bytes", bytes) })
+            }
+        }).wanted.toSet()
+    /**
+     * `PUT /photos/uploads/{sha256}`: send a photo: the file's [name], when it
+     * was [taken] (for one that does not say so itself), and its bytes
+     * ([body]). 422 `unreadable`: the player cannot read it as a photo; 507
+     * `disk_full`. Cancelled, it stops sending.
+     */
+    suspend fun uploadPhoto(sha256: String, name: String, taken: String?, body: RequestBody): UploadedPhoto = withContext(Dispatchers.IO) {
+        val u = url("photos/uploads/$sha256", "name" to name, "taken" to taken)
+        val text = slowHttp.newCall(Request.Builder().url(u).put(body).build()).text(giveUp = true)
+        ApiJson.decodeFromString(UploadedPhoto.serializer(), text)
+    }
 
     // ---- internet radio ----
     /** `GET /radio/search`: the station directory (radio-browser.info, through the player); 503 `downloads_off`, 502 `download_failed`. */

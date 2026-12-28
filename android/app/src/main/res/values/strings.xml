@@ -1730,4 +1730,158 @@
     <string name="pages_all">All pages</string>
     <string name="pages_fuel_key_delete_title">Delete the key?</string>
     <string name="pages_fuel_key_delete_text">Fuel prices are not shown until a key is entered again.</string>
+    <!-- Photos -->
+    <string name="nav_photos">Photos</string>
+    <string name="photos_albums">Albums</string>
+    <string name="photos_folders">Folders</string>
+    <string name="photos_album_new">New album</string>
+    <string name="photos_albums_empty">No albums yet. An album is a list of photos to show on the TV. Tap + to create one, or open a folder and make an album of it.</string>
+    <string name="photos_album_empty">No photos in this album yet. Add some with the button at the top.</string>
+    <string name="photos_album_delete_title">Delete the album?</string>
+    <string name="photos_album_delete_text">“%1$s” is deleted for all devices, with its order, crops and captions. The photos themselves stay in the library.</string>
+    <string name="photos_library">Photo library</string>
+    <string name="photos_library_empty">No photos here. The player shows the photos in the folder set in its configuration.</string>
+    <string name="photos_loose">In no album</string>
+    <string name="photos_loose_empty">Every photo is in an album.</string>
+    <string name="photos_loose_hint">The latest photos that are in no album. Touch and hold one to choose several and add them to an album.</string>
+    <string name="photos_none_left">There are no photos here any more.</string>
+    <string name="photos_show_all">Show all on the TV</string>
+    <string name="photos_show_from_here">Show on the TV from here on</string>
+    <string name="photos_show_shuffled">Show in random order</string>
+    <string name="photos_make_album">Make an album</string>
+    <string name="photos_add_to_album">Add to album</string>
+    <string name="photos_add">Add photos</string>
+    <string name="photos_add_folder">Add the whole folder</string>
+    <string name="photos_for_album">For “%1$s”</string>
+    <string name="photos_into_hint">Tap the photos to add, or open a folder.</string>
+    <string name="photos_choose">Choose</string>
+    <string name="photos_choose_all">Choose all</string>
+    <string name="photos_arrange">Put in order</string>
+    <string name="photos_remove">Remove from the album</string>
+    <string name="photos_removed">Photos removed</string>
+    <string name="photos_not_wanted">Not wanted</string>
+    <string name="photos_open_folder">Open its folder</string>
+    <string name="photos_position">%1$d / %2$d</string>
+    <string name="photos_rescan">Look for new photos</string>
+    <string name="photos_unreadable">Files that cannot be read</string>
+    <string name="photos_unreadable_albums">Albums that cannot be read</string>
+    <string name="photo_changed">Changed</string>
+    <string name="photo_missing">Missing</string>
+    <string name="photo_changed_text">This photo has another size than when it was turned or cropped here, so it is shown as it is. Edit it to set that anew.</string>
+    <string name="photo_missing_text">This photo is not in the library any more. The slideshow skips it. If it comes back, it is shown again.</string>
+    <string name="photo_no_date">Date not known</string>
+    <string name="photo_size">%1$d × %2$d</string>
+    <string name="photo_edit">Edit photo</string>
+    <string name="photo_edit_hint">This applies to this album only. The photo itself is not changed.</string>
+    <string name="photo_reset">Undo turning and cropping</string>
+    <string name="photo_turn_left">Turn left</string>
+    <string name="photo_turn_right">Turn right</string>
+    <string name="photo_crop_frame">Frame: what is inside is shown</string>
+    <string name="photo_caption">Caption</string>
+    <string name="crop_free">Any shape</string>
+    <string name="crop_wide">16:9 (TV)</string>
+    <string name="crop_original">As the photo</string>
+    <string name="photos_settings">Slideshow settings</string>
+    <string name="photos_settings_text">Time per photo, transition, captions and order</string>
+    <string name="slideshow_close">Close slideshow</string>
+    <string name="slideshow_continue">Continue</string>
+    <string name="slideshow_seconds">Time per photo</string>
+    <string name="slideshow_fade">Fade from one photo into the next</string>
+    <string name="slideshow_captions">Show captions</string>
+    <string name="slideshow_captions_text">The caption from the album, at the lower edge of the photo</string>
+    <string name="slideshow_shuffle">Random order</string>
+    <string name="slideshow_shuffle_text">For every slideshow, unless it is started otherwise</string>
+    <string name="slideshow_order">Order of a folder’s photos</string>
+    <string name="slideshow_order_text">An album has its own order.</string>
+    <string name="slideshow_order_taken">Date taken</string>
+    <string name="slideshow_order_name">Name</string>
+    <string name="slideshow_order_modified">Date of the file</string>
+    <string name="upload_title">Upload from this device</string>
+    <string name="upload_is_on">New photos are sent to the player</string>
+    <string name="upload_is_off">Off</string>
+    <string name="upload_switch">Upload new photos</string>
+    <string name="upload_switch_text">This device’s photos are copied to the player, also while the app is closed. They arrive as they are, with their date and place. Nothing is deleted, neither here nor there.</string>
+    <string name="upload_state">Progress</string>
+    <string name="upload_running">Uploading…</string>
+    <string name="upload_none_waiting">None waiting</string>
+    <string name="upload_last">Last time: %1$s</string>
+    <string name="upload_now">Upload now</string>
+    <string name="upload_which">Which photos</string>
+    <string name="upload_folders">Folders on this device</string>
+    <string name="upload_folders_camera">The camera’s</string>
+    <string name="upload_folders_none">None</string>
+    <string name="upload_since">From when on</string>
+    <string name="upload_since_today">From today on</string>
+    <string name="upload_since_day">From %1$s on</string>
+    <string name="upload_since_ever">All there are</string>
+    <string name="upload_wifi">Only on Wi-Fi</string>
+    <string name="upload_wifi_text">Applies to uploading in the background</string>
+    <string name="upload_player">To which player</string>
+    <string name="upload_player_current">The one shown in the app</string>
+    <string name="upload_problem">Last problem</string>
+    <string name="upload_problem_access">The app may not read the photos on this device. Allow access to all photos.</string>
+    <string name="upload_problem_some">The app may read only the photos you selected, and new ones are not among them. For new photos to be uploaded, allow access to all photos.</string>
+    <string name="upload_problem_local_network">The app may not reach devices in the local network. Allow that in Android’s settings for the app.</string>
+    <string name="upload_problem_pairing">This device is not paired with the player any more.</string>
+    <string name="upload_problem_unreachable">The player could not be reached. The app tries again by itself.</string>
+    <string name="upload_problem_off">The player does not take photos from devices. That is switched on in its configuration ([photos] uploads).</string>
+    <string name="upload_problem_other">Uploading failed.</string>
+    <string name="error_disk_full">There is no space left on the player.</string>
+    <string name="error_photo_unreadable">The player cannot read this photo.</string>
+    <plurals name="count_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <plurals name="photos_chosen">
+        <item quantity="one">%1$d chosen</item>
+        <item quantity="other">%1$d chosen</item>
+    </plurals>
+    <plurals name="photos_new">
+        <item quantity="one">%1$d new</item>
+        <item quantity="other">%1$d new</item>
+    </plurals>
+    <plurals name="photos_scanning">
+        <item quantity="one">Reading the photo library (%1$d file)</item>
+        <item quantity="other">Reading the photo library (%1$d files)</item>
+    </plurals>
+    <plurals name="photos_changed">
+        <item quantity="one">%1$d changed</item>
+        <item quantity="other">%1$d changed</item>
+    </plurals>
+    <plurals name="photos_missing">
+        <item quantity="one">%1$d missing</item>
+        <item quantity="other">%1$d missing</item>
+    </plurals>
+    <plurals name="photos_changed_hint">
+        <item quantity="one">%1$d photo has another size than when it was turned or cropped here. It is shown as it is until you edit it again.</item>
+        <item quantity="other">%1$d photos have another size than when they were turned or cropped here. They are shown as they are until you edit them again.</item>
+    </plurals>
+    <plurals name="photos_missing_hint">
+        <item quantity="one">%1$d photo is not in the library any more. The slideshow skips it.</item>
+        <item quantity="other">%1$d photos are not in the library any more. The slideshow skips them.</item>
+    </plurals>
+    <plurals name="photos_new_in_folder">
+        <item quantity="one">%1$d new photo in “%2$s”</item>
+        <item quantity="other">%1$d new photos in “%2$s”</item>
+    </plurals>
+    <plurals name="photos_loose_count">
+        <item quantity="one">%1$d of them in no album</item>
+        <item quantity="other">%1$d of them in no album</item>
+    </plurals>
+    <plurals name="duration_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
+    <plurals name="duration_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="upload_done">
+        <item quantity="one">%1$d photo on the player</item>
+        <item quantity="other">%1$d photos on the player</item>
+    </plurals>
+    <plurals name="upload_waiting">
+        <item quantity="one">%1$d waiting</item>
+        <item quantity="other">%1$d waiting</item>
+    </plurals>
 </resources>

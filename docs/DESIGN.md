@@ -30,6 +30,8 @@ This document describes how prmp works now, and why.
   disk), browsed by their tags; folders only as a fallback.
 - Films, series, live TV and streams on the same TV, with one remote control
   in the app for all of it.
+- Photos from a folder on the TV, in albums put together in the app; new ones
+  come from the phone by themselves.
 - Power and volume of the TV and the soundbar over HDMI-CEC; a black screen
   while music plays.
 - Surround sound from stereo, as an option.
@@ -148,8 +150,8 @@ prmpd is one process (tokio, several threads). In outline:
   still waits for the lock, for the TV or for yt-dlp. So taps on this and that
   do not queue up and play one after the other.
 - **One way to lie over the picture**: `player_layer.rs` knows which view does
-  (the list guide, the illustrated guide, teletext, an information page): one
-  at a time, and keys go to it first. `player_page.rs` puts full pages on the
+  (the list guide, the illustrated guide, teletext, an information page,
+  photos): one at a time, and keys go to it first. `player_page.rs` puts full pages on the
   TV, into mpv's picture or in place of the black screen.
 - **Every change** ends in `emit_status()`, which sends the full status to
   every connected app. No client polls for it.
@@ -179,7 +181,8 @@ The workspace `player/`:
 | `prmp-zigbee` | A Zigbee coordinator for ConBee II/III sticks, with a simulated stick for tests |
 | `prmp-teletext` | Teletext from a DVB stream and from broadcasters' web pages |
 | `prmp-dvb` | Tables of a DVB signal (channels, guide) and a SAT>IP client |
-| `prmp-info` | Information pages: reading the sources, and drawing (canvas, fonts, icons), which the TV guide uses too |
+| `prmp-info` | Information pages: reading the sources, and drawing (canvas, fonts, icons), which the TV guide and the photos use too |
+| `prmp-photos` | Photos: the library's index, album files, reading and turning pictures |
 
 ### 3.1 prmpd's modules
 
@@ -198,6 +201,7 @@ also say why.
 | Live TV | `tv.rs` (channels), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `ard_guide.rs`, `dvb_guide.rs`, `guide_images.rs`, `guide_kind.rs`; `screen_guide.rs`, `player_guide.rs` (the list guide), `guide_page/`, `player_guide_page.rs` (the illustrated one), `guide_common.rs`; `recordings.rs`; `teletext.rs`, `player_teletext.rs` |
 | Radio, online videos, web | `radio.rs`, `online.rs`, `mediathek.rs`, `web.rs` |
 | Information pages | `info.rs`, `player_info.rs` |
+| Photos | `photos.rs`, `player_photos.rs` |
 | Lights | `lights.rs`, `lights/routines.rs` |
 | Shared by all | `state.rs` (`state.db`), `db.rs` (databases and their versions), `files.rs`, `metadata.rs` (the metadata folder), `net.rs` (every request to the internet), `job.rs`, `clock.rs`, `util.rs` |
 
@@ -215,6 +219,7 @@ also say why.
 | Sound output | alsa-lib, dynamically linked | LGPL-2.1 |
 | Display | `drm` | MIT |
 | Pictures, drawing | `image`, `tiny-skia`, `ttf-parser` | MIT/Apache-2.0, BSD-3 |
+| Photos: scaling, colour profiles | `fast_image_resize`, `moxcms` | MIT/Apache-2.0, BSD-3/Apache-2.0 |
 | MQTT (Zigbee2MQTT) | `rumqttc` | Apache-2.0 |
 | Sandbox | `landlock` | MIT/Apache-2.0 |
 
@@ -246,15 +251,20 @@ as a user (`places.rs`).
 | Lights | `state_dir/lights.json` | `SETUP_VERSION` in `prmp-lights` |
 | Zigbee network | `state_dir/zigbee.json` | `STORE_VERSION` in `prmp-zigbee` |
 | Notes about videos | `<video>.prmp.toml` ([`METADATA.md`](METADATA.md)) | `format` in the file |
+| Photo albums | the metadata folder's `albums/`, or `[photos] albums` ([`PHOTO-ALBUMS.md`](PHOTO-ALBUMS.md)) | `format` in each file |
+| Which photos phones uploaded; how slideshows look | `state.db` | its migration steps |
+| Photo index, small pictures | `cache_dir/photos.db`, `cache_dir/photos/` | a cache, rebuilt by a scan |
 | Fetched data: the TV guide, posters, details, lyrics, pictures | the metadata folder (`[metadata] path`), `cache_dir/guide-images/` | plain files, fetched again |
 | Key and certificate | `state_dir/tls/` | none; without it, every device must be paired again |
 | The browser's profile | `state_dir/web/`, `cache_dir/web/` | the browser's own |
 
 **The metadata folder** holds what was fetched online, by the player or by an
 app: details and posters, lyrics, MusicBrainz pages, pictures of artists, the
-TV guide. Plain files, in an order `metadata.rs` describes, apart from the
-libraries, which prmp never writes to. So every device sees them, and they can
-be backed up and survive a new installation.
+TV guide. The photo albums are there too. Plain files, in an order
+`metadata.rs` describes, apart from the libraries, which prmp never writes to;
+only a phone's photos go into a folder of the photo library kept for them. So
+every device sees them, and they can be backed up and survive a new
+installation.
 
 The app's stored data: §6.
 
@@ -371,7 +381,8 @@ streams and web pages).
   - read and write: its state, cache and metadata folders, the recordings, the
     admin socket's folder, and the devices for sound, display, CEC, the Zigbee
     stick and hardware decoding;
-  - read only: the libraries, the system's folders;
+  - read only: the libraries, the system's folders; in the photo library, the
+    folder for uploads can be written to;
   - TCP: connections only to the ports the switched-on parts list, listening
     only on its own.
 - **The browser** runs in narrower limits of its own, set between `fork` and
@@ -399,7 +410,7 @@ rule of §5.2, a systemd unit, Alpine packages signed with a published key
   has the rules (top bar, adding, menus, order, removing, settings, loading,
   state, tabs), and `ui/components` one part for each.
 - **Tabs**: Now playing, Music (albums, artists, playlists, favourites, the
-  queue), Radio, Films, Live TV, Online videos, Web, Lights, Settings. A part
+  queue), Radio, Films, Live TV, Online videos, Photos, Web, Lights, Settings. A part
   the player does not offer has none. On a narrow window with many tabs, the
   bar shows icons only.
 - **Wide windows** (from 960 dp): the queue stays beside the other screens, if
@@ -441,7 +452,7 @@ place; not for channels, which one switches through. The parts:
 |---|---|
 | (root) | `PrmpApp` (the repository), `MainActivity` (one set of view models per paired player), `CrashLog` and `HangLog` (reports that stay on the device) |
 | `api` | `ApiClient` (every route), `Models`, `PinnedTls` |
-| `data` | `PlayerRepository`, the parts above, paired players (`ServerStore`), the app's settings (`UiSettings`), lyrics, MusicBrainz |
+| `data` | `PlayerRepository`, the parts above, paired players (`ServerStore`), the app's settings (`UiSettings`), lyrics, MusicBrainz, uploading photos (`PhotoUploads`, `PhotoUploadJob`) |
 | `media` | `PlaybackService`, `RemotePlayer`: a Media3 session that mirrors the player, for the notification, the lock screen and the volume keys |
 | `smart` | smart shuffle: play history, catalogue, scoring (§8.3) |
 | `widget` | the lights widget, shortcuts to any screen |
@@ -455,6 +466,7 @@ place; not for channels, which one switches through. The parts:
 | Settings | preferences `ui` | `settings_version` (`UI_SETTINGS_VERSION`), migrated step by step |
 | Lights widgets | the widget's preferences | `VERSION` in `LightsWidget.kt` |
 | Play history | `history.db`, exported as JSON or CSV | SQLite's `user_version`; `version` in the export |
+| Uploading photos: settings, and which photos each player has got | preferences `photo_uploads`, `uploads.db` | SQLite's `user_version`; without the record, the player is asked again |
 | Catalogue for smart shuffle | `catalog-<player>.json` | rebuilt from the player |
 
 ## 7. The repository
@@ -464,8 +476,9 @@ prmp/
 ├── player/          Rust workspace (prmpd, prmpctl, prmp-bluetooth, crates)
 ├── android/         the app (Gradle)
 ├── docs/            HANDOVER.md (start here), DESIGN.md, HISTORY.md, API.md,
-│                    METADATA.md (notes about videos), STYLE.md (texts, words,
-│                    how the app is operated), tests/ (hardware test script)
+│                    METADATA.md (notes about videos), PHOTO-ALBUMS.md (album
+│                    files), STYLE.md (texts, words, how the app is operated),
+│                    tests/ (hardware test script)
 ├── deploy/          INSTALL.md, Alpine package, example configuration,
 │                    channel lists
 ├── ci/              scripts for the end-to-end tests: a test player with test
@@ -1610,6 +1623,73 @@ how it is operated in STYLE.md.
   the same topics, that links and **?** buttons lead somewhere, and that every
   page can be reached from the index.
 
+### 8.21 Photos
+
+Photos from a folder of the player's computer: browsed in the app, put together
+in albums, shown on the TV as a slideshow, and brought there from the phone. The
+crate `prmp-photos` holds the index, the album files and the reading of pictures;
+it knows neither network nor screen. `prmpd/src/photos.rs` is the part's service,
+`player_photos.rs` the slideshow.
+
+- **The library is never changed; an album is a playlist.** `[photos] path` is a
+  folder with folders in it, in any order the user likes. An album is a small
+  text file apart from it, with the paths of its photos in their order and, for
+  each, a caption, a turn and a crop. So a photo can be in many albums, each time
+  cut differently, and costs nothing; an original is never written again; other
+  programs may arrange the photos as they do now. The format is meant for other
+  programs too, and has a document of its own:
+  [`PHOTO-ALBUMS.md`](PHOTO-ALBUMS.md). The files are the only truth: prmpd
+  watches their folder and reads them again when anything changes them.
+- **Folders show what is there**: a folder can be looked at and shown on the TV
+  as it is, sorted by date, name or change. What takes a hand (order, captions,
+  turning, cutting) belongs to albums. An album made of a folder remembers it, and
+  offers what is new there; what was taken out of the album does not come back.
+- **A photo that moves is found again.** An album keeps each file's size and a
+  hash of its beginning beside its path. If the path is gone, the index is
+  asked for that hash. A file written over in its place is shown, and called
+  changed, as a crop might no longer fit.
+- **The index** (`cache_dir/photos.db`) reads the first part of each file: width
+  and height, which way is up, when it was taken. A scan looks only into files that
+  are new or changed, so it takes seconds; it runs at the start, and when the
+  folder changes.
+- **Reading a photo** (`picture.rs`): JPEG at a half, quarter or eighth of its
+  size where that is enough, then turned upright, scaled, and brought from the
+  camera's colours (Display P3 on many phones) to sRGB. HEIC and AVIF are taken
+  apart in Rust (`heif.rs`: tiles, turns, colour profile) and their HEVC or AV1
+  pictures decoded by ffmpeg, which prmp needs for videos anyway, rather than by a
+  library of its own. The app asks for four sizes at most, so the same small
+  pictures (kept in `cache_dir/photos/`, up to 1.5 GB) serve every device.
+- **On the TV** photos are drawn straight to the black screen, in the display's own
+  resolution, not in the 1920×1080 of the pages. The next photo is read while one
+  is shown, and one passes into the next over about a second, computed on three
+  cores (`BlackScreen::mix`). Music and the radio go on; a film, a channel or a web
+  page ends for the photos, and starting one ends them. While photos are shown the
+  TV does not go off as idle, unless the show has been paused for an hour.
+- **From the phone**: the app asks which photos the player lacks, by the SHA-256 of
+  their bytes, and sends those as they are, one after the other. prmpd writes each
+  next to its place, compares the hash, looks whether it is a photo at all and only
+  then gives it its name, in `Uploads/<device>/<year>-<month>/`. It remembers the
+  hashes (`photo_uploads` in `state.db`), so a photo deleted or moved on the player
+  does not come again. It never writes over a file: a second one of the same name
+  becomes `… (2).jpg`.
+- **The app's side of it** (`PhotoUploads`, `PhotoUploadJob`) is three jobs of
+  Android's own scheduler: one waits for new photos, one uploads as soon as there is
+  a network, and tries again later if the player is not there (away from home), and
+  one looks a few times a day for what was missed. It keeps by Android's number of
+  each photo what is done, so a photo is read once. Android gives apps photos
+  without the place they were taken at, unless they ask for it
+  (`ACCESS_MEDIA_LOCATION`): the app does, as the library is the user's own archive.
+- **Room for videos**, which phones keep among their photos. What counts as a photo
+  is decided in one place (`head.rs`: the file's name, its first bytes, its size and
+  date), and everything after it asks for an entry's picture, not for its format. A
+  video would be one more kind there, with a picture out of it for the lists (by
+  ffmpeg, as for HEIC), a slide that hands the display to `player_video.rs` for its
+  length, and one more question to Android's media store in the app. Neither the
+  album files nor the uploads would change: an album that names a file prmp does not
+  know keeps the entry and leaves it out of the show.
+- **Not built**: those videos; faces, places, stars and search; writing
+  an album out as a folder of finished pictures; a desktop program for albums.
+
 ## 9. Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml` (Gradle
@@ -1640,6 +1720,7 @@ no tab and no settings for it.
 | Online videos | `[online_video]` | `online.rs`, `mediathek.rs`, `player_online.rs` | `online` | §8.12 | `online` | Online videos |
 | Web pages | `[web]` | `web.rs`, `player_web.rs` | `web` | §8.13 | `web` | Web pages on the TV |
 | Information pages | `[info_pages]`, `[downloads]` | `info.rs`, `player_info.rs`; `prmp-info` | `pages` | §8.14 | `info-pages` | Information pages |
+| Photos | `[photos]` | `photos.rs`, `player_photos.rs`; `prmp-photos` | `photos` | §8.21 | `photos` | Photos |
 | TV power, CEC, volume | `[cec]`, `[display]`, `[audio]` | `power.rs`, `player_tvpower.rs`, `player_volume.rs`; `prmp-cec`, `prmp-display` | `settings` | §2.2, §2.3, §8.15 | `settings`, `troubleshooting` | Switching the TV off and on, Other TVs |
 | Remote controls | `[input]`, `[cec]` | `input.rs`, `keys.rs`, `actions.rs`, `player_keys.rs`, `player_remote.rs`; `prmp-bluetooth` | `settings` | §8.16 | `remote-keys` | A remote control of the player's own |
 | Lights, Zigbee | `[lights]` | `lights.rs`, `lights/`; `prmp-lights`, `prmp-zigbee` | `lights`, `widget` | §8.17–§8.19 | `lights`, `lights-…` | Lights |
@@ -1663,6 +1744,8 @@ hears it:
   or in the way after a press by mistake?
 - One HDMI signal across videos (§8.5): does the TV still sync anew when the
   channel changes? (HISTORY 0.8.23)
+- Photos (§8.21): how smoothly one passes into the next in 4K, and real phones'
+  HEIC files (10 bits, HDR), which were tried with made-up ones only.
 - The ordinary sound before the audio description on every channel (§8.7).
   (HISTORY 0.8.26)
 

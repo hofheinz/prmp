@@ -1,0 +1,21 @@
+[package]
+name = "prmp-photos"
+description = "Photo library and albums for prmp: finding photos, reading them, and the album files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+fast_image_resize = "5"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+moxcms = "0.7"
+ring = "0.17"
+toml = "0.9"
+
+[dev-dependencies]
+tempfile = "3"

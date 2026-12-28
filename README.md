@@ -6,6 +6,7 @@ A secure network media player in Rust for the Raspberry Pi 5 that drives a TV an
 - **Films and series**: Blu-ray and DVD images and video files played by mpv (hardware HEVC decoding on the Pi 5), with details looked up by IMDb ID, discs of TV series with their episodes, a display mode that follows the video, and HDR.
 - **Live TV**: one channel list, edited in the app, from the provider (IPTV), a FRITZ!Box Cable or the German public broadcasters' streams (a list ships with prmp). Channels are switched in the app, with the TV remote or with a Bluetooth remote paired with the player. There is a TV guide (with the ARD's own programme details for the ARD channels, arte, 3sat and the ZDF's digital channels, and their programmes in the ARD Mediathek; for cable channels from a FRITZ!Box also the guide the broadcasters send in the signal), in the app and on the TV also illustrated like a printed one; live TV can be paused, and programmes can be recorded to a disk on the player.
 - **Radio and online video**: internet radio stations, YouTube and other sites through yt-dlp, and a search of the public broadcasters' Mediatheken (ARD, ZDF, arte, 3sat, ORF, SRF and more).
+- **Photos**: a folder of photos on the player's computer (JPEG, HEIC, PNG, WebP), put together in albums in the app, with an order, captions, turning and cropping of their own, and shown on the TV as slideshows. The photos themselves are never changed. New photos can be uploaded from the phone by themselves.
 - **Web pages**: sites that stream themselves (e.g. football by subscription) open full screen on the TV in a browser that prmpd controls. The phone or tablet is the touchpad and keyboard for it, and a page's stream can be handed to mpv.
 - **Information pages**: the weather with graphs and the rain radar, football results and tables, fuel prices and motorway closures (fuel prices, motorways and radar for Germany). Put together in the app, shown over what plays at the press of a button on the remote.
 - **Lights**: Zigbee lights through a ConBee stick that prmpd drives itself (or an existing Zigbee2MQTT). Lights follow the music (experimental) or slow atmospheres; lights and remotes, rooms, groups and scenes are set up in the app, and a home-screen widget switches them.
@@ -35,6 +36,7 @@ CI builds both on every push to `main` and publishes them as a release named aft
 | [docs/HISTORY.md](docs/HISTORY.md) | What changed in each version, with the observations and measurements behind it |
 | [docs/API.md](docs/API.md) | The player's interface |
 | [docs/METADATA.md](docs/METADATA.md) | The file that tells prmp about a film or a disc |
+| [docs/PHOTO-ALBUMS.md](docs/PHOTO-ALBUMS.md) | The files that hold photo albums |
 | [docs/STYLE.md](docs/STYLE.md) | The style of the texts, and how the app is operated |
 
 Licence: MIT (see [LICENSE](LICENSE)).

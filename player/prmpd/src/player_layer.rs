@@ -1,6 +1,6 @@
 //! What prmp lays over the picture (or shows in place of the black screen):
-//! the TV guide as a list, the illustrated one, teletext, or an information
-//! page. One at a time, by its very type.
+//! the TV guide as a list, the illustrated one, teletext, an information
+//! page, or photos. One at a time, by its very type.
 //!
 //! What is open is kept in [`Layers`]. Each has one task that draws it,
 //! looks after it (it closes by itself, its picture goes away), and takes it
@@ -22,6 +22,8 @@ pub(super) enum Layer {
     Teletext(Box<ttx_ctl::Shown>),
     /// An information page.
     Info(info_ctl::Shown),
+    /// Photos, on the black screen.
+    Photos(Box<photos_ctl::Shown>),
 }
 
 /// Which of them.
@@ -31,6 +33,7 @@ pub enum Kind {
     Illustrated,
     Teletext,
     Info,
+    Photos,
 }
 
 impl Kind {
@@ -41,12 +44,13 @@ impl Kind {
             Kind::List | Kind::Illustrated => &["guide", "guide_page"],
             Kind::Teletext => &["teletext"],
             Kind::Info => &["info_page"],
+            Kind::Photos => &["photos"],
         }
     }
 
     /// Whether it covers the whole picture, mpv's cards included.
     pub fn is_page(self) -> bool {
-        matches!(self, Kind::Illustrated | Kind::Info)
+        matches!(self, Kind::Illustrated | Kind::Info | Kind::Photos)
     }
 
     /// As the log, the API and the keys' actions name it.
@@ -56,6 +60,7 @@ impl Kind {
             Kind::Illustrated => "guide_page",
             Kind::Teletext => "teletext",
             Kind::Info => "info_page",
+            Kind::Photos => "photos",
         }
     }
 }
@@ -67,6 +72,7 @@ impl Layer {
             Layer::Illustrated(_) => Kind::Illustrated,
             Layer::Teletext(_) => Kind::Teletext,
             Layer::Info(_) => Kind::Info,
+            Layer::Photos(_) => Kind::Photos,
         }
     }
 
@@ -80,7 +86,7 @@ impl Layer {
     }
 }
 
-/// One of the four, as [`Player::layer_with`] finds it.
+/// One of them, as [`Player::layer_with`] finds it.
 pub(super) trait Lays: Sized {
     fn of(l: &mut Layer) -> Option<&mut Self>;
     fn layer(self) -> Layer;
@@ -105,6 +111,7 @@ lays!(guide_ctl::Open, List, std::convert::identity);
 lays!(guide_page_ctl::Open, Illustrated, Box::new);
 lays!(ttx_ctl::Shown, Teletext, Box::new);
 lays!(info_ctl::Shown, Info, std::convert::identity);
+lays!(photos_ctl::Shown, Photos, Box::new);
 
 /// A changed volume, a jump or a pause, over a page's lower edge.
 #[derive(Clone, PartialEq)]
@@ -158,6 +165,18 @@ pub enum Show {
         #[serde(default)]
         step: usize,
     },
+    /// A slideshow: of an album (its ID) or a folder, from the photo at
+    /// `index` or `file` on. With neither, the one shown goes to a photo, by
+    /// `step`, stops or goes on; or what was shown last is shown.
+    Photos {
+        album: Option<String>,
+        folder: Option<String>,
+        index: Option<usize>,
+        file: Option<String>,
+        step: Option<i64>,
+        paused: Option<bool>,
+        shuffle: Option<bool>,
+    },
 }
 
 /// What is open, and what its task waits for.
@@ -200,6 +219,12 @@ impl Player {
             Show::InfoPage { page, item, view, step } => {
                 self.info_show(page, item.map(|i| (i, view, step)), force).await
             }
+            Show::Photos { album, folder, index, file, step, paused, shuffle } => {
+                use crate::photos::Source;
+                let source = album.map(Source::Album).or(folder.map(Source::Folder));
+                let change = photos_ctl::Change { index, file, step, paused, shuffle };
+                self.photos_show(source, change, force).await
+            }
         }
     }
 
@@ -211,6 +236,7 @@ impl Player {
             Kind::List | Kind::Illustrated => json!({}),
             Kind::Teletext => self.teletext_shown(),
             Kind::Info => self.info_shown(),
+            Kind::Photos => self.photos_shown(),
         };
         // Closed in between.
         if v.is_object() {
@@ -314,6 +340,7 @@ impl Player {
             Kind::List | Kind::Illustrated => guide_ctl::guide_key(code, self.records()).is_some(),
             Kind::Teletext => ttx_ctl::ttx_key(code).is_some(),
             Kind::Info => self.info_takes(code),
+            Kind::Photos => self.photos_take(code),
         }
     }
 
@@ -323,6 +350,7 @@ impl Player {
             Kind::List | Kind::Illustrated => self.guide_remote(code).await,
             Kind::Teletext => self.teletext_remote(code).await,
             Kind::Info => self.info_remote(code),
+            Kind::Photos => self.photos_remote(code),
         }
     }
 

@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 31;
+pub const CONFIG_VERSION: u32 = 32;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -46,6 +46,7 @@ pub struct Config {
     pub web: WebConfig,
     pub input: InputConfig,
     pub info_pages: InfoPagesConfig,
+    pub photos: PhotosConfig,
 }
 
 /// A setting that may be left out: `""` is the same.
@@ -71,6 +72,38 @@ pub struct InfoPagesConfig {
 impl Default for InfoPagesConfig {
     fn default() -> Self {
         InfoPagesConfig { enabled: true }
+    }
+}
+
+/// Photos: a folder of them, only read, the albums made of them, and where
+/// phones upload new ones (since config version 32; see [`crate::photos`]).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PhotosConfig {
+    /// Default false (needs `path`).
+    pub enabled: bool,
+    /// Folder with the photos, scanned recursively and only read.
+    pub path: PathBuf,
+    /// Folder with the album files; default `albums` in the metadata folder.
+    #[serde(deserialize_with = "set")]
+    pub albums: Option<PathBuf>,
+    /// Folder within `path` for uploaded photos; `""`: none can be
+    /// uploaded.
+    pub uploads: String,
+}
+
+impl PhotosConfig {
+    /// The folder for uploads as a path within the library, `/` between its
+    /// parts; `None` if nothing can be uploaded.
+    pub fn uploads_in_library(&self) -> Option<String> {
+        let parts: Vec<&str> = self.uploads.trim().split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+        (!parts.is_empty()).then(|| parts.join("/"))
+    }
+}
+
+impl Default for PhotosConfig {
+    fn default() -> Self {
+        PhotosConfig { enabled: false, path: PathBuf::new(), albums: None, uploads: "Uploads".into() }
     }
 }
 
@@ -421,6 +454,12 @@ impl Default for RecordingsConfig {
 }
 
 impl Config {
+    /// The folder with the photo albums: `[photos] albums`, else `albums` in
+    /// the metadata folder.
+    pub fn photo_albums_dir(&self) -> PathBuf {
+        self.photos.albums.clone().unwrap_or_else(|| self.metadata_dir().join("albums"))
+    }
+
     /// The metadata folder: `[metadata] path`, else `metadata` in the
     /// state directory.
     pub fn metadata_dir(&self) -> PathBuf {
@@ -1149,6 +1188,24 @@ pub const INFO_PAGES_SECTION: &str = r#"
 enabled = true
 "#;
 
+/// The `[photos]` section, added by the migration to version 32 (and in the
+/// example configuration).
+pub const PHOTOS_SECTION: &str = r#"
+[photos]
+# Photos on this host, shown as slideshows on the TV and looked at in the
+# app: a folder with folders of photos (JPEG, PNG, WebP; HEIC and AVIF
+# with ffmpeg). They are only read; albums are lists of photos in files
+# of their own (docs/PHOTO-ALBUMS.md).
+enabled = false
+path = ""
+# The folder with the albums (default: "albums" in the metadata folder).
+# albums = "/srv/photo-albums"
+# The folder in path for new photos the app uploads from a phone: the
+# only one prmpd writes to. Nothing in it is changed or removed. "":
+# phones cannot upload.
+uploads = "Uploads"
+"#;
+
 const TV_SECTION: &str = r#"
 [tv]
 # Live TV (IPTV), played by mpv with the [video] settings. Channels come
@@ -1270,6 +1327,15 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                     && let Some(v) = s.remove("info_pages")
                 {
                     t.insert("info_pages".into(), v);
+                }
+            }
+            // 31 → 32: [photos] is new.
+            31 => {
+                if !t.contains_key("photos")
+                    && let Ok(mut s) = toml::from_str::<toml::Table>(PHOTOS_SECTION)
+                    && let Some(v) = s.remove("photos")
+                {
+                    t.insert("photos".into(), v);
                 }
             }
             // 29 → 30: `[input] keys` gives a key an action, not the name
@@ -1435,6 +1501,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             25 => add_section(&mut out, "input", INPUT_SECTION_26),
             28 => add_section(&mut out, "info_pages", INFO_PAGES_SECTION),
             29 => out = v30_input_text(&out),
+            31 => add_section(&mut out, "photos", PHOTOS_SECTION),
             30 => {
                 out = out.replace("on_tv_standby", "tv_standby");
                 for (old, new) in V31_COMMENTS {
@@ -2313,6 +2380,7 @@ impl Config {
             ("web", self.web.enabled),
             ("downloads", self.downloads.enabled),
             ("info_pages", self.info_pages.enabled),
+            ("photos", self.photos.enabled),
             ("lights", self.lights.enabled),
             ("cec", self.cec.enabled),
             ("input", self.input.enabled),
@@ -2458,6 +2526,15 @@ impl Config {
             "[recordings] enabled = true needs a path"
         );
         anyhow::ensure!(
+            !self.photos.enabled || !self.photos.path.as_os_str().is_empty(),
+            "[photos] enabled = true needs a path"
+        );
+        // Not up out of the library, and not where a scan would not find it.
+        anyhow::ensure!(
+            self.photos.uploads_in_library().is_none_or(|u| u.split('/').all(|p| !p.starts_with('.'))),
+            "[photos] uploads must be a folder in path, not hidden, such as \"Uploads\""
+        );
+        anyhow::ensure!(
             !self.lights.enabled || self.lights.builtin() || self.lights.mqtt(),
             "[lights] enabled = true needs zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT)"
         );
@@ -2573,6 +2650,7 @@ mod tests {
             ("web", "tcp_ports = [443]"),
             ("input", "devices = []"),
             ("cec", "osd_name = \"tv\""),
+            ("photos", "path = \"/p\""),
         ];
         type Style = fn(&str, &str, bool) -> String;
         let styles: [(&str, Style); 8] = [
@@ -2913,6 +2991,28 @@ mod tests {
     }
 
     #[test]
+    fn migration_31_to_32_adds_photos() {
+        let old = "version = 31\n[downloads]\nenabled = true\n";
+        let new = migrate_text_to(old, 31, 32);
+        assert_eq!(new, format!("version = 32\n[downloads]\nenabled = true\n{PHOTOS_SECTION}"));
+        assert_eq!(migrate_text_to(&new, 31, 32), new);
+        let (cfg, _) = Config::parse(&new).unwrap();
+        assert!(!cfg.photos.enabled && cfg.photos.albums.is_none());
+        assert_eq!(cfg.photo_albums_dir(), cfg.metadata_dir().join("albums"));
+        assert_eq!(cfg.photos.uploads_in_library().as_deref(), Some("Uploads"));
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(PHOTOS_SECTION.trim_start()));
+
+        let photos = |s: &str| {
+            Config::parse(&format!("version = 32\n[photos]\n{s}\n")).and_then(|(c, _)| c.validate().map(|_| c.photos))
+        };
+        assert!(photos("enabled = true").is_err());
+        let on = photos("enabled = true\npath = \"/p\"\nuploads = \"/New/Phone/\"").unwrap();
+        assert_eq!(on.uploads_in_library().as_deref(), Some("New/Phone"));
+        assert_eq!(photos("uploads = \" \"").unwrap().uploads_in_library(), None);
+        assert!(photos("uploads = \"../x\"").is_err() && photos("uploads = \".new\"").is_err());
+    }
+
+    #[test]
     fn migration_28_to_29_adds_info_pages() {
         let old = "version = 28\n[downloads]\nenabled = true\n";
         let new = migrate_text_to(old, 28, 29);
@@ -3190,7 +3290,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}"
+                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}{PHOTOS_SECTION}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -3207,7 +3307,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}"
+                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}{PHOTOS_SECTION}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();

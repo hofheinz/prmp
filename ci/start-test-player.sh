@@ -37,6 +37,17 @@ start_early_minutes = 0
 end_late_minutes = 0
 TOML
 	mkdir -p "$w/recordings"
+	# Photos: two folders, and one for uploads.
+	mkdir -p "$w/photos/A walk" "$w/photos/Town/Night"
+	ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc=size=1600x1200:rate=1:duration=5 \
+		"$w/photos/A walk/walk-%d.jpg"
+	ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=900x1200:rate=1:duration=3 \
+		"$w/photos/Town/Night/town-%d.png"
+	cat >> "$w/prmp.toml" <<TOML
+[photos]
+enabled = true
+path = "$w/photos"
+TOML
 	# Internet radio: a sound file over HTTP stands in for a station
 	# (http://127.0.0.1:17880/radio/test.mp3).
 	mkdir -p "$w/videos/radio"

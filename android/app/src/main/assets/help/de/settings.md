@@ -20,10 +20,13 @@ Wie die App aussieht und sich bedienen lässt. Diese Einstellungen gelten nur f�
 - **Tippen auf einen Titel**, **Langes Drücken auf Titel oder Album** sowie langes Drücken und Wischen in Warteschlange und Playlists: was diese Gesten jeweils bewirken, z. B. das Album ab diesem Titel abspielen oder das Menü zeigen.
 - **Lautstärketasten**: worauf die Lautstärketasten dieses Geräts wirken. *Ausgabegerät* (die Voreinstellung) wirkt wie die Lautstärke-Schaltflächen in Läuft gerade. *Eigene Lautstärke des Players* ändert stattdessen die Lautstärke des Players. *Dieses Gerät* überlässt die Tasten diesem Gerät. Mit **Auch außerhalb der App** wirken sie auch bei gesperrtem Bildschirm oder wenn eine andere App im Vordergrund ist, solange etwas spielt.
 
+**Fotos** (nur wenn der Player Fotos von Geräten annimmt)
+- **Hochladen von diesem Gerät**: schickt neue Fotos dieses Geräts von selbst an den Player (siehe [Fotos](photos)).
+
 **Über**: die Version und die Lizenz der App sowie ein Link zum **Quellcode**.
 
 ## Eine Ansicht vom Startbildschirm öffnen
-Ein Symbol auf dem Startbildschirm kann eine bestimmte Ansicht der App öffnen: das [TV-Programm](tv), die Senderliste, die Playlists, das Licht oder eine andere.
+Ein Symbol auf dem Startbildschirm kann eine bestimmte Ansicht der App öffnen: das [TV-Programm](tv), die Senderliste, die Playlists, die Fotos, das Licht oder eine andere.
 - Halte eine freie Stelle des Startbildschirms gedrückt und wähle Widgets → prmp → **prmp-Ansicht**.
 - Lege das Symbol an seinen Platz und wähle die Ansicht. Für jede Ansicht, die du so öffnen willst, legst du ein eigenes Symbol an.
 
@@ -60,6 +63,8 @@ Diese Einstellungen liegen auf dem Player und gelten für alle Geräte.
 - **Wenn der Fernseher angeht und vorher nichts lief**: *Nichts* (die Voreinstellung) lässt den Bildschirm schwarz. *Fernsehen auf dem letzten Sender* startet das Fernsehen mit dem zuletzt gesehenen Sender oder, wenn noch keiner gesehen wurde, mit dem ersten. *Radio mit dem letzten Sender* startet das [Radio](radio). Zeigte der Fernseher vorher ein anderes Gerät, startet es erst, wenn er den Player zeigt. Startet der Player neu, während der Fernseher schon an ist, beginnt nichts von selbst. Beide Einstellungen gelten auch für **Fernseher an** auf [Läuft gerade](now-playing).
 
 **Infoseiten**: Wetter, Fußball, Spritpreise und Autobahnen für den Fernseher (siehe [Infoseiten](info-pages)). Auf Administrator-Geräten öffnet **Seiten einrichten** ihre Einrichtung, andere Geräte sehen die Seiten.
+
+**Fotos**: **Einstellungen der Diashow** enthält die Zeit pro Foto, das Überblenden, Bildunterschriften und die Reihenfolge (siehe [Fotos](photos)).
 
 **Fernsehen**: **Sender bearbeiten** öffnet die Liste der Sender des Players. Dort kannst du Sender hinzufügen, ordnen, umbenennen und ausblenden (siehe [Fernsehen](tv)). Das gibt es nur auf Administrator-Geräten.
 

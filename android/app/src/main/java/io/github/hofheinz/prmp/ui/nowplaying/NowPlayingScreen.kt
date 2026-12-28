@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.api.Overlay
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
@@ -78,6 +79,8 @@ import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.holds
 import io.github.hofheinz.prmp.ui.pages.InfoPageButton
 import io.github.hofheinz.prmp.ui.pages.infoPageWidth
+import io.github.hofheinz.prmp.ui.photos.SlideshowBar
+import io.github.hofheinz.prmp.ui.photos.SlideshowNow
 import io.github.hofheinz.prmp.ui.radio.RadioNowPlaying
 import io.github.hofheinz.prmp.ui.toggleFavorite
 import io.github.hofheinz.prmp.ui.tv.details
@@ -104,6 +107,7 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
     val video = s?.video
     val radio = s?.radio
     val web = s?.web
+    val slideshow = s?.slideshow
     when {
         // Nothing known of the player yet (not connected since the app started).
         s == null -> NowFrame("now-playing", onCustomize) {
@@ -112,10 +116,12 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
         }
         starting != null -> NowFrame("now-playing", onCustomize) { StartingView(starting, onCancel = { repo.command { stop() } }) }
         video != null -> NowFrame("now-playing", onCustomize) { VideoNowPlaying(s, video, position, rememberWait(snap), rows) }
-        radio != null -> NowFrame("radio", onCustomize) { RadioNowPlaying(s, radio, rows) }
-        web != null -> NowFrame("web", onCustomize) { WebNowPlaying(s, web, rows) }
+        radio != null -> NowFrame("radio", onCustomize, slideshow = slideshow) { RadioNowPlaying(s, radio, rows) }
+        web != null -> NowFrame("web", onCustomize, slideshow = slideshow) { WebNowPlaying(s, web, rows) }
+        // Photos on the TV, and nothing to hear.
+        slideshow != null && s.current?.track == null -> NowFrame("photos", onCustomize) { SlideshowNow(slideshow) }
         // The queue is a tab of Music; the button opens it from here.
-        else -> NowFrame("now-playing", onCustomize, onQueue.takeIf { s.has(Part.MUSIC) }) {
+        else -> NowFrame("now-playing", onCustomize, onQueue.takeIf { s.has(Part.MUSIC) }, slideshow) {
             val track = s.current?.track
             if (track == null) NothingPlays(R.string.now_nothing) { TvButtons(s, rows) } else MusicNowPlaying(s, track, position, prefs.now, onOpenAlbum)
         }
@@ -125,10 +131,10 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
 /**
  * [content] below what is there whatever plays: the queue ([onQueue], for
  * music), the [help] and the layout of this screen (its buttons, the
- * details).
+ * details); and photos on the TV meanwhile ([slideshow]).
  */
 @Composable
-private fun NowFrame(help: String, onCustomize: () -> Unit, onQueue: (() -> Unit)? = null, content: @Composable () -> Unit) {
+private fun NowFrame(help: String, onCustomize: () -> Unit, onQueue: (() -> Unit)? = null, slideshow: Overlay? = null, content: @Composable () -> Unit) {
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
@@ -137,6 +143,7 @@ private fun NowFrame(help: String, onCustomize: () -> Unit, onQueue: (() -> Unit
             HelpAction(help)
             IconButton(onClick = onCustomize) { Icon(Icons.Filled.Tune, stringResource(R.string.settings_now_layout), tint = tint) }
         }
+        slideshow?.let { SlideshowBar(it) }
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }

@@ -12,12 +12,19 @@ pub enum Library {
     Music,
     #[value(alias = "video")]
     Videos,
+    #[value(alias = "photo")]
+    Photos,
 }
 
 /// Scan the libraries again; with `All` those the player has.
 pub fn rescan(p: &Player, what: Library) -> anyhow::Result<()> {
     let mut none = true;
-    for (lib, name, off) in [(Library::Music, "music", "no_music"), (Library::Videos, "videos", "no_videos")] {
+    let all = [
+        (Library::Music, "music", "no_music"),
+        (Library::Videos, "videos", "no_videos"),
+        (Library::Photos, "photos", "no_photos"),
+    ];
+    for (lib, name, off) in all {
         if what != Library::All && what != lib {
             continue;
         }

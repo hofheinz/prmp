@@ -119,6 +119,8 @@ class SettingsLinks(
     val remoteKeys: () -> Unit,
     val infoPagesSetup: () -> Unit,
     val channels: () -> Unit,
+    val slideshow: () -> Unit,
+    val photoUpload: () -> Unit,
 )
 
 /** The roles a device can have. */
@@ -136,7 +138,7 @@ private fun connectionLabel(c: Connection): Int = when (c) {
 
 /** Whether a player with [parts] (null: not known yet) shows anything on a TV: only then the tab for it. */
 internal fun settingsTabs(parts: Set<Part>?): List<SettingsTab> =
-    SettingsTab.entries.filter { it != SettingsTab.TV || parts == null || Part.VIDEO_OUTPUT in parts || Part.KEYS in parts || Part.INFO_PAGES in parts }
+    SettingsTab.entries.filter { it != SettingsTab.TV || parts == null || listOf(Part.VIDEO_OUTPUT, Part.KEYS, Part.INFO_PAGES, Part.PHOTOS).any { p -> p in parts } }
 
 /** The Settings: a tab each for this app, music and sound, TV and video, and the player itself. */
 @Composable
@@ -152,7 +154,7 @@ fun SettingsScreen(chosen: SettingsTab, onTab: (SettingsTab) -> Unit, links: Set
         TabPages(tabs, if (chosen in tabs) chosen else SettingsTab.APP, { it.label }, onTab) { tab ->
             ContentColumn(Modifier.verticalScroll(rememberScrollState())) {
                 when (tab) {
-                    SettingsTab.APP -> AppTab(links)
+                    SettingsTab.APP -> AppTab(snap.has(Part.PHOTO_UPLOADS), links)
                     SettingsTab.MUSIC -> MusicTab(snap != null, links)
                     SettingsTab.TV -> TvTab(snap.parts, s.role == "admin", links)
                     SettingsTab.PLAYER -> PlayerTab(vm, s, links)
@@ -163,9 +165,9 @@ fun SettingsScreen(chosen: SettingsTab, onTab: (SettingsTab) -> Unit, links: Set
     }
 }
 
-/** How the app looks and works on this device. */
+/** How the app looks and works on this device; [uploads]: the player takes photos from it. */
 @Composable
-private fun AppTab(links: SettingsLinks) {
+private fun AppTab(uploads: Boolean, links: SettingsLinks) {
     val ctx = LocalContext.current
     Hint(stringResource(R.string.settings_tab_app_note), Modifier.padding(top = 12.dp))
     SectionTitle(stringResource(R.string.settings_appearance))
@@ -176,6 +178,12 @@ private fun AppTab(links: SettingsLinks) {
 
     SectionTitle(stringResource(R.string.settings_behaviour), line = true)
     BehaviourSettings()
+
+    if (uploads) {
+        val upload by ctx.app.photoUploads.settings.collectAsStateWithLifecycle()
+        SectionTitle(stringResource(R.string.nav_photos), line = true)
+        SettingRow(stringResource(R.string.upload_title), stringResource(if (upload.on) R.string.upload_is_on else R.string.upload_is_off), onClick = links.photoUpload)
+    }
 
     SectionTitle(stringResource(R.string.settings_about), line = true)
     SettingRow(stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME), stringResource(R.string.settings_license))
@@ -224,6 +232,10 @@ private fun TvTab(parts: Set<Part>?, admin: Boolean, links: SettingsLinks) {
     if (Part.INFO_PAGES in parts) {
         SectionTitle(stringResource(R.string.pages_title), line = true)
         InfoPagesSetting(links.infoPagesSetup.takeIf { admin })
+    }
+    if (Part.PHOTOS in parts) {
+        SectionTitle(stringResource(R.string.nav_photos), line = true)
+        SettingRow(stringResource(R.string.photos_settings), stringResource(R.string.photos_settings_text), onClick = links.slideshow)
     }
     if (Part.TV in parts) {
         SectionTitle(stringResource(R.string.nav_tv), line = true)

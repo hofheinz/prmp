@@ -84,6 +84,15 @@ const MIGRATIONS: &[&str] = &[
         fetched INTEGER NOT NULL
     ) WITHOUT ROWID;
     "#,
+    // v4: photos the apps uploaded, by the SHA-256 of the file, so that
+    // none comes twice (also after it was moved or deleted).
+    r#"
+    CREATE TABLE photo_uploads(
+        sha256 TEXT PRIMARY KEY,
+        file TEXT NOT NULL,
+        added INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// What a paired device may do (`admin`, `control` in JSON and in the

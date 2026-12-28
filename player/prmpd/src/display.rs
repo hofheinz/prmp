@@ -363,6 +363,46 @@ impl Display {
         true
     }
 
+    /// Let the picture `from`, which is shown, pass into `to` within
+    /// `time`; at once as soon as `go_on` says no. Both as large as the
+    /// screen. False if there is no black screen to draw on. Blocks that
+    /// long.
+    pub fn fade(
+        &self,
+        from: &prmp_display::Picture,
+        to: prmp_display::Picture,
+        time: Duration,
+        go_on: impl Fn() -> bool,
+    ) -> bool {
+        let began = std::time::Instant::now();
+        let mut steps = 0u32;
+        while go_on() {
+            let t = began.elapsed().as_secs_f32() / time.as_secs_f32().max(0.01);
+            if t >= 1.0 {
+                break;
+            }
+            // Slow at both ends.
+            let share = (t * t * (3.0 - 2.0 * t) * 256.0) as u16;
+            {
+                let mut s = self.screen.lock().unwrap();
+                if s.blanked || s.released {
+                    return false;
+                }
+                let Some(b) = s.black.as_mut() else { return false };
+                if let Err(e) = b.mix(from, &to, share) {
+                    tracing::debug!("display: fading: {e}");
+                    return false;
+                }
+            }
+            steps += 1;
+            // No more often than the TV shows a picture.
+            let next = Duration::from_millis(16) * steps;
+            std::thread::sleep(next.saturating_sub(began.elapsed()));
+        }
+        tracing::debug!("display: faded in {steps} steps, {:?}", began.elapsed());
+        self.show(to)
+    }
+
     /// Whether the picture of [`Display::show`] is still there (not after
     /// a video, or a change of mode).
     pub fn shows_picture(&self) -> bool {

@@ -511,7 +511,7 @@ pub struct Player {
     radio: Option<Arc<crate::radio::Radio>>,
     /// The station playing, paused or failed.
     radio_now: Mutex<Option<Arc<radio_ctl::RadioSession>>>,
-    /// The guide, teletext or information page over the picture.
+    /// The guide, teletext, information page or slideshow on the TV.
     layers: layer_ctl::Layers,
     /// Web pages (when `[web] enabled`), and the one open on the TV.
     web: Option<Arc<crate::web::Web>>,
@@ -520,6 +520,8 @@ pub struct Player {
     pub teletext: Arc<crate::teletext::Teletext>,
     /// Information pages (when `[info_pages] enabled`).
     info: Option<Arc<crate::info::Info>>,
+    /// Photos (when `[photos] enabled`).
+    photos: Option<Arc<crate::photos::Photos>>,
     /// The illustrated TV guide's small pictures, and those of the page
     /// last shown, for opening it again.
     guide_images: std::sync::OnceLock<Arc<crate::guide_images::GuideImages>>,
@@ -543,6 +545,8 @@ pub use layer_ctl::Show;
 pub mod online_ctl;
 #[path = "player_page.rs"]
 mod page_ctl;
+#[path = "player_photos.rs"]
+pub mod photos_ctl;
 #[path = "player_radio.rs"]
 pub mod radio_ctl;
 #[path = "player_remote.rs"]
@@ -755,6 +759,11 @@ impl Player {
             op: tokio::sync::Mutex::new(()),
             info: (cfg.info_pages.enabled && net.enabled())
                 .then(|| Arc::new(crate::info::Info::open(db.clone(), net.clone()))),
+            photos: cfg
+                .photos
+                .enabled
+                .then(|| crate::photos::Photos::open(cfg, db.clone()))
+                .and_then(|p| p.map(Arc::new).inspect_err(|e| tracing::error!("photos: {e}; none are shown")).ok()),
             guide_page_pictures: Default::default(),
             guide_images: Default::default(),
             record_asked: Mutex::new(None),

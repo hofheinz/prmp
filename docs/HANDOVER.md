@@ -5,11 +5,12 @@ building, testing, releasing, the conventions every revision follows, and
 where things stand. *What* is built and *why* is in
 [`DESIGN.md`](DESIGN.md), what each version changed in
 [`HISTORY.md`](HISTORY.md); the network API in [`API.md`](API.md); the tone
-of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
+of all texts in [`STYLE.md`](STYLE.md); the photo albums' files in
+[`PHOTO-ALBUMS.md`](PHOTO-ALBUMS.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **1.0.6**, configuration format **31**, interface version **2**, December 2026.
+State: version **1.1.0**, configuration format **32**, interface version **2**, December 2026.
 
 ## 1. What prmp is
 
@@ -17,8 +18,8 @@ A media player daemon (`prmpd`, Rust) on a Raspberry Pi 5 under Alpine
 Linux, which drives a TV and a soundbar over HDMI and HDMI-CEC, and an
 Android app (Kotlin, Compose) that is its remote control. The player plays
 music itself and hands films, live TV, radio, online videos (mpv) and web
-pages (Chromium in cage) the display when they play. It also drives Zigbee
-lights. Every part can be switched off.
+pages (Chromium in cage) the display when they play. It shows photos as
+slideshows, and drives Zigbee lights. Every part can be switched off.
 
 Reading order for the code: `DESIGN.md` §3 (architecture, the map of
 prmpd's modules, stored data), §6 (the app's packages and stored data),
@@ -73,17 +74,17 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 151 as of 1.0.6 without the Robolectric ones, one skipped
+- Unit tests: 167 as of 1.1.0 without the Robolectric ones, one skipped
   (`LiveServerTest`, which runs the API client against a real player when
   `PRMP_E2E_URI` holds a pairing link; CI does that in the `android-e2e`
   job).
-- `NowLayoutDragTest`, `PlaybackServiceTest`, `ReorderScrollTest` and
-  `AppBarTest` are the Robolectric tests.
+- `NowLayoutDragTest`, `PlaybackServiceTest`, `ReorderScrollTest`,
+  `AppBarTest` and `PhotoUploadsTest` are the Robolectric tests.
   Robolectric downloads its Android runtime from Maven Central when it first
   runs; in a sandbox without that access, leave these tests (and the
   Robolectric dependency) out of a local run, and let CI run them.
 - Lint: `app/build/reports/lint-results-debug.xml` lists 13 issues as of
-  1.0.6 (known, accepted warnings). A change must not add any. Typical
+  1.1.0 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use
   `collectAsStateWithLifecycle()`), hard-coded strings (use
   `stringResource`/`pluralStringResource`).
@@ -128,7 +129,7 @@ cd android
    git -c user.name=hofheinz -c user.email=hofheinz@users.noreply.github.com commit
    ```
 
-   Message: `1.0.6: <what changed, short>`, a blank line, then one
+   Message: `1.1.0: <what changed, short>`, a blank line, then one
    bullet per change, saying what and why in the owner's terms.
 
 ## 4. Releasing

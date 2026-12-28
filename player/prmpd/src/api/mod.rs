@@ -22,7 +22,7 @@
 //!   [`Path`]) and addresses that do not exist (`no_route`).
 //! - **Bodies**: JSON. An empty body counts as `{}`, a field that does not
 //!   exist is refused. At most 1 MiB, except where a route sets its own limit
-//!   (M3U playlists, posters, MusicBrainz pages).
+//!   (M3U playlists, posters, MusicBrainz pages, photos).
 //! - **Answers**: commands answer the full status ([`Player::status`]);
 //!   edits answer the changed object or `{"ok": true}`. Changes are also
 //!   announced on the events WebSocket (`GET /events`) through
@@ -66,6 +66,7 @@ mod keys;
 mod lights;
 mod music;
 mod online;
+mod photos;
 mod player;
 mod playlists;
 mod radio;
@@ -274,7 +275,7 @@ impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for Path<T>
 
 /// Optional optimistic concurrency: `If-Match: "<version>"` (quotes and a
 /// `W/` prefix are accepted). The edit then applies only to that version
-/// of the playlist; otherwise 412 `version_conflict`. Without the header
+/// of the playlist or photo album; otherwise 412 `version_conflict`. Without the header
 /// the edit applies to whatever is there.
 struct IfMatch(Option<i64>);
 
@@ -286,7 +287,7 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
         let version = v.to_str().ok().map(|s| s.trim().trim_start_matches("W/").trim_matches('"'));
         match version.and_then(|s| s.parse().ok()) {
             Some(v) => Ok(IfMatch(Some(v))),
-            None => Err(ApiError::bad("If-Match must be a playlist version")),
+            None => Err(ApiError::bad("If-Match must be the version of a playlist or album")),
         }
     }
 }
@@ -472,6 +473,7 @@ fn routes() -> Router<AppState> {
         .merge(videos::routes())
         .merge(tv::routes())
         .merge(info::routes())
+        .merge(photos::routes())
         .merge(online::routes())
         .merge(radio::routes())
         .merge(web::routes())

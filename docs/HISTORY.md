@@ -110,6 +110,7 @@ other document. A new version's record goes before the last chapter.
 - [1.0.4](#104-until-an-online-video-starts) Until an online video starts
 - [1.0.5](#105-the-cookie-file-for-youtube) The cookie file for YouTube
 - [1.0.6](#106-how-long-it-rains) How long it rains
+- [1.1.0](#110-photos) Photos
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5893,6 +5894,57 @@ end.
 *Not tried*: on a TV. The words and times were checked with the radar pictures and
 forecasts of twelve German places on a rainy day.
 
+## 1.1.0 Photos
+
+*Why*: a collection of photos on the player's computer was asked for as another
+part: folders of pictures, albums with an order of their own, managed in the app,
+and new photos coming from the phone. It is a prototype of the whole chain, as no
+single link of it can be judged without the others.
+
+*Changed*:
+
+- A part **Photos** (`[photos]`, off by default): library, albums, slideshows on the
+  TV, a tab in the app, uploads from the phone, `prmpctl photos`. How it works is in
+  DESIGN 8.21, the album files in PHOTO-ALBUMS.md.
+- A new crate, `prmp-photos`.
+- The black screen can mix two pictures, for passing from one photo to the next.
+- `prmpctl rescan` scans the photos too.
+- The configuration format is 32: the section `[photos]` is new.
+
+*Considered*:
+
+- **An album file in the photo's folder** (with the order, captions and crops of what
+  is beside it): the first idea. It would have made prmpd write into the library, tied
+  each photo to one album, and shown an album as broken whenever another program
+  tidied up the folder. A list of photos kept elsewhere has none of that, and an album
+  is then the same kind of thing as a music playlist.
+- **Rotating and cropping the files themselves**: a JPEG loses a little each time, the
+  original is gone, and a photo in two albums would change in both.
+- **Notes beside each photo** (XMP sidecars), which some programs share: they describe
+  a photo, not an album, and each program reads other parts of them.
+- **Albums in the database**: easier to change, but no other program could read them,
+  and they would be lost with it. TOML can be read and mended by hand, as the notes
+  about videos are.
+- **libheif for HEIC**: another library with a parser in C++. The container is simple
+  enough to read in Rust, and the pictures in it are HEVC, which ffmpeg decodes.
+- **Photos in the information pages' way** (a layout of 1920×1080, over a video too):
+  a 4K TV would show a quarter of the points it has.
+- **mpv for the slideshow**: it can show pictures, but not fade between them without a
+  pause, and it would end the music.
+- **Syncthing for the phone**: works, and still can be used, as the library is just a
+  folder. But it is one more program to set up on both sides, and it keeps folders
+  alike, so what is deleted on the phone goes on the player too unless one takes care.
+  An upload by the app needs nothing but the pairing.
+
+*Measured*, on a PC: 29 made-up photos scanned in 2 ms; a HEIC of 12 megapixels in tiles
+read, turned and scaled to 2160 lines in 1.5 s. In a slideshow that time does not show,
+as the next photo is read while one is on the TV.
+
+*Not tried*: a real TV; how smoothly photos pass into each other on the Pi in 4K; HEIC
+files from real phones (10 bits, HDR); the upload in the background on a real phone.
+Shown and operated were made-up photos in a virtual machine with a screen and a remote
+control, before and after a TV channel.
+
 ## The configuration file's format, version by version
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -5924,7 +5976,9 @@ forecasts of twelve German places on a rainy day.
   `[online_video] mediathek` (0.8.25); 25 `[mpv] audio_description`
   (0.8.26); 26 `[input]` (0.8.27); 27 `[cec] tv_on_idle` (0.8.32); 28
   `[audio] volume_on_tv` (0.8.33); 29 `[info_pages]` (0.8.40);
-  30 `[input] number_wait`, `long_press` and `keys` with actions (0.8.47).
+  30 `[input] number_wait`, `long_press` and `keys` with actions (0.8.47);
+  31 `[cec] on_tv_standby` became `tv_standby` (0.8.59); 32 `[photos]`
+  (1.1.0).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

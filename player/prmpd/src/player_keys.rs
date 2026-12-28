@@ -78,7 +78,7 @@ pub(super) enum Place {
 impl Place {
     fn name(&self) -> &'static str {
         match self {
-            Place::Page => "the information page",
+            Place::Page => "the page",
             Place::Video(_) => "the video",
             Place::Web => "the web page",
             Place::Black => "the black screen",

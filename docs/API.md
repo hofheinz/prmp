@@ -11,7 +11,7 @@ Contents: [Conventions](#conventions) · [Status](#the-status-object) ·
 [Remote control keys](#remote-control-keys) · [Music library](#music-library) ·
 [Playlists and favourites](#playlists-and-favourites) ·
 [Videos](#videos) · [Live TV](#live-tv) · [Recordings](#recordings) ·
-[Information pages](#information-pages) ·
+[Information pages](#information-pages) · [Photos](#photos) ·
 [Online videos](#online-videos) · [Internet radio](#internet-radio) ·
 [Web pages](#web-pages) · [Lights](#lights)
 
@@ -97,7 +97,7 @@ below. Apps branch on `error`; `message` is English and may change.
 | `not_in_wikidata`, `no_picture` | 404 | A download found nothing |
 | `empty_queue`, `tv_in_use`, `last_admin`, `busy`, `recording`, `ambiguous`, `no_source`, `no_address` | 409 | Conflicts: nothing to play; the TV shows another input; the last admin device; a scan or guide update already running, or a recording that needs the tuner; a recording still running; several artists of that name; no guide address; the player has no address in the network that a device could pair with |
 | `old_app` | 410 | Everything under `/api/v1`, the interface until 0.8.58: the app is too old |
-| `version_conflict` | 412 | `If-Match` names an older playlist version |
+| `version_conflict` | 412 | `If-Match` names an older version of a playlist or photo album |
 | `too_large` | 413 | The body is larger than allowed |
 | `rate_limited` | 429 | Too many failures from this address |
 | `internal` | 500 | A fault in the player (see its log) |
@@ -130,6 +130,8 @@ apps show only those:
 | `radio` | `[radio] enabled` |
 | `web` | `[web] enabled` |
 | `info_pages` | `[info_pages]` and `[downloads]` enabled |
+| `photos` | `[photos] enabled` |
+| `photo_uploads` | `[photos] enabled` and `uploads`, a folder prmpd can write to |
 | `lights` | `[lights] enabled` and the lights started |
 | `keys` | `[cec] enabled` and `remote_keys`, or `[input] enabled` |
 | `downloads` | `[downloads] enabled` |
@@ -169,7 +171,7 @@ object. Keys:
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
 | `web` | While a page is open: `{bookmark, name, url, title, page, address, back, forward, media, playing, paused, fullscreen, watching, handoff}`; else null. `url`: the address opened, without query and fragment; `page`: the page shown now, likewise; `address`: that page's full address; `back`, `forward`: whether those lead anywhere |
 | `starting` | While something starts, also the next one of a list: `{kind, id, name, phase}`, `kind` `video`, `channel`, `recording`, `online`, `web`, `music`, `radio`, `test` (the speaker test) or `tv` (only the TV is switched on), `name` empty where there is none, with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null. After it, `video.state` is `loading` until the video plays |
-| `overlay` | What lies over the picture (or on the black screen) as `{kind, …}`, else null. `kind` `guide` (the TV guide as a list) and `guide_page` (the illustrated one) have nothing more; `teletext` has `{channel, page, sub, mode}`, `info_page` `{page, item, view, step}`, each from 0 (`item` null: the whole page). Shown and closed with [`/player/overlay`](#playing-and-settings) |
+| `overlay` | What lies over the picture (or on the black screen) as `{kind, …}`, else null. `kind` `guide` (the TV guide as a list) and `guide_page` (the illustrated one) have nothing more; `teletext` has `{channel, page, sub, mode}`, `info_page` `{page, item, view, step}`, each from 0 (`item` null: the whole page); `photos` a [slideshow](#photos): `{title, album, folder, index, count, paused, shuffle, photo}` (`album` or `folder` or neither, `index` from 0, `photo` as in an album). Shown and closed with [`/player/overlay`](#playing-and-settings) |
 | `server` | Only in `GET /status` and the first event: `{name, version, api_version, capabilities}`; `name` is the machine's host name ("prmp" if it has none), which apps paired with several players show |
 | `music_scan`, `video_scan` | Only in `GET /status`: the libraries' scans, `{scanning}`; the music's also `last`, the counts of the last scan |
 
@@ -203,11 +205,12 @@ changes. Largest message accepted: 64 KiB.
 | `radio` | `what` (`favorites`, `recent`) | Radio lists changed |
 | `web` | `what: "bookmarks"` | Bookmarks changed |
 | `info_pages` | — | The information pages were set up anew (fetch `GET /info`) |
+| `photos` | `what`: `library` (photos came, changed or went), `albums` (with `album`, absent: several), `settings`, or `scan` with `scanning`, `seen`, `read` | Photos, albums, the slideshow's settings, a scan of the photo library |
 | `keys` | — | What a remote's keys do, or their waiting times, changed (fetch `GET /keys`) |
 | `lights` | — | Light setup or state changed (fetch `GET /lights`) |
 | `zigbee` | `event`: `changed`, `joined`, `interview`, `left`, `action`, `permit_join`, with `name`, `ieee`, `status`, `supported`, `action`, `group`, `seconds` as they apply | The Zigbee network |
 | `lights_problem` | `target`, `what` | A frame not delivered (only while the lights' debug mode is on) |
-| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `bot_check` and `cookies_expired` (see [Errors](#errors)), `radio_error`, `tv_no_signal` (with `channel`: no picture after 10 s; the player then opens it again by itself) or `web_ended` | Something failed while playing |
+| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `bot_check` and `cookies_expired` (see [Errors](#errors)), `radio_error`, `photo_error` (none of a slideshow's photos can be read), `tv_no_signal` (with `channel`: no picture after 10 s; the player then opens it again by itself) or `web_ended` | Something failed while playing |
 | `notice` | `code` (`tv_standby`, `tv_input`), `action` (`stopped`, `paused`, `rewaking`, `rewake_failed`) | The TV went off or to another input, and what the player did |
 
 ## Pairing and devices
@@ -242,7 +245,7 @@ again for the online video that is being started changes nothing.
 | `POST /player/speaker-test` | `{channel: "fl" \| "fr" \| "c" \| "lfe" \| "sl" \| "sr" \| "all", force}` | Status. Pink noise on one speaker or each in turn; pauses playback; 400 while a video plays |
 | `PUT /player/video` | Any of: `audio`, `sub` (a track ID, `off` or `auto`), `chapter`, `title` (of a disc), `picture` (false: sound only), `deinterlace` (`off`, `auto`, `on`), `aspect`, `zoom`, `quality` (a value or `cycle`), `audio_delay_ms`, `statistics` (mpv's, on the TV) | Status. The video on the TV, until it ends; 400 if none plays |
 | `GET /player/video-modes` | — | The display modes the TV offers: `{setting, connector, modes: [{name, width, height, refresh, preferred}]}`; 404 `no_videos` without the capability `video_output` |
-| `PUT /player/overlay` | `{kind, …, force}`: `guide` or `guide_page` with `channel`, `at` (Unix seconds); `teletext` with `page`, `sub`, `mode` (`page`: on black, `mix`: over the picture); `info_page` with `page` (from 0), `item`, `view`, `step`; all but `kind` optional | Status. Shows the TV guide, teletext or an [information page](#information-pages) on the TV, in place of another one open (`overlay` in the status). `guide` and `teletext` need a channel playing and start the last one. Without `page` and `mode`, teletext shows those shown now, else the start page. An information page's only item is always in full. 400 while a web page is on the TV, 404 with the code of a part that is switched off |
+| `PUT /player/overlay` | `{kind, …, force}`: `guide` or `guide_page` with `channel`, `at` (Unix seconds); `teletext` with `page`, `sub`, `mode` (`page`: on black, `mix`: over the picture); `info_page` with `page` (from 0), `item`, `view`, `step`; `photos` with `album` or `folder`, `index` or `file`, `step`, `paused`, `shuffle`; all but `kind` optional | Status. Shows the TV guide, teletext, an [information page](#information-pages) or [photos](#photos) on the TV, in place of another one open (`overlay` in the status). `guide` and `teletext` need a channel playing and start the last one. Without `page` and `mode`, teletext shows those shown now, else the start page. An information page's only item is always in full. `photos` stops a video or web page; music and radio go on. The others: 400 while a web page is on the TV. 404 with the code of a part that is switched off |
 | `DELETE /player/overlay` | — | Status. Closes it |
 | `POST /volume/{cmd}` | `cmd`: `up`, `down`, `mute` (toggle), `unmute`, or a level `0`–`100` (not by CEC). Query `target`: `tv` (CEC) or `player` (the player's own level); none: the configured control | Status; 400 if that control is not there; 503 `cec_error` |
 | `POST /tv-power/{cmd}` | `cmd`: `on` (the TV shows the player), `off` (standby) or `toggle`, by HDMI-CEC | Status. `off` does what the TV's own remote does: what plays stops or pauses (`tv_standby`; never woken again), and `power.tv` is `to_standby` at once. `on` answers once the TV is on, up to 30 s later, with `starting` of kind `tv` meanwhile; then starts what `tv_on` or `tv_on_idle` says, as when the TV is switched on with its own remote; with nothing on, `tv_on_idle` also if the TV was on already. While something is `starting`, `on` does nothing. 400 without HDMI-CEC; 503 `video_error` if the TV did not take the standby or did not come on |
@@ -492,6 +495,54 @@ An item has a `kind`; numbers outside the range given are moved into it:
 | `GET /info/places` | `q` (a name or postal code), `lang` | `{places: [{name, region, lat, lon}]}`; 502 `download_failed` |
 | `GET /info/leagues` | — | `{leagues: [{key, name, season}]}` of OpenLigaDB, and those read from teletext (`text-rl-suedwest`, `text-rl-west`); 502 `download_failed` |
 | `GET /info/leagues/{key}/teams` | — | `{teams: [name]}` of the league's season, by name; 404 `not_found`, 502 `download_failed` |
+
+## Photos
+
+Need the capability `photos` (else 404 `no_photos`). The photo library is
+only read; albums are lists of its photos, kept in files of their own
+([PHOTO-ALBUMS.md](PHOTO-ALBUMS.md)).
+
+A **photo** is `{file, width, height, taken, version}`: its path within the
+library, its size upright, when it was taken (`2026-07-12T12:39:10`, by the
+camera's clock), and a text that changes with the file. In an **album** it
+has also `index` (from 0), `rotate` (0, 90, 180, 270: clockwise), `crop`
+(`[left, top, right, bottom]` of the turned photo, from 0 to 1, or null),
+`caption` and `state`: `ok`, `changed` (it has another size than when it was
+turned or cropped here: `rotate` and `crop` are set aside, and given as 0 and
+null), or `missing` (not in the library; `width`, `height`, `taken` and
+`version` are null).
+
+A summary of an album is `{id, title, version, modified, photos, missing,
+changed, folder, new, cover}`: `photos` counts all of them, `missing` and
+`changed` those in that state; `folder` is the folder it was made from (or
+null), `new` how many photos of that folder it does not know; `cover` is the
+first photo of it that is there, or null. Changing an album takes `If-Match`
+with its `version`, as [playlists](#lists-versions-and-concurrency) do.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /photos` | — | `{settings, photos, loose, unreadable: [{file, why}], unreadable_albums: [{id, why}], scan: {scanning, last}}`; `photos`: how many there are, `loose`: how many of them are in no album. `settings`: `seconds` a photo is shown (3–600, default 8), `fade` into the next (default true), `captions` (default true), `shuffle` (default false), `order` of the photos of a folder (`taken`, `name`, `modified`; default `taken`) |
+| `PUT /photos` | Any of the settings | As GET. Event `photos` |
+| `POST /photos/rescan` | — | `{"ok": true}`; 409 `busy`. Looks for changes now (the player also sees them by itself) |
+| `GET /photos/folder` | `folder` (default: the library itself) | `{folder, folders: [{folder, name, photos, cover}], photos: [photo]}`: the folders and photos right in it; the `photos` of a folder in it are counted with those of its own folders |
+| `GET /photos/loose` | `limit` (default 500) | `{photos}`: those in no album, latest first |
+| `GET /photos/image` | `file`, `size` (240, 480, 1080 or 2160: the longer edge), `rotate`, `crop` (four numbers with commas), `version` (a client's own mark for its cache) | A JPEG picture; 404 `not_found`, 422 `unreadable` |
+| `GET /photos/albums` | — | `{albums: [summary]}`, by title |
+| `POST /photos/albums` | `{title, files?, folder?}`: with these photos, or all of a folder and the folders in it | Summary. Event `photos` |
+| `GET /photos/albums/{id}` | — | `{album: summary, photos: [photo], new: [photo]}` |
+| `PUT /photos/albums/{id}` | Any of `title`, `skip_new: true` (the photos new in its folder are not wanted); `If-Match` | Summary |
+| `DELETE /photos/albums/{id}` | `If-Match` | `{"ok": true}`. The photos stay |
+| `POST /photos/albums/{id}/photos` | Any of `files`, `folder`, `new: true` (those new in its folder), and `index` (default: at the end); `If-Match` | Summary |
+| `PUT /photos/albums/{id}/photos` | `{order: [index]}`: the photos by their places until now, in their new order; what is left out leaves the album; `If-Match` | Summary |
+| `PUT /photos/albums/{id}/photos/{index}` | Any of `rotate`, `crop` (`[0, 0, 1, 1]`: all of it), `caption`; `If-Match` | Summary |
+| `POST /photos/uploads/wanted` | `{photos: [{sha256, bytes}]}`, at most 1000 | `{wanted: [sha256]}`: those the player never got. 404 `no_photo_uploads` without the capability `photo_uploads` |
+| `PUT /photos/uploads/{sha256}` | `name` (the file's name), `taken` (optional, `2026-07-12T12:39:10`: for a photo that does not say so itself); body: the file, at most 300 MB | `{file, stored}`; `stored` false: it was there already. 400 if the body has another SHA-256, 422 `unreadable` for what is no photo, 507 `disk_full`. It is put into the folder for uploads, in one with the device's name and one for the month |
+
+A slideshow is started with [`PUT /player/overlay`](#playing-and-settings),
+`kind` `photos`: with `album` (its ID) or `folder` (`""`: all photos), at
+`index` or at the photo `file`; `shuffle` for this time only. Without `album`
+and `folder` it changes the one shown: to `index`, by `step` (1, −1),
+`paused`, `shuffle`; if none is shown, it shows what was shown last.
 
 ## Online videos
 

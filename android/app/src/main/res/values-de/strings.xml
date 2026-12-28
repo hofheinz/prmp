@@ -1722,4 +1722,158 @@
     <string name="pages_all">Alle Seiten</string>
     <string name="pages_fuel_key_delete_title">Schlüssel löschen?</string>
     <string name="pages_fuel_key_delete_text">Spritpreise werden erst wieder gezeigt, wenn ein Schlüssel eingetragen ist.</string>
+    <!-- Photos -->
+    <string name="nav_photos">Fotos</string>
+    <string name="photos_albums">Alben</string>
+    <string name="photos_folders">Ordner</string>
+    <string name="photos_album_new">Neues Album</string>
+    <string name="photos_albums_empty">Noch keine Alben. Ein Album ist eine Liste von Fotos, die der Fernseher zeigt. Tippe auf +, um eins anzulegen, oder öffne einen Ordner und mach ein Album daraus.</string>
+    <string name="photos_album_empty">Noch keine Fotos in diesem Album. Mit der Schaltfläche oben fügst du welche hinzu.</string>
+    <string name="photos_album_delete_title">Album löschen?</string>
+    <string name="photos_album_delete_text">„%1$s“ wird für alle Geräte gelöscht, mit Reihenfolge, Ausschnitten und Bildunterschriften. Die Fotos selbst bleiben in der Bibliothek.</string>
+    <string name="photos_library">Fotobibliothek</string>
+    <string name="photos_library_empty">Hier sind keine Fotos. Der Player zeigt die Fotos aus dem Ordner, der in seiner Konfiguration steht.</string>
+    <string name="photos_loose">In keinem Album</string>
+    <string name="photos_loose_empty">Jedes Foto ist in einem Album.</string>
+    <string name="photos_loose_hint">Die neuesten Fotos, die in keinem Album sind. Halte eins gedrückt, um mehrere auszuwählen und zu einem Album hinzuzufügen.</string>
+    <string name="photos_none_left">Hier sind keine Fotos mehr.</string>
+    <string name="photos_show_all">Alle auf dem Fernseher zeigen</string>
+    <string name="photos_show_from_here">Ab hier auf dem Fernseher zeigen</string>
+    <string name="photos_show_shuffled">In zufälliger Reihenfolge zeigen</string>
+    <string name="photos_make_album">Album daraus machen</string>
+    <string name="photos_add_to_album">Zu Album hinzufügen</string>
+    <string name="photos_add">Fotos hinzufügen</string>
+    <string name="photos_add_folder">Ganzen Ordner hinzufügen</string>
+    <string name="photos_for_album">Für „%1$s“</string>
+    <string name="photos_into_hint">Tippe auf die Fotos, die ins Album sollen, oder öffne einen Ordner.</string>
+    <string name="photos_choose">Auswählen</string>
+    <string name="photos_choose_all">Alle auswählen</string>
+    <string name="photos_arrange">Sortieren</string>
+    <string name="photos_remove">Aus dem Album entfernen</string>
+    <string name="photos_removed">Fotos entfernt</string>
+    <string name="photos_not_wanted">Nicht gewünscht</string>
+    <string name="photos_open_folder">Ordner öffnen</string>
+    <string name="photos_position">%1$d / %2$d</string>
+    <string name="photos_rescan">Nach neuen Fotos suchen</string>
+    <string name="photos_unreadable">Nicht lesbare Dateien</string>
+    <string name="photos_unreadable_albums">Nicht lesbare Alben</string>
+    <string name="photo_changed">Geändert</string>
+    <string name="photo_missing">Fehlt</string>
+    <string name="photo_changed_text">Dieses Foto hat eine andere Größe als beim Drehen oder Zuschneiden, daher wird es so gezeigt, wie es ist. Bearbeite es, um das neu festzulegen.</string>
+    <string name="photo_missing_text">Dieses Foto ist nicht mehr in der Bibliothek. Die Diashow überspringt es. Kommt es zurück, wird es wieder gezeigt.</string>
+    <string name="photo_no_date">Datum unbekannt</string>
+    <string name="photo_size">%1$d × %2$d</string>
+    <string name="photo_edit">Foto bearbeiten</string>
+    <string name="photo_edit_hint">Das gilt nur für dieses Album. Das Foto selbst wird nicht verändert.</string>
+    <string name="photo_reset">Drehen und Zuschneiden zurücknehmen</string>
+    <string name="photo_turn_left">Nach links drehen</string>
+    <string name="photo_turn_right">Nach rechts drehen</string>
+    <string name="photo_crop_frame">Rahmen: Was darin liegt, wird gezeigt</string>
+    <string name="photo_caption">Bildunterschrift</string>
+    <string name="crop_free">Beliebig</string>
+    <string name="crop_wide">16:9 (Fernseher)</string>
+    <string name="crop_original">Wie das Foto</string>
+    <string name="photos_settings">Einstellungen der Diashow</string>
+    <string name="photos_settings_text">Zeit pro Foto, Übergang, Bildunterschriften und Reihenfolge</string>
+    <string name="slideshow_close">Diashow schließen</string>
+    <string name="slideshow_continue">Fortsetzen</string>
+    <string name="slideshow_seconds">Zeit pro Foto</string>
+    <string name="slideshow_fade">Von einem Foto ins nächste überblenden</string>
+    <string name="slideshow_captions">Bildunterschriften zeigen</string>
+    <string name="slideshow_captions_text">Die Bildunterschrift aus dem Album, am unteren Rand des Fotos</string>
+    <string name="slideshow_shuffle">Zufällige Reihenfolge</string>
+    <string name="slideshow_shuffle_text">Für jede Diashow, wenn sie nicht anders gestartet wird</string>
+    <string name="slideshow_order">Reihenfolge der Fotos eines Ordners</string>
+    <string name="slideshow_order_text">Ein Album hat seine eigene Reihenfolge.</string>
+    <string name="slideshow_order_taken">Aufnahmedatum</string>
+    <string name="slideshow_order_name">Name</string>
+    <string name="slideshow_order_modified">Datum der Datei</string>
+    <string name="upload_title">Hochladen von diesem Gerät</string>
+    <string name="upload_is_on">Neue Fotos gehen an den Player</string>
+    <string name="upload_is_off">Aus</string>
+    <string name="upload_switch">Neue Fotos hochladen</string>
+    <string name="upload_switch_text">Die Fotos dieses Geräts werden auf den Player kopiert, auch wenn die App geschlossen ist. Sie kommen dort unverändert an, mit Datum und Aufnahmeort. Gelöscht wird nichts, weder hier noch dort.</string>
+    <string name="upload_state">Stand</string>
+    <string name="upload_running">Wird hochgeladen…</string>
+    <string name="upload_none_waiting">Keine wartenden Fotos</string>
+    <string name="upload_last">Zuletzt: %1$s</string>
+    <string name="upload_now">Jetzt hochladen</string>
+    <string name="upload_which">Welche Fotos</string>
+    <string name="upload_folders">Ordner auf diesem Gerät</string>
+    <string name="upload_folders_camera">Die der Kamera</string>
+    <string name="upload_folders_none">Keine</string>
+    <string name="upload_since">Ab wann</string>
+    <string name="upload_since_today">Ab heute</string>
+    <string name="upload_since_day">Ab %1$s</string>
+    <string name="upload_since_ever">Alle vorhandenen</string>
+    <string name="upload_wifi">Nur im WLAN</string>
+    <string name="upload_wifi_text">Gilt für das Hochladen im Hintergrund</string>
+    <string name="upload_player">An welchen Player</string>
+    <string name="upload_player_current">Der in der App gezeigte</string>
+    <string name="upload_problem">Letztes Problem</string>
+    <string name="upload_problem_access">Die App darf die Fotos auf diesem Gerät nicht lesen. Erlaube den Zugriff auf alle Fotos.</string>
+    <string name="upload_problem_some">Die App darf nur die Fotos lesen, die du ausgewählt hast; neue gehören nicht dazu. Damit neue Fotos hochgeladen werden, erlaube den Zugriff auf alle Fotos.</string>
+    <string name="upload_problem_local_network">Die App darf keine Geräte im lokalen Netzwerk erreichen. Erlaube das in den Android-Einstellungen der App.</string>
+    <string name="upload_problem_pairing">Dieses Gerät ist nicht mehr mit dem Player gekoppelt.</string>
+    <string name="upload_problem_unreachable">Der Player war nicht erreichbar. Die App versucht es von selbst wieder.</string>
+    <string name="upload_problem_off">Der Player nimmt keine Fotos von Geräten an. Eingeschaltet wird das in seiner Konfiguration ([photos] uploads).</string>
+    <string name="upload_problem_other">Das Hochladen ist fehlgeschlagen.</string>
+    <string name="error_disk_full">Auf dem Player ist kein Speicherplatz mehr frei.</string>
+    <string name="error_photo_unreadable">Der Player kann dieses Foto nicht lesen.</string>
+    <plurals name="count_photos">
+        <item quantity="one">%1$d Foto</item>
+        <item quantity="other">%1$d Fotos</item>
+    </plurals>
+    <plurals name="photos_chosen">
+        <item quantity="one">%1$d ausgewählt</item>
+        <item quantity="other">%1$d ausgewählt</item>
+    </plurals>
+    <plurals name="photos_new">
+        <item quantity="one">%1$d neu</item>
+        <item quantity="other">%1$d neu</item>
+    </plurals>
+    <plurals name="photos_scanning">
+        <item quantity="one">Die Fotobibliothek wird eingelesen (%1$d Datei)</item>
+        <item quantity="other">Die Fotobibliothek wird eingelesen (%1$d Dateien)</item>
+    </plurals>
+    <plurals name="photos_changed">
+        <item quantity="one">%1$d geändert</item>
+        <item quantity="other">%1$d geändert</item>
+    </plurals>
+    <plurals name="photos_missing">
+        <item quantity="one">%1$d fehlt</item>
+        <item quantity="other">%1$d fehlen</item>
+    </plurals>
+    <plurals name="photos_changed_hint">
+        <item quantity="one">%1$d Foto hat eine andere Größe als beim Drehen oder Zuschneiden. Es wird so gezeigt, wie es ist, bis du es wieder bearbeitest.</item>
+        <item quantity="other">%1$d Fotos haben eine andere Größe als beim Drehen oder Zuschneiden. Sie werden so gezeigt, wie sie sind, bis du sie wieder bearbeitest.</item>
+    </plurals>
+    <plurals name="photos_missing_hint">
+        <item quantity="one">%1$d Foto ist nicht mehr in der Bibliothek. Die Diashow überspringt es.</item>
+        <item quantity="other">%1$d Fotos sind nicht mehr in der Bibliothek. Die Diashow überspringt sie.</item>
+    </plurals>
+    <plurals name="photos_new_in_folder">
+        <item quantity="one">%1$d neues Foto in „%2$s“</item>
+        <item quantity="other">%1$d neue Fotos in „%2$s“</item>
+    </plurals>
+    <plurals name="photos_loose_count">
+        <item quantity="one">%1$d davon in keinem Album</item>
+        <item quantity="other">%1$d davon in keinem Album</item>
+    </plurals>
+    <plurals name="duration_seconds">
+        <item quantity="one">%1$d Sekunde</item>
+        <item quantity="other">%1$d Sekunden</item>
+    </plurals>
+    <plurals name="duration_minutes">
+        <item quantity="one">%1$d Minute</item>
+        <item quantity="other">%1$d Minuten</item>
+    </plurals>
+    <plurals name="upload_done">
+        <item quantity="one">%1$d Foto auf dem Player</item>
+        <item quantity="other">%1$d Fotos auf dem Player</item>
+    </plurals>
+    <plurals name="upload_waiting">
+        <item quantity="one">%1$d wartet</item>
+        <item quantity="other">%1$d warten</item>
+    </plurals>
 </resources>

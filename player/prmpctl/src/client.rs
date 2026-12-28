@@ -200,7 +200,7 @@ pub fn query(path: &str, values: &[(&str, Option<String>)]) -> String {
     if given.is_empty() { path.into() } else { format!("{path}?{}", given.join("&")) }
 }
 
-fn percent_encode(s: &str) -> String {
+pub fn percent_encode(s: &str) -> String {
     s.bytes()
         .map(|b| {
             if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {

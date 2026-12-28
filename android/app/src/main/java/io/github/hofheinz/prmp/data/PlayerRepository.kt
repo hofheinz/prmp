@@ -10,6 +10,8 @@ import io.github.hofheinz.prmp.api.Favorites
 import io.github.hofheinz.prmp.api.InfoSettings
 import io.github.hofheinz.prmp.api.OnlineItem
 import io.github.hofheinz.prmp.api.Part
+import io.github.hofheinz.prmp.api.PhotoScan
+import io.github.hofheinz.prmp.api.PhotosInfo
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
@@ -72,10 +74,15 @@ private val ERRORS = mapOf(
     "online_timeout" to R.string.error_online_timeout,
     "bot_check" to R.string.error_bot_check,
     "cookies_expired" to R.string.error_cookies_expired,
+    "disk_full" to R.string.error_disk_full,
+    "unreadable" to R.string.error_photo_unreadable,
 )
 
 /** Which of the two is too old for the other ([PlayerRepository.outdated]). */
 enum class Outdated { PLAYER, APP }
+
+/** What changed of the photos: [what] library, albums or settings (null: possibly all); [album]: which one, null: any. */
+data class PhotosChange(val what: String? = null, val album: String? = null)
 
 /** State of the event WebSocket to the player ([PlayerRepository.connection]). */
 enum class Connection { DISCONNECTED, CONNECTING, CONNECTED }
@@ -275,6 +282,14 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** Radio favourites or the recent stations changed (`what`: "favorites" or "recent"; null: possibly both). */
     val radioChanged: SharedFlow<String?> = _radioChanged.asSharedFlow()
 
+    private val _photosChanged = MutableSharedFlow<PhotosChange>(extraBufferCapacity = 16)
+    /** The photo library, an album or the slideshow's settings changed: event `photos`. */
+    val photosChanged: SharedFlow<PhotosChange> = _photosChanged.asSharedFlow()
+
+    private val _photoScan = MutableStateFlow<PhotoScan?>(null)
+    /** How far the player is with looking through the photo library; null while it does not. */
+    val photoScan: StateFlow<PhotoScan?> = _photoScan.asStateFlow()
+
     private val _sharedLink = MutableStateFlow<String?>(null)
     /** A link shared to the app (from YouTube, a browser), for the Online videos tab; null once taken. */
     val sharedLink: StateFlow<String?> = _sharedLink.asStateFlow()
@@ -312,6 +327,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /** The recordings planned, running and done. */
     val recordings: Loader<RecordingList> = keep { recordings() }
+
+    /** The slideshow's settings, and what the photo library has. */
+    val photos: Loader<PhotosInfo> = keep { photos() }
 
     private var users = 0
     private var connectJob: Job? = null
@@ -360,6 +378,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _info.value = null
         _keys.value = null
         _scanning.value = false
+        _photoScan.value = null
         if (config != null && users > 0) connect()
     }
 
@@ -487,6 +506,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _onlineChanged.tryEmit(null)
         _radioChanged.tryEmit(null)
         _webChanged.tryEmit(Unit)
+        _photosChanged.tryEmit(PhotosChange())
+        _photoScan.value = null
         _lyricsChanged.tryEmit(null)
         _devicesChanged.tryEmit(Unit)
         _artistImageChanged.tryEmit(null)
@@ -569,7 +590,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
      * One event of the player, by its `type`: `status` is applied; `queue`,
      * `favorites`, `info_pages`, `keys` and `devices` load again what changed; `music_scan`, `playlists`,
      * `videos`, `artist_image`, `lights`, `zigbee`, `tv`, `tv_guide`,
-     * `recordings`, `online`, `radio`, `web`, `lyrics` fire their flow;
+     * `recordings`, `online`, `radio`, `web`, `photos`, `lyrics` fire their flow;
      * `error`, `notice` and `lights_problem` become messages. Unknown types
      * are ignored (newer players may send more).
      */
@@ -613,6 +634,15 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 if (radioFavorites.used && (what == null || what == "favorites")) radioFavorites.load()
             }
             "web" -> _webChanged.tryEmit(Unit)
+            "photos" -> {
+                val what = obj["what"]?.jsonPrimitive?.contentOrNull
+                if (what == "scan") {
+                    _photoScan.value = runCatching { ApiJson.decodeFromJsonElement(PhotoScan.serializer(), obj) }.getOrNull()?.takeIf { it.scanning }
+                    if (_photoScan.value != null) return
+                }
+                _photosChanged.tryEmit(PhotosChange(what.takeIf { it != "scan" }, obj["album"]?.jsonPrimitive?.contentOrNull))
+                if (photos.used) photos.load()
+            }
             "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
             "error" -> {
