@@ -245,6 +245,18 @@ impl PState {
         }
     }
 
+    /// With CEC the player's own volume lies under the TV's: silent, it
+    /// leaves nothing for the TV to make louder. Whoever wants to hear more
+    /// hears something again. Whether it was silent.
+    fn hear_again(&mut self) -> bool {
+        let (level, muted) = self.player_volume(VolumeKind::Cec);
+        if level == 0 {
+            self.trim = Some(100);
+        }
+        self.trim_muted = false;
+        muted || level == 0
+    }
+
     /// Apply a volume command (`up`, `down`, `mute`, `unmute`, 0–100) to the
     /// player's own volume.
     fn change_player_volume(&mut self, kind: VolumeKind, cmd: &str) -> Result<(), PlayerError> {
@@ -961,6 +973,18 @@ impl Player {
         // device takes; a step is still tried on CEC first, to notice when
         // one does again.
         let standing_in = target.is_none() && self.volume_auto && cec_set_up;
+        if cec
+            && self.volume_kind() == VolumeKind::Cec
+            && matches!(cmd, "up" | "mute" | "unmute")
+            && self.state.lock().unwrap().hear_again()
+        {
+            tracing::info!("the player's own volume was silent: it is not any more");
+            self.apply_player_volume().await;
+            if cmd != "up" {
+                self.show_player_volume().await;
+                return Ok(());
+            }
+        }
         if cec && let Some(c) = step {
             let power = self.power.clone();
             let r = tokio::task::spawn_blocking(move || power.volume_blocking(c))
@@ -1934,6 +1958,11 @@ mod tests {
         assert_eq!(st.player_volume(VolumeKind::Cec), (95, true));
         st.change_player_volume(VolumeKind::Cec, "up").unwrap();
         assert_eq!(st.player_volume(VolumeKind::Cec), (100, false));
+        assert!(!st.hear_again());
+        st.change_player_volume(VolumeKind::Cec, "mute").unwrap();
+        assert!(st.hear_again() && st.player_volume(VolumeKind::Cec) == (100, false));
+        st.change_player_volume(VolumeKind::Cec, "0").unwrap();
+        assert!(st.hear_again() && st.player_volume(VolumeKind::Cec) == (100, false));
         assert_eq!(st.player_volume(VolumeKind::Software), (30, false));
         st.change_player_volume(VolumeKind::Software, "42").unwrap();
         assert_eq!((st.volume, st.trim), (Some(42), Some(100)));

@@ -244,6 +244,8 @@ data class VolumeInfo(
 ) {
     /** Whether volume commands do anything. */
     val adjustable: Boolean get() = kind == "cec" || kind == "software"
+    /** Whether the player itself is mute: with CEC, whatever the TV's volume. */
+    val silent: Boolean get() = muted || player?.muted == true
     /** Whether the player's own gain is the volume (so [level] is known). */
     val software: Boolean get() = kind == "software"
 }

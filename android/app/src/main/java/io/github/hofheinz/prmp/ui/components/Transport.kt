@@ -267,11 +267,11 @@ fun VolumeButtons(vol: VolumeInfo, z: TransportSizes) {
         TransportButton(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") })
         TransportButton(
             Icons.AutoMirrored.Filled.VolumeOff,
-            stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
+            stringResource(if (vol.silent) R.string.action_unmute else R.string.action_mute),
             z.other,
             z.otherIcon,
             { repo.volume("mute") },
-            tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            tint = if (vol.silent) MaterialTheme.colorScheme.primary else Color.Unspecified,
         )
         if (vol.software && vol.level != null) Text(stringResource(R.string.volume_level, vol.level), style = MaterialTheme.typography.labelMedium)
         TransportButton(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") })

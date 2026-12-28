@@ -1,12 +1,16 @@
 package io.github.hofheinz.prmp.ui.photos
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,12 +22,16 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
@@ -46,16 +55,17 @@ import io.github.hofheinz.prmp.ui.components.LoadBox
 import io.github.hofheinz.prmp.ui.components.SectionTitle
 import io.github.hofheinz.prmp.ui.components.SettingRow
 import io.github.hofheinz.prmp.ui.components.SwitchSetting
-import io.github.hofheinz.prmp.ui.components.TransportButton
-import io.github.hofheinz.prmp.ui.components.TransportSizes
 import io.github.hofheinz.prmp.ui.plural
 
-/** The slideshow on the TV: the photo there now, and what can be done with it. */
+/**
+ * The slideshow on the TV, at the top of a screen: the photo there now, and
+ * what can be done with it. Going back and forth and pausing have a row of
+ * their own; what is rarely wanted is out of the way above.
+ */
 @Composable
 fun SlideshowBar(show: Overlay, modifier: Modifier = Modifier) {
-    val repo = LocalContext.current.app.repository
     Surface(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 3.dp) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp)) {
+        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PhotoImage(show.photo, 240, Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)))
                 Column(Modifier.weight(1f)) {
@@ -68,9 +78,13 @@ fun SlideshowBar(show: Overlay, modifier: Modifier = Modifier) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val repo = LocalContext.current.app.repository
+                IconToggleButton(show.shuffle, onCheckedChange = { on -> repo.command { changeSlideshow(shuffle = on) } }) {
+                    Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle))
+                }
                 IconButton(onClick = { repo.command { closeOverlay() } }) { Icon(Icons.Filled.Close, stringResource(R.string.slideshow_close)) }
             }
-            SlideshowButtons(show, TransportSizes.Compact.scaled(0.75f), Modifier.align(Alignment.CenterHorizontally))
+            SlideshowButtons(show, height = 56.dp, iconSize = 32.dp, Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -83,46 +97,78 @@ private fun slideshowTitle(show: Overlay): String = show.title.ifEmpty { stringR
 @Composable
 private fun position(show: Overlay): String = stringResource(R.string.photos_position, show.index + 1, show.count)
 
+/**
+ * Back, pause and on: as wide as there is room and well apart, for whoever
+ * looks at the TV and not at the phone.
+ */
 @Composable
-private fun SlideshowButtons(show: Overlay, z: TransportSizes, modifier: Modifier = Modifier) {
+private fun SlideshowButtons(show: Overlay, height: Dp, iconSize: Dp, modifier: Modifier = Modifier) {
     val repo = LocalContext.current.app.repository
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconToggleButton(show.shuffle, onCheckedChange = { on -> repo.command { changeSlideshow(shuffle = on) } }) {
-            Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle), Modifier.size(z.otherIcon))
+    Row(modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        val size = Modifier.weight(1f).height(height)
+        val shape = RoundedCornerShape(20.dp)
+        FilledTonalIconButton({ repo.command { changeSlideshow(step = -1) } }, size, shape = shape) {
+            Icon(Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), Modifier.size(iconSize))
         }
-        TransportButton(Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), z.skip, z.skipIcon, { repo.command { changeSlideshow(step = -1) } })
-        TransportButton(
-            if (show.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-            stringResource(if (show.paused) R.string.slideshow_continue else R.string.action_pause),
-            z.play,
-            z.playIcon,
-            { repo.command { changeSlideshow(paused = !show.paused) } },
-        )
-        TransportButton(Icons.Filled.SkipNext, stringResource(R.string.action_next), z.skip, z.skipIcon, { repo.command { changeSlideshow(step = 1) } })
+        FilledIconButton({ repo.command { changeSlideshow(paused = !show.paused) } }, size, shape = shape) {
+            Icon(
+                if (show.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                stringResource(if (show.paused) R.string.slideshow_continue else R.string.action_pause),
+                Modifier.size(iconSize),
+            )
+        }
+        FilledTonalIconButton({ repo.command { changeSlideshow(step = 1) } }, size, shape = shape) {
+            Icon(Icons.Filled.SkipNext, stringResource(R.string.action_next), Modifier.size(iconSize))
+        }
     }
 }
 
 /** The slideshow in place of what plays, while nothing else does. */
 @Composable
 fun SlideshowNow(show: Overlay) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+        val photo = @Composable { m: Modifier -> PhotoImage(show.photo, 1080, m.fillMaxSize().clip(RoundedCornerShape(12.dp)), fill = false) }
+        // Landscape: the photo beside the controls, as for music.
+        if (maxWidth > maxHeight * 1.2f) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                photo(Modifier.weight(1f))
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) { SlideshowControls(show) }
+            }
+        } else {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                photo(Modifier.weight(1f, fill = false).widthIn(max = 720.dp))
+                Spacer(Modifier.height(16.dp))
+                SlideshowControls(show)
+            }
+        }
+    }
+}
+
+/** The names, the large buttons, and well below them shuffle and the end. */
+@Composable
+private fun SlideshowControls(show: Overlay) {
     val repo = LocalContext.current.app.repository
-    Column(
-        Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-    ) {
-        PhotoImage(show.photo, 1080, Modifier.weight(1f, fill = false).widthIn(max = 720.dp).fillMaxSize().clip(RoundedCornerShape(12.dp)), fill = false)
-        Text(slideshowTitle(show), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(
-            listOfNotNull(position(show), show.photo?.title).joinToString(" · "),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+    Text(slideshowTitle(show), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(
+        listOfNotNull(position(show), show.photo?.title).joinToString(" · "),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    SlideshowButtons(show, height = 88.dp, iconSize = 44.dp, Modifier.padding(top = 20.dp, bottom = 24.dp))
+    Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(
+            show.shuffle,
+            onClick = { repo.command { changeSlideshow(shuffle = !show.shuffle) } },
+            label = { Text(stringResource(R.string.action_shuffle)) },
+            leadingIcon = { Icon(Icons.Filled.Shuffle, null, Modifier.size(18.dp)) },
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SlideshowButtons(show, TransportSizes.Compact)
-            IconButton(onClick = { repo.command { closeOverlay() } }) { Icon(Icons.Filled.Close, stringResource(R.string.slideshow_close)) }
+        TextButton(onClick = { repo.command { closeOverlay() } }) {
+            Icon(Icons.Filled.Close, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.slideshow_close))
         }
     }
 }

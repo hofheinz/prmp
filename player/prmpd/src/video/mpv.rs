@@ -410,6 +410,13 @@ pub struct State {
     /// after the time an ad would take ([`State::waits`]).
     #[serde(skip)]
     pub waits_until: Option<Instant>,
+    /// How often mpv could not open the sound device: it then drops the
+    /// sound track and plays on without ([`Mpv::keep_sound`]).
+    #[serde(skip)]
+    pub sound_lost: u32,
+    /// The sound track last chosen.
+    #[serde(skip)]
+    pub sound_track: Option<i64>,
     #[serde(skip)]
     pub position_at: Option<Instant>,
     /// `end-file` reason: eof, stop, quit, error, …
@@ -576,6 +583,8 @@ pub struct Mpv {
     child: Mutex<Option<tokio::process::Child>>,
     /// Bumped by [`Mpv::reopen_audio_soon`]: only the last of a burst acts.
     audio_reopen: AtomicU64,
+    /// Bumped when someone chooses a sound track, or none.
+    audio_chosen: AtomicU64,
     /// Audio outputs reopened (`ao-reload`) so far.
     audio_reloads: AtomicU64,
     /// One change of pause, picture or audio output at a time: each looks
@@ -663,6 +672,20 @@ impl Overlay {
 
 /// The id of mpv's bitmap overlay for a page covering the picture.
 pub const PICTURE_OVERLAY: u64 = 46;
+
+/// mpv says this when it cannot open the sound device.
+const SOUND_LOST: &str = "Could not open/initialize audio device";
+
+/// After this long each, the sound device is tried again.
+const SOUND_AGAIN: [Duration; 7] = [
+    Duration::from_millis(700),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+];
 
 /// How long after a jump or track change the audio device is reopened
 /// (long enough for mpv to have restarted playback, and to collect bursts).
@@ -852,7 +875,10 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
                         })
                         .collect()
                 })
-                .unwrap_or_default()
+                .unwrap_or_default();
+            if let Some(t) = st.tracks.iter().find(|t| t.kind == "audio" && t.selected) {
+                st.sound_track = Some(t.id);
+            }
         }
         "chapter-list" => {
             st.chapters = data
@@ -961,6 +987,10 @@ async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>, n
         }
         if let Some(wait) = hook_waits(&l) {
             st.waits_until = Some(Instant::now() + wait);
+            news.notify_one();
+        }
+        if l.contains(SOUND_LOST) {
+            st.sound_lost += 1;
             news.notify_one();
         }
         // Once it plays, a damaged stream can make the decoder complain many
@@ -1082,6 +1112,7 @@ impl Mpv {
             child: Mutex::new(Some(child)),
             readers: Mutex::new(readers),
             audio_reopen: AtomicU64::new(0),
+            audio_chosen: AtomicU64::new(0),
             audio_reloads: AtomicU64::new(0),
             ctl: tokio::sync::Mutex::new(()),
             last_vid: Mutex::new(None),
@@ -1155,8 +1186,10 @@ impl Mpv {
         if mpv.forced_subs.is_some() || mpv.accessible_audio.is_some() {
             tokio::spawn(mpv.clone().tracks_at_start());
         }
+        tokio::spawn(mpv.clone().keep_sound());
         if spec.window {
             tokio::spawn(mpv.clone().report_decoder());
+            tokio::spawn(mpv.clone().report_sound());
             if spec.black_bars {
                 tokio::spawn(mpv.clone().remove_black_bars(false));
             }
@@ -1298,6 +1331,83 @@ impl Mpv {
             None => String::new(),
         };
         tracing::info!("video: {line}{how}");
+    }
+
+    /// Log once where the sound goes.
+    async fn report_sound(self: Arc<Self>) {
+        let playing = |s: &State| s.end.is_some() || s.restarts > 0;
+        if !self.wait_for(Duration::from_secs(120), playing).await || self.has_exited() {
+            return;
+        }
+        // The device is opened with the first sound decoded.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let get = async |p: &str| self.command(json!(["get_property", p])).await.unwrap_or_default();
+        let (out, params) = (get("current-ao").await, get("audio-out-params").await);
+        let text = |v: &Value| v.as_str().unwrap_or("?").to_string();
+        match out.as_str() {
+            Some(ao) => tracing::info!(
+                "sound: {ao}, {} {} {} Hz",
+                text(&params["format"]),
+                text(&params["channels"]),
+                params["samplerate"]
+            ),
+            None if self.state().tracks.iter().any(|t| t.kind == "audio") => {
+                tracing::info!("sound: none (switched off, or no device)")
+            }
+            None => tracing::debug!("sound: the video has none"),
+        }
+    }
+
+    /// Someone chooses the sound track, or none.
+    pub fn choosing_audio(&self) {
+        self.audio_chosen.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// If mpv cannot open the sound device, say because the TV's HDMI link
+    /// is just coming back, it lets go of the sound track and plays on:
+    /// silent until the end, whatever is done to the volume. The track is
+    /// chosen again, which opens the device, after a moment and a few times
+    /// more.
+    async fn keep_sound(self: Arc<Self>) {
+        let mut seen = 0;
+        loop {
+            if !self.wait_for(Duration::MAX, |s| s.end.is_some() || s.sound_lost > seen).await || self.has_exited() {
+                return;
+            }
+            if self.state().sound_lost <= seen {
+                return; // the end
+            }
+            let chosen = self.audio_chosen.load(Ordering::SeqCst);
+            let mut back = false;
+            for wait in SOUND_AGAIN {
+                tokio::time::sleep(wait).await;
+                let st = self.state();
+                if self.has_exited() {
+                    return;
+                }
+                if self.audio_chosen.load(Ordering::SeqCst) != chosen {
+                    break;
+                }
+                let audio: Vec<_> = st.tracks.iter().filter(|t| t.kind == "audio").collect();
+                let before = audio.iter().find(|t| Some(t.id) == st.sound_track);
+                let Some(t) = before.or(audio.first()) else { continue };
+                if !audio.iter().any(|t| t.selected) {
+                    let _ = self.set("aid", json!(t.id)).await;
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                let open = self.command(json!(["get_property", "current-ao"])).await.is_ok_and(|v| v.is_string());
+                if open && self.state().sound_lost == st.sound_lost {
+                    back = true;
+                    break;
+                }
+            }
+            if back {
+                tracing::info!("the sound device could not be opened; it can be now, and the sound is back");
+            } else if self.audio_chosen.load(Ordering::SeqCst) == chosen {
+                tracing::warn!("no sound: mpv cannot open the sound device (see the mpv: lines above)");
+            }
+            seen = self.state().sound_lost;
+        }
     }
 
     /// The display mode and profiles mpv shows this video with.
@@ -2680,6 +2790,40 @@ mod tests {
             mpv.quit().await;
             mpv.wait().await;
         }
+    }
+
+    /// A sound device that cannot be opened at the start, and can be soon
+    /// after: mpv has let go of the sound by then.
+    #[tokio::test]
+    async fn real_mpv_sound_comes_back() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("sound.mkv");
+        let st = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=25"])
+            .args(["-f", "lavfi", "-i", "sine=f=440", "-t", "30", "-c:v", "mpeg4", "-c:a", "aac"])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let spec = test_spec(dir.path(), clip, &["--vo=null", "--audio-device=alsa/hw:CARD=nothere"]);
+        let mpv = Mpv::start(&spec).await.unwrap();
+        until(&mpv, "no sound", |s| s.sound_lost > 0).await;
+        // (`until` has looked at a state that may still name the track.)
+        until(&mpv, "let go", |s| s.started && !s.tracks.iter().any(|t| t.kind == "audio" && t.selected)).await;
+        mpv.set("audio-device", json!("null")).await.unwrap();
+        mpv.set("ao", json!("null")).await.unwrap();
+        until(&mpv, "sound", |s| s.tracks.iter().any(|t| t.kind == "audio" && t.selected)).await;
+        // Switched off by someone, it stays off.
+        mpv.choosing_audio();
+        mpv.set("aid", json!("no")).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(!mpv.state().tracks.iter().any(|t| t.kind == "audio" && t.selected));
+        mpv.quit().await;
+        mpv.wait().await;
     }
 
     #[test]

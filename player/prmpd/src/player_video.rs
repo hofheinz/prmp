@@ -577,6 +577,7 @@ impl Player {
         let a = self.active_video().ok_or_else(no_video)?;
         let err = |e: crate::video::mpv::MpvError| PlayerError::Video(e.to_string());
         if let Some(t) = audio {
+            a.mpv.choosing_audio();
             a.mpv.set("aid", t.property()).await.map_err(err)?;
             // Only forced subtitles: those for the new language.
             if sub.is_none() {

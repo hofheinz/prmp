@@ -11,6 +11,7 @@ Until the player has answered once, the app shows only [Now playing](now-playing
 ## No sound
 - Is the TV switched on, and is it on the right HDMI input? The player sends the sound over HDMI.
 - Check the volume on the soundbar and the TV, not only in the app.
+- If the mute button in the app is highlighted, the player itself is muted. Press it, or louder.
 - After switching [5.1 surround](surround) on or off, the soundbar sometimes needs a few seconds.
 
 ## The TV does not switch on, or the volume buttons do nothing

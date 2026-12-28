@@ -726,8 +726,8 @@ path = "/srv/photos"
 - The `prmp` user (or yours, if prmpd runs as your own user) needs to read
   the folder. prmpd scans it at the start and whenever something changes in
   it. A folder that is another disk or comes over the network may not say
-  when it changes; then **Rescan** in the app or `prmpctl rescan photos`
-  helps.
+  when it changes; then **Look for new photos** (in the menu of the app's
+  Photos tab) or `prmpctl rescan photos` helps.
 - prmpd never changes a photo or its folder. Albums are small text files in a
   folder of their own, `albums` in the metadata folder, or `[photos] albums`;
   [PHOTO-ALBUMS.md](../docs/PHOTO-ALBUMS.md) describes them, for other

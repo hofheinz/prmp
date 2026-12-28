@@ -743,6 +743,11 @@ picture (`video/picture.rs`), then hands over display and sound. The options:
   in place, as after a jump, the Pi's HDMI driver can lose step with the
   receiver, heard as noise and gaps. So prmpd has mpv reopen the output 0.7 s
   after the last jump or change of track, and before going on after a pause.
+  An mpv that cannot open the sound device, say because the TV's HDMI link is
+  just coming back, lets go of the sound track and plays on in silence. prmpd
+  chooses the track again after 0.7 s and then at growing distances for a
+  minute, which opens the device (`Mpv::keep_sound`); the log says so, and where
+  the sound of every video goes.
 - **Black bars** are measured with ffmpeg's `cropdetect` and cut away once three
   looks, 2 s apart, agree on a usual format. That works only for pictures
   decoded in software.
@@ -1316,7 +1321,10 @@ of the volume. The settings: INSTALL.md, "Switching the TV off and on".
   released at once: with a second in between, steps were lost (HISTORY "M0 test
   results"). Keys go to the TV, which passes them on to its soundbar; if it
   does not acknowledge them, to the soundbar; if neither does, they change the
-  player's own volume until one of them answers.
+  player's own volume until one of them answers. The player's own volume (the
+  app's volume keys can change it with CEC, too) lies under the TV's: if it is
+  mute or at 0, the TV has nothing to make louder. So louder and mute, meant for
+  the TV, first make the player heard again.
 - **The volume on the TV** is a card over videos, web pages and information
   pages. The device that took the key is asked for its level. Many refuse; the
   card then says only which way it went. Whether the TV shows a bar of its own

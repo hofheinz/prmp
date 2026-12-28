@@ -111,6 +111,7 @@ other document. A new version's record goes before the last chapter.
 - [1.0.5](#105-the-cookie-file-for-youtube) The cookie file for YouTube
 - [1.0.6](#106-how-long-it-rains) How long it rains
 - [1.1.0](#110-photos) Photos
+- [1.1.1](#111-sound-that-comes-back-larger-buttons-for-the-slideshow) Sound that comes back, larger buttons for the slideshow
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5944,6 +5945,40 @@ as the next photo is read while one is on the TV.
 files from real phones (10 bits, HDR); the upload in the background on a real phone.
 Shown and operated were made-up photos in a virtual machine with a screen and a remote
 control, before and after a TV channel.
+
+## 1.1.1 Sound that comes back, larger buttons for the slideshow
+
+*Why*: live TV started after an album was silent, and nothing in the app or on the
+remote brought the sound back. And the slideshow's buttons were small and close
+together, hard to hit for someone who looks at the TV.
+
+*Changed*:
+
+- What made the TV silent is not certain; nothing in a slideshow touches the volume.
+  Two faults were found that both look like this, and both are gone:
+  - **mpv without a sound device.** If mpv cannot open the device when it starts, it
+    lets go of the sound track and plays on, silent until its end; louder and mute then
+    do nothing. That can happen when the HDMI link is not up again at that moment, as
+    after a change of the display mode, which a slideshow makes likelier. prmpd now
+    notices, and chooses the track again until the device opens.
+  - **The player's own volume under the TV's.** With HDMI-CEC the player has a volume
+    of its own, which the phone's volume keys can be set to change. Muted there, the
+    TV's volume could not make it heard, and the app did not show it. Louder and mute
+    now end that first, and the app's mute button shows it.
+- The log says for every video where the sound goes ("sound: alsa, …" or "sound: none").
+- The buttons of the slideshow in the app: previous, pause and next are three large
+  areas, 20 dp apart, over the whole width. Shuffle and close are away from them. On a
+  phone on its side the photo is beside the buttons.
+
+*Considered*:
+
+- `ao-reload` for the lost sound: mpv has already dropped the track by then, and the
+  command does nothing.
+- A swipe over the photo for the next one: cannot be seen, and is not needed with
+  buttons of this size.
+
+*Not tried*: the case itself on a TV. A test starts the real mpv with a sound device
+that does not exist and gives it one later.
 
 ## The configuration file's format, version by version
 

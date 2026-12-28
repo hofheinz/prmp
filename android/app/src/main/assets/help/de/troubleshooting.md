@@ -11,6 +11,7 @@ Bis der Player zum ersten Mal geantwortet hat, zeigt die App nur [Läuft gerade]
 ## Kein Ton
 - Ist der Fernseher eingeschaltet und auf den richtigen HDMI-Eingang gestellt? Der Player sendet den Ton per HDMI.
 - Prüfe die Lautstärke an Soundbar und Fernseher, nicht nur in der App.
+- Ist die Stumm-Schaltfläche in der App hervorgehoben, ist der Player selbst stumm. Drücke darauf oder auf Lauter.
 - Schaltest du den [Raumklang](surround) ein oder aus, braucht die Soundbar manchmal einige Sekunden.
 
 ## Der Fernseher schaltet sich nicht ein, oder die Lautstärke ändert sich nicht
