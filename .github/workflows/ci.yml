@@ -90,7 +90,9 @@ jobs:
             apk add alpine-sdk git
             git config --global --add safe.directory "*"
             abuild-keygen -a -n
-            cp /root/.abuild/*.rsa.pub /etc/apk/keys/
+            for k in /root/.abuild/*.rsa.pub /root/.config/abuild/*.rsa.pub; do
+              if [ -f "$k" ]; then cp "$k" /etc/apk/keys/; fi
+            done
             make apk ABUILD_FLAGS=-F
             chown -R "$OWNER" dist'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
