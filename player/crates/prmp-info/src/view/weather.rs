@@ -8,7 +8,7 @@ use crate::map::{self, Taken, View};
 use crate::page::{Data, Item, Place};
 use crate::text::{Stamp, stamp};
 use crate::theme::{self, ACCENT, FAINT, INK, LINE, RAIN, RAISED, SOFT, SUN};
-use crate::weather::{Hour, Outlook, Radar, Warning, Weather, describe, strength};
+use crate::weather::{DRY, End, Hour, Outlook, Radar, Warning, Weather, describe, strength};
 use std::sync::Arc;
 use tiny_skia::PathBuilder;
 
@@ -216,6 +216,15 @@ impl Known<'_> {
     fn local(&self, d: &Drawing, t: i64) -> Stamp {
         if self.same_zone { d.look.local(t) } else { stamp(t, self.w.offset) }
     }
+
+    /// "15:30", with the day of the week if it is not today: "Mon 15:30".
+    fn time_on(&self, d: &Drawing, t: i64) -> String {
+        let (lang, s) = (d.look.lang, self.local(d, t));
+        if s.date == self.local(d, d.look.now).date {
+            return lang.time(&s);
+        }
+        format!("{} {}", lang.weekday_short(&s), lang.time(&s))
+    }
 }
 
 fn known<'a>(d: &Drawing, place: &'a Place, data: &'a Data) -> Option<Known<'a>> {
@@ -283,6 +292,7 @@ pub(crate) fn full(d: &mut Drawing, r: Rect, item: &Item, data: &Data, view: usi
         }
         2 => {
             if let Some(rd) = k.radar {
+                let rain = outlook(d, &k);
                 radar_map(d, r, theme::RADIUS, place, rd, ZOOMS[step.min(ZOOMS.len() - 1)], 25.0);
                 let r2 = Rect::new(r.right() - 474.0, r.y + 14.0, 460.0, 78.0);
                 // The legend is part of the still picture below the map;
@@ -292,8 +302,7 @@ pub(crate) fn full(d: &mut Drawing, r: Rect, item: &Item, data: &Data, view: usi
                     let at = Rect::new(r2.x - r.x, r2.y - r.y, r2.w, r2.h);
                     scale(&mut m.over, at, lang);
                     map::scale_bar(&mut m.over, &v, m.rect.w - 24.0, m.rect.h - 44.0);
-                    if let Some(o) = rd.outlook(place.lat, place.lon, d.look.now) {
-                        let t = outlook(d.look.lang, o, &|t| d.look.lang.time(&d.look.local(t)));
+                    if let Some(RainWords { long: t, .. }) = rain {
                         let s = theme::semi(28.0);
                         let w = s.width(&t) + 76.0;
                         let b = Rect::new(18.0, m.rect.h - 92.0, w, 54.0);
@@ -312,14 +321,67 @@ pub(crate) fn full(d: &mut Drawing, r: Rect, item: &Item, data: &Data, view: usi
     }
 }
 
-/// "Rain from 18:25" and the like.
-fn outlook(lang: Lang, o: Outlook, time: &dyn Fn(i64) -> String) -> String {
-    match o {
-        Outlook::Dry => lang.pick("No rain in the next two hours", "In den nächsten zwei Stunden trocken").to_owned(),
-        Outlook::From(t) => format!("{} {}", lang.pick("Rain from", "Regen ab"), time(t)),
-        Outlook::Until(t) => format!("{} {}", lang.pick("Rain until", "Regen bis"), time(t)),
-        Outlook::On => lang.pick("Rain goes on", "Weiter Regen").to_owned(),
+/// The rain of the next hours in words.
+struct RainWords {
+    /// No rain in the next two hours.
+    dry: bool,
+    /// "Rain from 18:25 to 19:10, again from 19:50".
+    long: String,
+    /// "Rain 18:25 – 19:10".
+    short: String,
+}
+
+impl RainWords {
+    /// The long form, if [`line_of`] need not cut it.
+    fn fitting(&self, s: &Style, room: f32) -> &str {
+        if shrink(s, &self.long, room) >= SMALLEST { &self.long } else { &self.short }
     }
+}
+
+/// The rain of the next hours in words; not known: `None`.
+fn outlook(d: &Drawing, k: &Known) -> Option<RainWords> {
+    let o = k.radar?.outlook(&k.w.hours, k.place.lat, k.place.lon, d.look.now)?;
+    let time = |t: i64| d.look.lang.time(&k.local(d, t));
+    Some(rain_words(d.look.lang, o, &time, &|t| k.time_on(d, t)))
+}
+
+/// `time` writes a time of the next hours, `time_on` one that may be on
+/// another day.
+fn rain_words(lang: Lang, o: Outlook, time: &dyn Fn(i64) -> String, time_on: &dyn Fn(i64) -> String) -> RainWords {
+    let Outlook::Rain { from, until, again } = o else {
+        let t = lang.pick("No rain in the next two hours", "In den nächsten zwei Stunden trocken").to_owned();
+        return RainWords { dry: true, short: t.clone(), long: t };
+    };
+    let end = match until {
+        End::At(t) => time(t),
+        End::About(t) => format!("{} {}", lang.pick("about", "etwa"), time_on(t)),
+        End::After(t) => format!("{} {}", lang.pick("at least", "mindestens"), time(t)),
+    };
+    let (rain, to) = (lang.pick("Rain", "Regen"), lang.pick("to", "bis"));
+    let (mut long, short) = match from {
+        None => {
+            let t = format!("{rain} {} {end}", lang.pick("until", "bis"));
+            (t.clone(), t)
+        }
+        Some(f) => {
+            let since = format!("{rain} {} {}", lang.pick("from", "ab"), time(f));
+            match until {
+                // So late that the radar says little of its length.
+                End::After(t) if t - f < DRY => (since.clone(), since),
+                End::After(_) => (format!("{rain} {} {} {to} {end}", lang.pick("from", "von"), time(f)), since),
+                _ => (
+                    format!("{rain} {} {} {to} {end}", lang.pick("from", "von"), time(f)),
+                    format!("{rain} {} – {end}", time(f)),
+                ),
+            }
+        }
+    };
+    match (again, until) {
+        (Some(a), _) => long += &format!("{} {}", lang.pick(", again from", ", wieder ab"), time(a)),
+        (None, End::At(_)) if from.is_none() => long += lang.pick(", then dry", ", dann trocken"),
+        _ => {}
+    }
+    RainWords { dry: false, long, short }
 }
 
 /// The weather now, in a card of its own.
@@ -346,11 +408,10 @@ fn now(d: &mut Drawing, r: Rect, k: &Known, age: &str) {
     let s = theme::semi(34.0);
     d.c.text_mid(r.x + 32.0, r.y + 284.0, &s.fit(describe(n.code, lang), r.w - 60.0), &s);
     let mut y = r.y + 328.0;
-    let rain = k.radar.and_then(|rd| rd.outlook(k.place.lat, k.place.lon, d.look.now));
-    if let Some(o) = rain {
-        let t = outlook(lang, o, &|t| lang.time(&k.local(d, t)));
+    if let Some(o) = outlook(d, k) {
         icons::mark(d.c, Mark::Drop, r.x + 42.0, y, 24.0, RAIN);
-        d.c.text_mid(r.x + 64.0, y, &t, &theme::medium(26.0).color(SOFT));
+        let s = theme::medium(26.0).color(SOFT);
+        line_of(d.c, r.x + 64.0, y, o.fitting(&s, r.w - 88.0), &s, r.w - 88.0);
     }
     y += 52.0;
     // Two columns of details.
@@ -858,14 +919,7 @@ fn level(l: u8) -> Color {
 /// From when until when a warning holds.
 fn span(d: &Drawing, k: &Known, w: &Warning) -> String {
     let lang = d.look.lang;
-    let today = k.local(d, d.look.now).date;
-    let at = |t: i64| {
-        let s = k.local(d, t);
-        match s.date - today {
-            0 => lang.time(&s),
-            _ => format!("{} {}", lang.weekday_short(&s), lang.time(&s)),
-        }
-    };
+    let at = |t: i64| k.time_on(d, t);
     match (w.from > d.look.now, w.until) {
         (true, Some(u)) => format!("{} – {}", at(w.from), at(u)),
         (true, None) => format!("{} {}", lang.pick("from", "ab"), at(w.from)),
@@ -960,10 +1014,8 @@ pub(crate) fn tile(d: &mut Drawing, r: Rect, item: &Item, data: &Data) {
         if let Some(w) = k.warnings.first() {
             lines.push((format!("! {}", w.event[lang as usize]), false));
         }
-        if let Some(o) =
-            k.radar.and_then(|rd| rd.outlook(place.lat, place.lon, d.look.now)).filter(|o| *o != Outlook::Dry)
-        {
-            lines.push((outlook(lang, o, &|t| lang.time(&k.local(d, t))), false));
+        if let Some(o) = outlook(d, &k).filter(|o| !o.dry) {
+            lines.push((o.fitting(&s2, room).to_owned(), false));
         } else if let Some(f) = n.feels {
             lines.push((format!("{} {}", lang.pick("Feels like", "Gefühlt"), lang.degrees(f)), false));
         }
@@ -1014,11 +1066,19 @@ pub(crate) fn tile(d: &mut Drawing, r: Rect, item: &Item, data: &Data) {
     }
 }
 
+/// How much smaller [`line_of`] may write a text.
+const SMALLEST: f32 = 0.76;
+
+/// How much smaller a text has to be for `room`, with a little to spare, as
+/// widths are not quite in step with the size.
+fn shrink(s: &Style, t: &str, room: f32) -> f32 {
+    0.98 * room / s.width(t)
+}
+
 /// A line of text, a little smaller if it is too long, cut if that is not
 /// enough.
 fn line_of(c: &mut Canvas, x: f32, y: f32, t: &str, s: &Style, room: f32) {
-    let size = s.size * (room / s.width(t)).clamp(0.76, 1.0);
-    let s = s.size(size);
+    let s = s.size(s.size * shrink(s, t, room).clamp(SMALLEST, 1.0));
     c.text_mid(x, y, &s.fit(t, room), &s);
 }
 
@@ -1059,5 +1119,39 @@ fn rows(d: &mut Drawing, r: Rect, k: &Known, n: usize) {
             d.c.fill_gradient(&p, (a, 0.0), (b, 0.0), &c);
         }
         d.c.text_mid(bar.1 + 16.0, y, &lang.degrees(q.max), &theme::bold(25.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rain_is_put_into_words() {
+        let time = |t: i64| format!("{}:{:02}", 18 + t / 3600, t % 3600 / 60);
+        let words = |lang, from: Option<i64>, until, again: Option<i64>| {
+            let w = rain_words(lang, Outlook::Rain { from, until, again }, &time, &|t| format!("Mo {}", time(t)));
+            assert!(!w.dry);
+            [w.long, w.short]
+        };
+        let de = |from, until, again| words(Lang::De, from, until, again);
+        let (at, soon) = (End::At(4200), Some(1500));
+        assert_eq!(de(soon, at, None), ["Regen von 18:25 bis 19:10", "Regen 18:25 – 19:10"]);
+        assert_eq!(de(soon, at, Some(6600)), ["Regen von 18:25 bis 19:10, wieder ab 19:50", "Regen 18:25 – 19:10"]);
+        let about = End::About(10_800);
+        assert_eq!(de(soon, about, None), ["Regen von 18:25 bis etwa Mo 21:00", "Regen 18:25 – etwa Mo 21:00"]);
+        let after = End::After(7200);
+        assert_eq!(de(soon, after, None), ["Regen von 18:25 bis mindestens 20:00", "Regen ab 18:25"]);
+        assert_eq!(de(Some(6300), after, None), ["Regen ab 19:45", "Regen ab 19:45"]);
+        assert_eq!(de(None, at, None), ["Regen bis 19:10, dann trocken", "Regen bis 19:10"]);
+        assert_eq!(de(None, at, Some(6600)), ["Regen bis 19:10, wieder ab 19:50", "Regen bis 19:10"]);
+        assert_eq!(de(None, after, None)[0], "Regen bis mindestens 20:00");
+        let en = |from, until, again| words(Lang::En, from, until, again);
+        assert_eq!(en(soon, at, None), ["Rain from 18:25 to 19:10", "Rain 18:25 – 19:10"]);
+        assert_eq!(en(soon, after, None)[1], "Rain from 18:25");
+        assert_eq!(en(None, at, None), ["Rain until 19:10, then dry", "Rain until 19:10"]);
+        assert_eq!(en(None, at, Some(6600))[0], "Rain until 19:10, again from 19:50");
+        assert_eq!(en(None, about, None)[0], "Rain until about Mo 21:00");
+        assert!(rain_words(Lang::En, Outlook::Dry, &time, &time).dry);
     }
 }

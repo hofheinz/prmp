@@ -26,6 +26,7 @@ A long press on the button in Now playing shows the pages in the app. On devices
 
 ## Weather
 - The **overview** has the weather now, a graph for the next hours and the next days. The line is the temperature, coloured from cold to warm. The bars are rain, or snow in white. Darker stripes are the nights. The small blue percentages are the chance of rain.
+- The **line about rain** under the weather now says when it will rain in the next two hours and for how long, for example “Rain from 16:10 to 16:45” or “Rain until 16:45, then dry”. The rain counts as over once it stays dry for at least 30 minutes; shorter breaks are included. If it goes on beyond the two hours of the radar, the end comes from the hourly forecast: “Rain until about 19:00”. This line needs the radar, so places without it do not have the line.
 - **The next days** shows the whole forecast as one graph, with the highest and lowest temperature, rain, hours of sunshine and the strongest gusts of each day.
 - The **rain radar** moves from the last hour to two hours ahead. It covers Germany and its surroundings; elsewhere this view is missing.
 - **Warnings** of the German Weather Service appear at the top while there are any. They exist for places in Germany.

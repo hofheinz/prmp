@@ -26,6 +26,7 @@ Langes Drücken auf die Schaltfläche in Läuft gerade zeigt die Seiten in der A
 
 ## Wetter
 - Der **Überblick** enthält das Wetter jetzt, eine Kurve für die nächsten Stunden und die nächsten Tage. Die Linie ist die Temperatur, von kalt bis warm eingefärbt. Die Balken sind Regen, in Weiß Schnee. Dunkle Streifen sind die Nächte. Die kleinen blauen Prozentzahlen sind die Regenwahrscheinlichkeit.
+- Die **Zeile zum Regen** unter dem Wetter jetzt sagt, wann es in den nächsten zwei Stunden regnet und wie lange, zum Beispiel „Regen von 16:10 bis 16:45“ oder „Regen bis 16:45, dann trocken“. Der Regen gilt als vorbei, wenn es danach mindestens 30 Minuten trocken bleibt; kürzere Pausen zählen mit. Dauert er länger als die zwei Stunden des Radars, stammt das Ende aus der stündlichen Vorhersage: „Regen bis etwa 19:00“. Die Zeile braucht das Radar und fehlt deshalb dort, wo es keines gibt.
 - **Die nächsten Tage** zeigt die ganze Vorhersage als eine Kurve, dazu für jeden Tag die höchste und niedrigste Temperatur, Regen, Sonnenstunden und die stärksten Böen.
 - Das **Regenradar** läuft von der letzten Stunde bis zwei Stunden voraus. Es reicht über Deutschland und Umgebung; anderswo fehlt diese Ansicht.
 - **Warnungen** des Deutschen Wetterdienstes stehen oben, solange welche gelten. Es gibt sie für Orte in Deutschland.

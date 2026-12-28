@@ -1215,6 +1215,13 @@ neither network nor screen, so all of that is tested with made-up answers.
   times are worked out from them. Its past hours are measured at the nearest
   station, which may stand on a mountain: values from more than 300 m above or
   below the place are replaced.
+- **How long it rains** comes from the radar's cells around the place
+  (`Radar::outlook`): from the first wet picture until it stays dry for 30
+  minutes, so a gap between two showers does not count as the end. If the rain is
+  still there in the radar's last pictures, the hourly forecast gives the end, in
+  the words "until about"; if the forecast does not know of the rain, it is "until
+  at least" the last picture. Narrow parts have a shorter form of the line rather
+  than one that is cut off.
 - **Football is as fast as its volunteers**: goals are typed in by hand. Between
   whole answers only the time of the last change is asked for. Two divisions
   that the database lacks are read from teletext (8.10), with names completed

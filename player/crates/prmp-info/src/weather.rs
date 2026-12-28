@@ -566,13 +566,32 @@ pub fn parse_radar(v: &Value) -> Result<Radar, Unreadable> {
 pub enum Outlook {
     /// None.
     Dry,
-    /// From this time.
-    From(i64),
-    /// It rains, until this time.
-    Until(i64),
-    /// It rains and goes on.
-    On,
+    /// Some. It is over once it stays dry for [`DRY`]; a shorter break is
+    /// a part of it.
+    Rain {
+        /// Its start; none: it rains now.
+        from: Option<i64>,
+        /// Its end.
+        until: End,
+        /// When it rains again, if the radar sees that far.
+        again: Option<i64>,
+    },
 }
+
+/// The end of rain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// By the radar.
+    At(i64),
+    /// After the radar's two hours: by the hourly forecast.
+    About(i64),
+    /// Not known. It still rains at this time, the radar's last.
+    After(i64),
+}
+
+/// How long it stays dry after rain, at least: 30 minutes. Time to go out,
+/// and not every gap between two showers.
+pub const DRY: i64 = 1800;
 
 impl Radar {
     /// The rain's strength in mm/h at a place, averaged over the cells
@@ -591,22 +610,48 @@ impl Radar {
         sum / 9.0
     }
 
-    /// Whether and when it rains at a place in the hours after `now`.
-    pub fn outlook(&self, lat: f64, lon: f64, now: i64) -> Option<Outlook> {
+    /// Whether, when and how long it rains at a place after `now`; `hours`
+    /// is the forecast for the time after the radar's.
+    pub fn outlook(&self, hours: &[Hour], lat: f64, lon: f64, now: i64) -> Option<Outlook> {
         let p = map::grid(lat, lon);
+        // From the picture of now on: the last one before it, if it is fresh.
+        let current = self.frames.iter().map(|f| f.t).filter(|t| *t <= now).max().unwrap_or(now).max(now - 420);
         let ahead: Vec<(i64, bool)> =
-            self.frames.iter().filter(|f| f.t > now - 420).map(|f| (f.t, self.rain_at(f, p) >= 0.1)).collect();
+            self.frames.iter().filter(|f| f.t >= current).map(|f| (f.t, self.rain_at(f, p) >= 0.1)).collect();
         // Fresh pictures and at least an hour of forecast.
-        let (first, last) = (ahead.first()?, ahead.last()?);
-        if last.0 < now + 3000 || first.0 > now + 900 {
+        let (first, last) = (ahead.first()?.0, ahead.last()?.0);
+        if last < now + 3000 || first > now + 900 {
             return None;
         }
-        Some(match (first.1, ahead.iter().find(|a| a.1 != first.1)) {
-            (false, None) => Outlook::Dry,
-            (false, Some(a)) => Outlook::From(a.0),
-            (true, None) => Outlook::On,
-            (true, Some(a)) => Outlook::Until(a.0),
-        })
+        let wet: Vec<i64> = ahead.iter().filter(|a| a.1).map(|a| a.0).collect();
+        let Some(&start) = wet.first() else { return Some(Outlook::Dry) };
+        // Dry from the picture after `t`.
+        let dry_from = |t: i64| ahead.iter().map(|a| a.0).find(|a| *a > t);
+        let gap = wet.windows(2).find_map(|w| dry_from(w[0]).filter(|d| w[1] - d >= DRY).map(|d| (d, w[1])));
+        let (until, again) = match gap {
+            Some((end, next)) => (End::At(end), Some(next)),
+            None => (end(dry_from(wet[wet.len() - 1]), last, hours), None),
+        };
+        Some(Outlook::Rain { from: (start > first).then_some(start), until, again })
+    }
+}
+
+/// The end of rain by the radar, whose last picture is `last`: it is dry from
+/// `dry` on, or still wet; the forecast's `hours` tell what comes then.
+fn end(dry: Option<i64>, last: i64, hours: &[Hour]) -> End {
+    if let Some(t) = dry.filter(|t| last - t >= DRY) {
+        return End::At(t);
+    }
+    // An hour that is mostly before the last picture may have been wet only
+    // by the rain that is over.
+    let least = if dry.is_some() { DRY } else { 1 };
+    let after = hours.iter().skip_while(|h| h.t - last < least);
+    match (after.take_while(|h| h.rain >= 0.1).last(), dry) {
+        // It ends with the last of the wet hours, if the forecast goes on.
+        (Some(h), _) if hours.last().is_some_and(|l| l.t > h.t) => End::About(h.t),
+        (None, Some(t)) => End::At(t),
+        // The forecast does not know of this rain.
+        _ => End::After(last),
     }
 }
 
@@ -776,20 +821,74 @@ pub(crate) mod tests {
         let r = pictures(&rain);
         assert_eq!((r.width, r.height, r.frames.len()), (5, 5, 13));
         assert!(!r.frames[0].forecast && r.frames[1].forecast);
-        assert_eq!(r.outlook(50.0, 10.0, now), Some(Outlook::Dry));
+        assert_eq!(r.outlook(&[], 50.0, 10.0, now), Some(Outlook::Dry));
         rain[4..].fill(10); // 1.2 mm/h
         let r = pictures(&rain);
-        assert_eq!(r.outlook(50.0, 10.0, now), Some(Outlook::From(now + 1200)));
+        let until = End::After(now + 3600);
+        let from = Some(now + 1200);
+        assert_eq!(r.outlook(&[], 50.0, 10.0, now), Some(Outlook::Rain { from, until, again: None }));
         assert!((r.rain_at(&r.frames[5], p) - 1.2).abs() < 0.05);
         rain[..4].fill(10);
-        assert_eq!(pictures(&rain).outlook(50.0, 10.0, now), Some(Outlook::On));
-        rain[6..].fill(0);
-        assert_eq!(pictures(&rain).outlook(50.0, 10.0, now), Some(Outlook::Until(now + 1800)));
+        assert_eq!(
+            pictures(&rain).outlook(&[], 50.0, 10.0, now),
+            Some(Outlook::Rain { from: None, until, again: None })
+        );
         // Pictures of this morning say nothing about now.
-        assert_eq!(pictures(&rain).outlook(50.0, 10.0, now + 7200), None);
+        assert_eq!(pictures(&rain).outlook(&[], 50.0, 10.0, now + 7200), None);
         let short = json!({"radar": [frame("2026-02-28T13:30:00+00:00", 1)], "bbox": [0, 0, 9, 9]});
         assert!(parse_radar(&short).is_err());
         assert!(parse_radar(&json!({"radar": []})).is_err());
+    }
+
+    #[test]
+    fn rain_ends_when_it_stays_dry() {
+        let p = map::grid(50.0, 10.0);
+        let now = 1_772_285_400; // 13:30 UTC
+        let min = |m: i64| now + m * 60;
+        // Two hours of pictures, wet in the ranges of minutes given; the
+        // hours after 14:00, 15:00, … with their mm.
+        let pictures = |wet: &[(i64, i64)]| {
+            let frames = (0..=24)
+                .map(|i| {
+                    let v = if wet.iter().any(|w| (w.0..w.1).contains(&(i * 5))) { level(1.0) } else { 0 };
+                    Frame { t: min(i * 5), forecast: i > 0, cells: vec![v; 25] }
+                })
+                .collect();
+            Radar { left: p.0 as usize - 2, top: p.1 as usize - 2, width: 5, height: 5, frames }
+        };
+        let ask = |wet: &[(i64, i64)], mm: &[f32]| {
+            let hours: Vec<Hour> = mm
+                .iter()
+                .enumerate()
+                .map(|(i, mm)| Hour { t: min(30 + i as i64 * 60), rain: *mm, ..Hour::default() })
+                .collect();
+            match pictures(wet).outlook(&hours, 50.0, 10.0, now) {
+                Some(Outlook::Rain { from, until, again }) => (from, until, again),
+                o => panic!("{o:?}"),
+            }
+        };
+        // A shower to come, and one now, with a break too short to count.
+        assert_eq!(ask(&[(20, 45)], &[]), (Some(min(20)), End::At(min(45)), None));
+        assert_eq!(ask(&[(0, 20), (45, 60)], &[]), (None, End::At(min(60)), None));
+        // Half an hour is time enough, until the next.
+        assert_eq!(ask(&[(0, 20), (50, 60)], &[]), (None, End::At(min(20)), Some(min(50))));
+        assert_eq!(ask(&[(10, 20), (60, 70), (110, 121)], &[]), (Some(min(10)), End::At(min(20)), Some(min(60))));
+        // Over by now (the pictures are of 13:30, 13:35, …).
+        let later = |f: i64| pictures(&[(0, 5), (60, 70)]).outlook(&[], 50.0, 10.0, now + f);
+        assert!(matches!(later(299), Some(Outlook::Rain { from: None, .. })));
+        assert!(matches!(later(300), Some(Outlook::Rain { from: Some(_), .. })));
+        // Longer than the pictures (until 15:30): by the hours, until 18:00.
+        let wet = [0.4, 1.0, 1.0, 0.8, 0.1, 0.0, 2.0];
+        assert_eq!(ask(&[(0, 121)], &wet), (None, End::About(min(270)), None));
+        assert_eq!(ask(&[(60, 121)], &wet), (Some(min(60)), End::About(min(270)), None));
+        // Dry for the last ten minutes only, and the forecast says more.
+        assert_eq!(ask(&[(0, 110)], &wet), (None, End::About(min(270)), None));
+        assert_eq!(ask(&[(0, 110)], &[0.4, 1.0, 0.0, 0.0]), (None, End::At(min(110)), None));
+        // Dry for half an hour: what comes later is another rain.
+        assert_eq!(ask(&[(0, 90)], &wet), (None, End::At(min(90)), None));
+        // The forecast does not know of the rain, or ends in it.
+        assert_eq!(ask(&[(0, 121)], &[0.0; 9]), (None, End::After(min(120)), None));
+        assert_eq!(ask(&[(0, 121)], &[1.0; 4]), (None, End::After(min(120)), None));
     }
 
     #[test]

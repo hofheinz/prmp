@@ -109,6 +109,7 @@ other document. A new version's record goes before the last chapter.
 - [1.0.3](#103-mpv-042-and-alpine-edge-only) mpv 0.42, and Alpine edge only
 - [1.0.4](#104-until-an-online-video-starts) Until an online video starts
 - [1.0.5](#105-the-cookie-file-for-youtube) The cookie file for YouTube
+- [1.0.6](#106-how-long-it-rains) How long it rains
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5859,6 +5860,38 @@ needed.
 
 *Not tried*: real YouTube, which cannot be reached from where this was built. A
 made-up site asked the questions, with yt-dlp's own words.
+
+## 1.0.6 How long it rains
+
+*Why*: the weather page said when rain starts ("Rain from 16:10") or stops
+("Rain until 16:45"), each up to the next change in the radar's pictures. It did
+not say how long a coming rain lasts, and a break of five minutes counted as its
+end.
+
+*Changed*:
+
+- The line names start and end: "Rain from 16:10 to 16:45", "Rain until 16:45,
+  then dry", and the next rain if the radar sees one: "Rain until 16:20, again from
+  17:05".
+- The end is where it stays dry for at least 30 minutes. Shorter breaks are part of
+  the rain.
+- Rain that goes on beyond the radar's two hours ends by the hourly forecast, in the
+  words "until about 19:00". Before, the line said "Rain goes on".
+- What the radar shows for now is its latest picture. For up to two minutes after a
+  new one the picture before still counted.
+- Lines of text that are made a little smaller to fit are no longer cut at the last
+  letters all the same.
+
+*Considered*:
+
+- A small graph of the rain's strength for the two hours: more to look at, but the
+  question from the sofa is whether to go now or later, and a time answers that.
+- The duration ("35 minutes of rain"): one would have to add it to the clock.
+- The hourly forecast alone where there is no radar: hours are too coarse for "from"
+  and "to", and the graph shows them already.
+
+*Not tried*: on a TV. The words and times were checked with the radar pictures and
+forecasts of twelve German places on a rainy day.
 
 ## The configuration file's format, version by version
 
