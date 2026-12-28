@@ -261,7 +261,13 @@ impl Player {
             if !st.started {
                 if !told && begun.elapsed() >= NO_SIGNAL {
                     told = true;
-                    tracing::warn!("TV: no picture from \"{name}\"");
+                    let why = match st.joining {
+                        0 => String::new(),
+                        n => format!(
+                            "; data come, but nothing the decoder can use ({n} messages; an encrypted channel?)"
+                        ),
+                    };
+                    tracing::warn!("TV: no picture from \"{name}\"{why}");
                     self.emit(json!({"type": "error", "code": "tv_no_signal", "channel": name, "message": format!("{name}: no signal")}));
                 }
                 if begun.elapsed() < NO_START {
@@ -270,6 +276,14 @@ impl Player {
             } else {
                 if started.get_or_insert_with(Instant::now).elapsed() >= WORKS && !still.any() {
                     self.tv_tries.store(0, Ordering::SeqCst);
+                }
+                // What someone sees as a stop, and the log could not say.
+                if let Some(d) = a.mpv.stood_still() {
+                    let after = started.map_or(0, |t| t.elapsed().as_secs());
+                    tracing::info!(
+                        "TV: \"{name}\" stood still for {:.1} s, {after} s after it came: a gap in what the source sent",
+                        d.as_secs_f64()
+                    );
                 }
                 let seen = self.keys_seen.load(Ordering::Relaxed);
                 if !still.any() {

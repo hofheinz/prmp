@@ -113,6 +113,7 @@ other document. A new version's record goes before the last chapter.
 - [1.1.0](#110-photos) Photos
 - [1.1.1](#111-sound-that-comes-back-larger-buttons-for-the-slideshow) Sound that comes back, larger buttons for the slideshow
 - [1.2.0](#120-prmp-photos-for-the-desktop) prmp Photos for the desktop
+- [1.2.1](#121-a-soundbar-that-sleeps-and-no-stop-after-a-channel-has-come) A soundbar that sleeps, and no stop after a channel has come
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -6036,6 +6037,43 @@ packages.
 
 *Not tried*: a real card reader and Plasma's window itself (the devices were made-up
 ones of KDE's Solid; what the entry starts was started by hand).
+
+## 1.2.1 A soundbar that sleeps, and no stop after a channel has come
+
+*Why*: more was known about live TV that stayed silent after an album (1.1.1). mpv had
+reported no trouble with the sound, no change of the display mode was involved, louder
+and mute did nothing, and the TV switched off and on helped: a soundbar in standby
+fits all of it. And a channel, once there, sometimes stood still for a second before it
+went on. It had been taken for the TV finding its soundbar.
+
+*Changed*:
+
+- prmpd notes whether the soundbar plays when nothing is heard any more, and asks it to
+  come back when sound starts again (DESIGN §8.15). The log says what it found, also
+  when the soundbar was on: if a channel is silent again, that settles the cause.
+- The log says when the soundbar takes over the TV's sound and when it lets go of it.
+- A channel from a tuner plays through short gaps. mpv stopped at the first gap of more
+  than half a second and then collected data for a full second. Measured with a made-up
+  tuner over RTSP: a gap of 0.5 s stopped the picture for 1.0 to 1.2 s before and not at
+  all now, one of 0.9 s for 1.0 s before and for 0.2 to 0.4 s now. The picture comes as
+  early as before.
+- The log names every stop of a channel that can be seen, with its length and how long
+  after the start it was.
+- The usual messages of joining a broadcast ("non-existing PPS", "no frame!", streams of
+  type 0x0005 and 0x000b) are no longer in the log, only in the debug log. If no picture
+  comes at all, the log says that data came and could not be used.
+
+*Considered*:
+
+- Collecting a second before the start (`--cache-pause-initial`): no stop either, but
+  every change of channel would take 0.5 to 1.5 s longer.
+- Keeping the soundbar awake with silence: many take digital silence for no signal, and
+  a soundbar that sleeps while photos are shown saves power.
+- Always asking the soundbar to play when something starts: it would switch on for
+  someone who listens through the TV's own speakers.
+
+*Not tried*: a real soundbar. The test is a made-up TV and soundbar behind the kernel's
+CEC interface: one that sleeps, one that ignores the first request, one that stays on.
 
 ## The configuration file's format, version by version
 

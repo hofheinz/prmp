@@ -13,6 +13,7 @@ Until the player has answered once, the app shows only [Now playing](now-playing
 - Check the volume on the soundbar and the TV, not only in the app.
 - If the mute button in the app is highlighted, the player itself is muted. Press it, or louder.
 - After switching [5.1 surround](surround) on or off, the soundbar sometimes needs a few seconds.
+- A soundbar can switch itself off when nothing is heard for some minutes, for example during a slideshow. With HDMI-CEC the player switches it on again when sound starts, which takes a few seconds. If it stays silent, switch the soundbar on, or the TV off and on.
 
 ## The TV does not switch on, or the volume buttons do nothing
 The player uses HDMI-CEC to switch the TV on and to its input, and to send the volume to the TV or the soundbar. HDMI-CEC must be on in the TV's settings. Its name depends on the maker: Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips), VIERA Link (Panasonic).

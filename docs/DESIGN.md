@@ -795,6 +795,18 @@ library. Setting it up: `deploy/INSTALL.md`, "Live TV".
   parts that never send, and ffmpeg waits 5 s for them. With 1 s the picture is
   there after about 1.6 s instead of 5.7 s; 0.5 s was slower (HISTORY 0.8.22).
   Every switch starts a new mpv; keeping one would save 0.3 s.
+- **Gaps in a broadcast.** What a tuner sends (RTSP, multicast) comes no faster
+  than it plays, so after the start mpv holds nothing in reserve but the 0.5 s of
+  its sound buffer. By default it stops at the first longer gap and collects a
+  full second. `--cache-pause=no` lets it play on: a gap within the sound buffer
+  is not seen, a longer one no longer than it has to be, and what it cost is the
+  reserve for the next. mpv's own sign for "waiting" goes with it, so prmpd tells
+  from the position that a channel waits for data (after 1 s). A stop that can be
+  seen goes to the log. Web streams come in pieces ahead of time and keep mpv's
+  default (HISTORY 1.2.1).
+- **Messages of joining.** A channel is joined between two complete pictures, and
+  FFmpeg complains about what it missed and about the data services it does not
+  know. For the first 5 s these go to the debug log (`joins_late`).
 - **Audio description** is a second sound track, which channels mark in
   different ways: by a flag, a language code or only the title. The player
   starts with the ordinary track, or with `[mpv] audio_description` the other.
@@ -1328,6 +1340,15 @@ of the volume. The settings: INSTALL.md, "Switching the TV off and on".
   app's volume keys can change it with CEC, too) lies under the TV's: if it is
   mute or at 0, the TV has nothing to make louder. So louder and mute, meant for
   the TV, first make the player heard again.
+- **A soundbar that went to sleep.** Many go to standby after some minutes
+  without sound, such as during a slideshow. The TV wakes them only when it comes
+  on itself; what plays next stays silent, and no volume key helps. So prmpd
+  notes, once nothing has been heard for 20 s, whether the soundbar is on and
+  plays the TV's sound (`<Give Device Power Status>`, System Audio Mode). When
+  sound comes back after a minute or more, it looks again, and asks a soundbar
+  that left to play (`<System Audio Mode Request>`, which takes it out of standby;
+  then the key Power On). One that was off before the silence stays off: someone
+  listens through the TV. The log says each step (`power.rs`, `Silence`).
 - **The volume on the TV** is a card over videos, web pages and information
   pages. The device that took the key is asked for its level. Many refuse; the
   card then says only which way it went. Whether the TV shows a bar of its own

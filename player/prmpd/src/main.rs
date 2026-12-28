@@ -564,6 +564,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         let player = player.clone();
         tokio::spawn(async move { player.tv_at_start().await });
     }
+    tokio::spawn(player.clone().watch_sound());
     {
         let power = power.clone();
         let display = display.clone();

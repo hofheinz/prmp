@@ -13,6 +13,7 @@ Bis der Player zum ersten Mal geantwortet hat, zeigt die App nur [Läuft gerade]
 - Prüfe die Lautstärke an Soundbar und Fernseher, nicht nur in der App.
 - Ist die Stumm-Schaltfläche in der App hervorgehoben, ist der Player selbst stumm. Drücke darauf oder auf Lauter.
 - Schaltest du den [Raumklang](surround) ein oder aus, braucht die Soundbar manchmal einige Sekunden.
+- Eine Soundbar kann sich selbst ausschalten, wenn einige Minuten nichts zu hören ist, zum Beispiel während einer Diashow. Mit HDMI-CEC schaltet der Player sie wieder ein, sobald Ton beginnt; das dauert einige Sekunden. Bleibt sie stumm, schalte die Soundbar ein oder den Fernseher aus und wieder an.
 
 ## Der Fernseher schaltet sich nicht ein, oder die Lautstärke ändert sich nicht
 Der Player nutzt HDMI-CEC, um den Fernseher einzuschalten und auf seinen Eingang zu stellen. Über HDMI-CEC sendet er auch die Lautstärke an den Fernseher oder die Soundbar. Dazu muss HDMI-CEC in den Einstellungen des Fernsehers eingeschaltet sein. Je nach Hersteller heißt es Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips) oder VIERA Link (Panasonic).

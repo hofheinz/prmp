@@ -346,6 +346,14 @@ const MESSAGES_KEPT: usize = 8;
 /// mpv's messages while it plays that go to the usual log, a minute.
 const MESSAGES_LOGGED: u32 = 10;
 
+/// A broadcast counts as just joined this long after the first message of
+/// it ([`joins_late`]).
+const JOINING: Duration = Duration::from_secs(5);
+
+/// A live stream whose position has not moved on for this long waits for
+/// data ([`State::dry_at`]).
+const DRY: Duration = Duration::from_secs(1);
+
 /// How many of mpv's messages went to the usual log this minute.
 #[derive(Default)]
 struct Said {
@@ -399,6 +407,26 @@ pub struct State {
     /// Playback stands still although not paused: seeking, waiting for
     /// data, or not started yet (mpv's `core-idle`).
     pub idle: bool,
+    /// When the position last moved on; `None` while it need not (paused,
+    /// a jump, not started).
+    #[serde(skip)]
+    pub moved_at: Option<Instant>,
+    /// A live stream plays without mpv's own waiting for data
+    /// ([`super::NO_CACHE_PAUSE`]), so that [`State::idle`] is told from
+    /// the position ([`State::dry_at`]).
+    #[serde(skip)]
+    pub plays_dry: bool,
+    /// [`State::idle`] is set because the position does not move on.
+    #[serde(skip)]
+    pub dry: bool,
+    /// The longest time the position stood still since asked last
+    /// ([`Mpv::stood_still`]).
+    #[serde(skip)]
+    pub stood: Duration,
+    /// Messages of a decoder that has joined a broadcast between two
+    /// complete pictures ([`joins_late`]).
+    #[serde(skip)]
+    pub joining: u32,
     pub tracks: Vec<TrackInfo>,
     pub chapters: Vec<Chapter>,
     pub chapter: Option<i64>,
@@ -469,6 +497,12 @@ fn ytdl_error(line: &str) -> Option<OnlineError> {
 }
 
 impl State {
+    /// When a live stream that does not move on counts as waiting for data.
+    fn dry_at(&self) -> Option<Instant> {
+        let watched = self.plays_dry && !self.idle && !self.mpv_paused && self.end.is_none();
+        self.moved_at.filter(|_| watched).map(|t| t + DRY)
+    }
+
     /// The position now, extrapolated from the last report while playing.
     pub fn position_now(&self) -> Option<u64> {
         let p = self.position_ms?;
@@ -771,17 +805,26 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
             // mpv reports null when the file ends: keep the last position,
             // which is where playback stopped.
             let Some(p) = ms(data) else { return false };
+            let now = Instant::now();
+            // Before the first restart it is only getting ready.
+            if st.restarts > 0 && st.position_ms != Some(p) {
+                if let Some(t) = st.moved_at.filter(|_| !st.mpv_paused) {
+                    st.stood = st.stood.max(now.duration_since(t));
+                }
+                st.moved_at = Some(now);
+            }
             st.position_ms = Some(p);
-            st.position_at = Some(Instant::now());
-            if st.position_ms.is_some() && !st.started {
-                st.started = true;
+            st.position_at = Some(now);
+            if std::mem::take(&mut st.dry) {
+                st.idle = false; // data again
                 return true;
             }
-            return false;
+            return !std::mem::replace(&mut st.started, true);
         }
         "duration" => st.duration_ms = ms(data),
         "pause" => {
             st.mpv_paused = data.as_bool().unwrap_or(false);
+            st.moved_at = None;
             match (st.mpv_paused, st.paused_since) {
                 (true, None) => st.paused_since = Some(Instant::now()),
                 (false, Some(t)) => {
@@ -968,13 +1011,64 @@ fn hook_waits(line: &str) -> Option<Duration> {
     (!secs.is_nan()).then(|| Duration::from_secs_f64(secs.clamp(0.0, 3600.0)))
 }
 
+/// Whether a message is of the usual ones when the player joins a running
+/// broadcast between two complete pictures: until the next one the decoders
+/// miss what came before, and FFmpeg names the parts of the stream that are
+/// neither picture nor sound (data services for the TV set's own browser).
+/// None of it is a fault; later on the same words are.
+fn joins_late(line: &str) -> bool {
+    const DECODER: [&str; 24] = [
+        // H.264
+        "non-existing PPS",
+        "non-existing SPS",
+        "decode_slice_header error",
+        "no frame!",
+        "mmco: unref short failure",
+        "co located POCs unavailable",
+        "reference picture missing",
+        "Missing reference picture",
+        "Reference picture missing",
+        "Frame num gap",
+        "number of reference frames",
+        "illegal short term buffer state",
+        // H.265
+        "PPS id out of range",
+        "PPS 0 does not exist",
+        "SPS 0 does not exist",
+        "VPS 0 does not exist",
+        "Could not find ref with POC",
+        "Error parsing NAL unit",
+        "First slice in a frame missing",
+        // MPEG-2, and the sound
+        "Invalid frame dimensions 0x0",
+        "first frame is no keyframe",
+        "Header missing",
+        "incomplete frame",
+        "frame sync error",
+    ];
+    // "[ffmpeg] NULL:" is a parser, before any decoder.
+    if ["[ffmpeg/video]", "[ffmpeg/audio]", "[ffmpeg] NULL:"].iter().any(|p| line.starts_with(p)) {
+        return DECODER.iter().any(|m| line.contains(m));
+    }
+    line.starts_with("[ffmpeg/demuxer]")
+        && ((line.contains("Could not find codec parameters for stream") && line.contains("(Unknown: none"))
+            || line.contains("Consider increasing the value for the 'analyzeduration'"))
+}
+
 /// Read what mpv says until it is gone: logged, and the last lines kept for
 /// [`State::failure`]. mpv writes to stdout, and nothing but messages
 /// (`--quiet`); the libraries it uses (ALSA, Mesa) write to stderr. `news`:
-/// one of them changed the state.
-async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>, news: Arc<tokio::sync::Notify>) {
+/// one of them changed the state. `live`: of a broadcast.
+async fn read_messages(
+    from: impl AsyncRead + Unpin,
+    live: bool,
+    state: Arc<Mutex<State>>,
+    news: Arc<tokio::sync::Notify>,
+) {
     let mut from = BufReader::new(from);
     let mut said = Said::default();
+    // When it began to join a broadcast.
+    let mut begun = None;
     let mut buf = Vec::new();
     // Lines as bytes: one that is not UTF-8 (a file name, a library's
     // message) must not end the reading.
@@ -992,6 +1086,11 @@ async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>, n
         if l.contains(SOUND_LOST) {
             st.sound_lost += 1;
             news.notify_one();
+        }
+        if live && joins_late(&l) && begun.get_or_insert_with(Instant::now).elapsed() < JOINING {
+            tracing::debug!("mpv: {l}");
+            st.joining += 1;
+            continue;
         }
         // Once it plays, a damaged stream can make the decoder complain many
         // times a second: only the first few a minute in the usual log, the
@@ -1072,14 +1171,16 @@ impl Mpv {
         cmd.envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         let mut child = cmd.spawn().map_err(MpvError::Spawn)?;
-        let state: Arc<Mutex<State>> = Arc::default();
+        let live = matches!(spec.target, Target::Stream(_));
+        let plays_dry = spec.args.iter().any(|a| a == super::NO_CACHE_PAUSE);
+        let state = Arc::new(Mutex::new(State { plays_dry, ..Default::default() }));
         let news = Arc::new(tokio::sync::Notify::new());
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
-            readers.push(tokio::spawn(read_messages(out, state.clone(), news.clone())));
+            readers.push(tokio::spawn(read_messages(out, live, state.clone(), news.clone())));
         }
         if let Some(err) = child.stderr.take() {
-            readers.push(tokio::spawn(read_messages(err, state.clone(), news.clone())));
+            readers.push(tokio::spawn(read_messages(err, live, state.clone(), news.clone())));
         }
         let stream = match connect(&spec.socket, &mut child).await {
             Ok(s) => s,
@@ -1133,8 +1234,16 @@ impl Mpv {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(read).lines();
                 loop {
+                    let dry_at = state.lock().unwrap().dry_at();
                     let line = tokio::select! {
                         l = lines.next_line() => l,
+                        () = tokio::time::sleep_until(dry_at.unwrap_or_else(Instant::now).into()), if dry_at.is_some() => {
+                            let mut st = state.lock().unwrap();
+                            (st.idle, st.dry) = (true, true);
+                            drop(st);
+                            ctx.send_modify(|n| *n += 1);
+                            continue;
+                        }
                         () = news.notified() => {
                             ctx.send_modify(|n| *n += 1);
                             continue;
@@ -1167,7 +1276,10 @@ impl Mpv {
                                 st.restarts += 1;
                                 true
                             }
-                            Some("seek") => true,
+                            Some("seek") => {
+                                st.moved_at = None;
+                                true
+                            }
                             _ => false,
                         }
                     };
@@ -1530,6 +1642,14 @@ impl Mpv {
         let max = self.command(json!(["get_property", "demuxer-max-bytes"])).await.ok().and_then(|v| v.as_u64());
         let bytes = state.get("fw-bytes").and_then(Value::as_u64).unwrap_or(0);
         live_ahead_of(&state, max).map(|ahead| LiveBuffer { ahead, bytes, max })
+    }
+
+    /// The longest time playback stood still by itself since this was asked
+    /// last, if long enough to be seen.
+    pub fn stood_still(&self) -> Option<Duration> {
+        const SEEN: Duration = Duration::from_millis(400);
+        let stood = std::mem::take(&mut self.state.lock().unwrap().stood);
+        (stood >= SEEN).then_some(stood)
     }
 
     /// Playback stands still though it should not: what mpv says of it, for
@@ -2436,6 +2556,26 @@ mod tests {
         assert!(apply(&mut st, "core-idle", &json!(false)));
         std::thread::sleep(Duration::from_millis(30));
         assert!(st.position_now().unwrap() >= held + 25);
+        // Standing still is noticed where mpv does not say it, and how
+        // long it was is kept; a pause is none.
+        assert!(st.dry_at().is_none(), "mpv says it itself");
+        (st.plays_dry, st.restarts) = (true, 1);
+        let at = held as f64 / 1000.0;
+        apply(&mut st, "time-pos", &json!(at + 1.0));
+        let due = st.dry_at().unwrap();
+        assert!(due > Instant::now() && due <= Instant::now() + DRY);
+        std::thread::sleep(Duration::from_millis(30));
+        (st.idle, st.dry) = (true, true);
+        assert!(st.dry_at().is_none());
+        assert!(apply(&mut st, "time-pos", &json!(at + 1.02)), "it goes on: told");
+        assert!(!st.idle && st.stood >= Duration::from_millis(30));
+        st.stood = Duration::ZERO;
+        apply(&mut st, "pause", &json!(true));
+        assert!(st.dry_at().is_none());
+        std::thread::sleep(Duration::from_millis(30));
+        apply(&mut st, "pause", &json!(false));
+        apply(&mut st, "time-pos", &json!(at + 1.04));
+        assert_eq!(st.stood, Duration::ZERO);
         assert!((mpv_volume(1.0) - 100.0).abs() < 1e-9 && (mpv_volume(0.125) - 50.0).abs() < 1e-9);
         // Stream metadata: the ICY title, else artist and title.
         let icy = json!({"icy-name": "Test FM", "icy-br": "128", "icy-title": "Band - Song\u{1}"});
@@ -2449,6 +2589,28 @@ mod tests {
         assert_eq!(st.stream_title, None);
         assert!(apply(&mut st, "audio-codec-name", &json!("aac")));
         assert_eq!(st.audio_codec.as_deref(), Some("aac"));
+    }
+
+    #[test]
+    fn messages_of_joining_a_broadcast() {
+        for l in [
+            "[ffmpeg/video] h264: non-existing PPS 0 referenced",
+            "[ffmpeg] NULL: non-existing PPS 0 referenced",
+            "[ffmpeg/video] h264: no frame!",
+            "[ffmpeg/video] h264: mmco: unref short failure",
+            "[ffmpeg/video] h264: co located POCs unavailable",
+            "[ffmpeg/demuxer] rtsp: Could not find codec parameters for stream 6 (Unknown: none ([5][0][0][0] / 0x0005)): unknown codec",
+        ] {
+            assert!(joins_late(l), "{l}");
+        }
+        for l in [
+            "[ffmpeg/video] h264: error while decoding MB 45 12, bytestream -7",
+            "[ffmpeg/demuxer] rtsp: Could not find codec parameters for stream 0 (Video: h264, none): unspecified size",
+            "[ffmpeg/demuxer] rtsp: max delay reached. need to consume packet",
+            "[ao/alsa] no frame!",
+        ] {
+            assert!(!joins_late(l), "{l}");
+        }
     }
 
     /// A 20 s clip with two audio tracks (German, English), two subtitle

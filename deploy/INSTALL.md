@@ -1232,6 +1232,10 @@ collects what differs between them.
   ("CEC volume: to …"). If neither answers, the player's own volume stands in
   until one does. For active speakers or a monitor, set
   `volume = "software"`.
+- A soundbar that goes to standby while nothing is heard: prmpd asks it to come
+  back when sound starts again. The log says so ("CEC: sound after a silence:
+  …"). One that takes neither request stays silent until its own remote or the
+  TV switches it on; if it can, switch off its automatic standby.
 - The volume on the TV: when it changes, a card shows it over the video
   or web page. By CEC the player asks the TV or soundbar for its
   level; many do not answer, and the card then says only "Louder",

@@ -301,6 +301,15 @@ impl Videos {
                 args.push("--demuxer-lavf-analyzeduration=1".into());
             }
         }
+        // A broadcast comes no faster than it plays, so nothing is held in
+        // reserve at first, and mpv would stop at the first gap to collect
+        // a second of it: the picture stood still for a second shortly
+        // after the channel had come. Without that it plays through gaps
+        // shorter than its sound buffer, and stands still during a longer
+        // one for no longer than it has to.
+        if matches!(&target, Target::Stream(u) if comes_in_real_time(u)) && !has(&args, "--cache-pause") {
+            args.push(NO_CACHE_PAUSE.into());
+        }
         let sink = if has(&args, "--audio-spdif") { None } else { prmp_audio::hdmi::hdmi_sink(&self.audio_device) };
         let passthrough = passthrough_for(&self.mpv.audio_passthrough, &self.audio_device, sink.as_ref());
         if !passthrough.is_empty() {
@@ -850,6 +859,17 @@ fn mem_total_kib() -> Option<u64> {
     line.split_whitespace().nth(1)?.parse().ok()
 }
 
+/// mpv's option not to stop and collect data when they run out
+/// ([`comes_in_real_time`]).
+pub const NO_CACHE_PAUSE: &str = "--cache-pause=no";
+
+/// Whether a stream's address is of a kind sent as it is broadcast (a TV
+/// tuner's RTSP, multicast), not in pieces fetched ahead (web streams).
+fn comes_in_real_time(url: &str) -> bool {
+    let scheme = url.split("://").next().unwrap_or("").to_ascii_lowercase();
+    matches!(scheme.as_str(), "rtsp" | "rtp" | "udp")
+}
+
 /// mpv options for a live stream: it reads on while paused, into memory
 /// ([`live_buffer_mib`]), unless `[mpv] args` say otherwise.
 fn keep_live(args: &mut Vec<String>) {
@@ -953,6 +973,9 @@ mod tests {
         assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--cache=")));
         // Streams open after a short analysis; files as mpv does.
         assert!(live.contains(&"--demuxer-lavf-analyzeduration=1".to_string()), "{live:?}");
+        // Only what is broadcast plays through short gaps.
+        let gaps = |u: &str| v.spec(Target::Stream(u.into()), 0, None).args.contains(&NO_CACHE_PAUSE.to_string());
+        assert!(gaps("rtsp://box/?freq=330") && gaps("UDP://@239.1.1.1:1234") && !gaps("https://tv.example/a.m3u8"));
         assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--demuxer-lavf-analyzeduration")));
         // No subtitles drawn on the black window.
         assert!(v.spec(target.clone(), 0, None).args.contains(&"--sub-visibility=no".to_string()));

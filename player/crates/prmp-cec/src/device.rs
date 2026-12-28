@@ -237,15 +237,20 @@ impl Cec {
 
     /// Ask the TV for its power status.
     pub fn tv_power(&self) -> Result<PowerStatus> {
+        let st = self.power_of(LA_TV)?;
+        self.inner.state.lock().unwrap().tv_power = Some(st);
+        Ok(st)
+    }
+
+    /// Ask the device at `la` for its power status.
+    pub fn power_of(&self, la: u8) -> Result<PowerStatus> {
         let (me, _) = self.me()?;
         let r = self.inner.transmit_raw(
-            &Message::new(me, LA_TV, op::GIVE_DEVICE_POWER_STATUS, &[]),
+            &Message::new(me, la, op::GIVE_DEVICE_POWER_STATUS, &[]),
             Some(op::REPORT_POWER_STATUS),
             1000,
         )?;
-        let st = PowerStatus::from_byte(r.msg[2]);
-        self.inner.state.lock().unwrap().tv_power = Some(st);
-        Ok(st)
+        Ok(PowerStatus::from_byte(r.msg[2]))
     }
 
     /// Take the TV's power status as `st` until it says otherwise: right
@@ -366,7 +371,16 @@ impl Cec {
             Some(op::SYSTEM_AUDIO_MODE_STATUS),
             1000,
         )?;
-        Ok(r.msg[2] != 0)
+        let on = r.msg[2] != 0;
+        self.inner.state.lock().unwrap().system_audio = Some(on);
+        Ok(on)
+    }
+
+    /// Ask the audio system to play our sound: it comes out of standby for
+    /// it, and says `<Set System Audio Mode>` when it does.
+    pub fn request_system_audio(&self) -> Result<()> {
+        let (me, pa) = self.me()?;
+        self.transmit(&Message::new(me, crate::LA_AUDIO_SYSTEM, op::SYSTEM_AUDIO_MODE_REQUEST, &pa_bytes(pa)))
     }
 
     /// Is a device present at logical address `la`? (polls it)
@@ -480,7 +494,17 @@ fn receive_loop(inner: Arc<Inner>, events: EventFn) {
             }
             let Some(m) = Message::from_bytes(&msg.msg[..(msg.len as usize).min(16)]) else { continue };
             tracing::debug!("CEC rx {:02x?}", &msg.msg[..msg.len as usize]);
-            let (replies, evs) = inner.state.lock().unwrap().handle(&m);
+            let (replies, evs) = {
+                let mut st = inner.state.lock().unwrap();
+                let before = st.system_audio;
+                let done = st.handle(&m);
+                match st.system_audio {
+                    now if now == before => {}
+                    Some(true) => tracing::info!("CEC: the soundbar plays the TV's sound"),
+                    _ => tracing::info!("CEC: the soundbar no longer plays the TV's sound"),
+                }
+                done
+            };
             for r in replies {
                 if let Err(e) = inner.transmit_raw(&r, None, 0) {
                     tracing::debug!("CEC reply failed: {e}");

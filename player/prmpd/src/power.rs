@@ -45,6 +45,61 @@ enum IdleDecision {
     Ask,
 }
 
+/// After this long without sound, whether the soundbar plays is noted
+/// ([`Silence`]): it is still as it was then.
+const NOTE_AFTER: Duration = Duration::from_secs(20);
+
+/// Soundbars go to standby after some minutes without sound; when it comes
+/// back sooner than this, there is nothing to look after.
+const QUIET: Duration = Duration::from_secs(60);
+
+/// What to do about the soundbar now ([`Silence::step`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    Nothing,
+    /// Note whether it plays the TV's sound ([`Power::sound_system_blocking`],
+    /// then [`Silence::note`]).
+    Note,
+    /// It played before the silence: see that it does again
+    /// ([`Power::sound_back_blocking`]).
+    Wake,
+}
+
+/// How long nothing has been heard, and whether the soundbar was on when it
+/// became silent. Many switch themselves off after some minutes without
+/// sound (photos, a pause) and are woken only by the TV when that comes on:
+/// what plays next is silent, and no volume key helps. One that was off or
+/// did not play the TV's sound stays as it is: someone wants it so.
+#[derive(Debug, Default)]
+pub struct Silence {
+    since: Option<Instant>,
+    /// Whether it played; `None`: not noted yet in this silence.
+    played: Option<bool>,
+}
+
+impl Silence {
+    /// Once a second: whether something is heard, and whether the TV is off
+    /// (coming on it wakes the soundbar itself, and the time counts from
+    /// then).
+    pub fn step(&mut self, heard: bool, tv_off: bool, now: Instant) -> Look {
+        if heard || tv_off {
+            let was = std::mem::take(self);
+            let long = was.since.is_some_and(|t| now.saturating_duration_since(t) >= QUIET);
+            return if heard && !tv_off && long && was.played == Some(true) { Look::Wake } else { Look::Nothing };
+        }
+        let since = *self.since.get_or_insert(now);
+        if self.played.is_none() && now.saturating_duration_since(since) >= NOTE_AFTER {
+            self.played = Some(false);
+            return Look::Note;
+        }
+        Look::Nothing
+    }
+
+    pub fn note(&mut self, plays: bool) {
+        self.played = Some(plays);
+    }
+}
+
 fn tv_going_off(p: Option<PowerStatus>) -> bool {
     matches!(p, Some(PowerStatus::Standby | PowerStatus::ToStandby))
 }
@@ -450,6 +505,64 @@ impl Power {
         st.level_misses = [0; 2];
     }
 
+    /// Whether a soundbar (or receiver) is on and plays the TV's sound.
+    /// Blocks up to 2 s.
+    pub fn sound_system_blocking(&self) -> bool {
+        let Some(cec) = &self.cec else { return false };
+        let (plays, says) = match cec.power_of(LA_AUDIO_SYSTEM) {
+            Ok(p) if p.is_on() => match cec.system_audio_mode() {
+                Ok(false) => (false, "is on, but does not play the TV's sound".into()),
+                _ => (true, "is on".into()),
+            },
+            Ok(_) => (false, "is in standby".into()),
+            Err(prmp_cec::Error::Nack | prmp_cec::Error::NotConnected) => {
+                tracing::debug!("CEC: nothing is heard now; no soundbar answers");
+                return false;
+            }
+            Err(e) => (false, format!("does not say whether it is on ({e})")),
+        };
+        tracing::info!("CEC: nothing is heard now; the soundbar {says}");
+        plays
+    }
+
+    /// Sound again after a silence before which the soundbar played: if it
+    /// has gone to standby, or lets the TV play, it is asked to come back.
+    /// Blocks up to about 15 s.
+    pub fn sound_back_blocking(&self) {
+        let Some(cec) = &self.cec else { return };
+        let begun = Instant::now();
+        let trouble = || match cec.power_of(LA_AUDIO_SYSTEM) {
+            Ok(p) if p.is_on() && cec.system_audio_mode().unwrap_or(true) => None,
+            Ok(p) if p.is_on() => Some("is on, but does not play the TV's sound"),
+            Ok(_) => Some("went to standby"),
+            Err(_) => Some("does not answer"),
+        };
+        // The sound itself may wake it, or the TV.
+        std::thread::sleep(Duration::from_millis(1500));
+        match trouble() {
+            None => return tracing::info!("CEC: sound after a silence: the soundbar is on"),
+            Some(why) => tracing::info!("CEC: sound after a silence: the soundbar {why}; asking it to play"),
+        }
+        let ask: [(&str, &dyn Fn() -> prmp_cec::Result<()>); 2] = [
+            ("<System Audio Mode Request>", &|| cec.request_system_audio()),
+            ("the key Power On", &|| cec.press_key(LA_AUDIO_SYSTEM, prmp_cec::key::POWER_ON_FUNCTION)),
+        ];
+        for (what, send) in ask {
+            if let Err(e) = send() {
+                tracing::info!("CEC: {what} to the soundbar: {e}");
+                continue;
+            }
+            for _ in 0..4 {
+                std::thread::sleep(Duration::from_secs(1));
+                if trouble().is_none() {
+                    tracing::info!("CEC: the soundbar plays after {:.1} s, by {what}", begun.elapsed().as_secs_f64());
+                    return;
+                }
+            }
+        }
+        tracing::warn!("CEC: the soundbar did not come back; its own remote control, or the TV off and on, may help");
+    }
+
     /// Volume up/down/mute by CEC: to the configured target (the TV, or the
     /// soundbar); if nothing acknowledges there, to the other one (a TV
     /// with a soundbar that takes them itself, or a TV without a soundbar
@@ -589,6 +702,41 @@ mod tests {
         let mut st = bus(Some(0x1000), None);
         st.phys_addr = Some(0x1100);
         assert_eq!(idle_decision(&st, false), IdleDecision::Standby);
+    }
+
+    #[test]
+    fn soundbar_after_a_silence() {
+        let t = Instant::now();
+        let s = |n: u64| t + Duration::from_secs(n);
+        // Seconds of silence from 100 on, noted as playing or not; what the
+        // next sound asks for.
+        let after = |silent: u64, plays: bool| {
+            let mut q = Silence::default();
+            assert_eq!(q.step(true, false, s(99)), Look::Nothing);
+            for n in 0..silent {
+                match q.step(false, false, s(100 + n)) {
+                    Look::Note => {
+                        assert_eq!(n, NOTE_AFTER.as_secs(), "once");
+                        q.note(plays);
+                    }
+                    l => assert_eq!(l, Look::Nothing),
+                }
+            }
+            q.step(true, false, s(100 + silent))
+        };
+        assert_eq!(after(5, true), Look::Nothing, "another channel");
+        assert_eq!(after(30, true), Look::Nothing, "too short to go to standby");
+        assert_eq!(after(800, true), Look::Wake);
+        assert_eq!(after(800, false), Look::Nothing, "off or not in use: left so");
+        // The TV off and on in between wakes it itself; from then on anew.
+        let mut q = Silence::default();
+        q.step(false, false, s(0));
+        q.note(true);
+        assert_eq!(q.step(false, true, s(500)), Look::Nothing);
+        assert_eq!(q.step(false, false, s(501)), Look::Nothing);
+        assert_eq!(q.step(false, false, s(521)), Look::Note);
+        q.note(true);
+        assert_eq!(q.step(true, false, s(600)), Look::Wake);
     }
 
     #[test]

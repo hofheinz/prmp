@@ -22,11 +22,13 @@ pub mod op {
     pub const GIVE_OSD_NAME: u8 = 0x46;
     /// `<Set OSD Name>`.
     pub const SET_OSD_NAME: u8 = 0x47;
-    /// `<System Audio Mode Request>`.
+    /// `<System Audio Mode Request>`: with the physical address of the
+    /// source, the audio system plays its sound (and comes out of standby).
     pub const SYSTEM_AUDIO_MODE_REQUEST: u8 = 0x70;
     /// `<Give Audio Status>`.
     pub const GIVE_AUDIO_STATUS: u8 = 0x71;
-    /// `<Set System Audio Mode>`.
+    /// `<Set System Audio Mode>`: the audio system plays the TV's sound from
+    /// now on (1), or no longer (0).
     pub const SET_SYSTEM_AUDIO_MODE: u8 = 0x72;
     /// `<Report Audio Status>`: volume 0–100 in bits 0–6, mute in bit 7.
     pub const REPORT_AUDIO_STATUS: u8 = 0x7a;
@@ -368,6 +370,8 @@ pub struct BusState {
     /// What the TV last asked of our menu (`<Menu Request>` activate or
     /// deactivate), until it comes on or selects us again.
     pub menu_by_tv: Option<bool>,
+    /// Whether the audio system plays the TV's sound, as it said last.
+    pub system_audio: Option<bool>,
 }
 
 /// Whether the physical address `route` is `to` or a device in front of
@@ -581,13 +585,16 @@ impl BusState {
                 events.push(BusEvent::VendorKey(m.operands.clone()));
             }
             op::USER_CONTROL_RELEASED | op::VENDOR_REMOTE_BUTTON_UP => events.push(BusEvent::KeyReleased),
+            op::SET_SYSTEM_AUDIO_MODE | op::SYSTEM_AUDIO_MODE_STATUS => {
+                if let (LA_AUDIO_SYSTEM, Some(&on)) = (m.initiator, m.operands.first()) {
+                    self.system_audio = Some(on != 0);
+                }
+            }
             // Messages we see but need not answer.
             op::FEATURE_ABORT
             | op::REPORT_PHYSICAL_ADDR
             | op::SET_OSD_NAME
             | op::REPORT_AUDIO_STATUS
-            | op::SET_SYSTEM_AUDIO_MODE
-            | op::SYSTEM_AUDIO_MODE_STATUS
             | op::CEC_VERSION
             | op::IMAGE_VIEW_ON
             | op::TEXT_VIEW_ON => {}
@@ -628,6 +635,16 @@ mod tests {
         assert_eq!(Message::new(LA_BROADCAST, LA_TV, op::IMAGE_VIEW_ON, &[]).to_bytes(), vec![0xf0, 0x04]);
         assert_eq!(Message::from_bytes(&[0x0f, 0x82, 0x40, 0x00]).unwrap().phys_addr(), Some(0x4000));
         assert_eq!(pa_string(0x3100), "3.1.0.0");
+    }
+
+    #[test]
+    fn system_audio() {
+        let mut s = state();
+        for (from, on, after) in [(5, 1, Some(true)), (0, 0, Some(true)), (5, 0, Some(false))] {
+            let (r, e) = s.handle(&Message::new(from, 15, op::SET_SYSTEM_AUDIO_MODE, &[on]));
+            assert!(r.is_empty() && e.is_empty());
+            assert_eq!(s.system_audio, after);
+        }
     }
 
     #[test]

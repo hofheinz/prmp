@@ -20,6 +20,7 @@ use super::tv_ctl::Pick;
 use super::web_ctl::WebPick;
 use super::{Player, PlayerError, Reaction, Status, TvWatch, standby_reaction};
 use crate::config::{TvOn, TvOnIdle, TvStandby};
+use crate::power::{Look, Silence};
 use prmp_cec::PowerStatus;
 use serde_json::json;
 use std::sync::Arc;
@@ -577,6 +578,30 @@ impl Player {
                 self.emit_status();
             }
             return on;
+        }
+    }
+
+    /// See to it that a soundbar which played, and went to standby while
+    /// nothing was heard, comes back with the sound
+    /// ([`crate::power::Silence`]).
+    pub async fn watch_sound(self: Arc<Self>) {
+        if self.power.cec().is_none() {
+            return;
+        }
+        let mut silence = Silence::default();
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let power = self.power.clone();
+            match silence.step(self.something_plays(), power.tv_off(), Instant::now()) {
+                Look::Nothing => {}
+                Look::Note => {
+                    let plays = tokio::task::spawn_blocking(move || power.sound_system_blocking()).await;
+                    silence.note(plays.unwrap_or(false));
+                }
+                Look::Wake => {
+                    let _ = tokio::task::spawn_blocking(move || power.sound_back_blocking()).await;
+                }
+            }
         }
     }
 
