@@ -108,6 +108,7 @@ other document. A new version's record goes before the last chapter.
 - [1.0.2](#102-youtube-videos-that-take-their-time) YouTube videos that take their time
 - [1.0.3](#103-mpv-042-and-alpine-edge-only) mpv 0.42, and Alpine edge only
 - [1.0.4](#104-until-an-online-video-starts) Until an online video starts
+- [1.0.5](#105-the-cookie-file-for-youtube) The cookie file for YouTube
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5815,6 +5816,49 @@ lights or looking for the next video.
 
 *Not tried*: the card on the Pi's own black screen, before mpv takes over. It is
 drawn like a typed channel number, which works there.
+
+## 1.0.5 The cookie file for YouTube
+
+*Why*: a cookie file from a signed-in browser gets past YouTube's question
+whether the player is a bot, but it stopped working again and again, and then the
+app only repeated that question. YouTube replaces the cookies while one of its
+pages is open in the browser; those in a file exported before no longer count.
+INSTALL did not say so. prmpd also signed in for every search and every video,
+which is what gets an account blocked, although most of the time no sign-in is
+needed.
+
+*Changed*:
+
+- INSTALL and the app's help say how to export the file so that it lasts: from
+  a private window that is then closed without signing out, as yt-dlp's own
+  guide advises.
+- The app says when YouTube no longer accepts the file (`cookies_expired`), in
+  its own language, as for the bot check without a file (`bot_check`). prmpd ran
+  yt-dlp with `--no-warnings`, which left out its warning that the cookies are no
+  longer valid; signed in, it now reads the warnings.
+- prmpd asks as a guest first, and signed in only if yt-dlp's error says that this
+  may help. After the bot check it signs in at once for three hours.
+- With a cookie file, yt-dlp is asked before every start, also for a video played
+  before. Until now mpv's hook asked for these, always signed in.
+- When YouTube wants a sign-in that prmpd does not have, mpv is not started. It
+  would have asked the same once more, and the message came later.
+- prmpctl sends a request in one go. prmpd may answer and close before it has
+  read a body it does not need, and prmpctl then reported "Connection reset by
+  peer" or "Broken pipe" although the command had worked.
+
+*Considered*:
+
+- Reading the cookies from the player's own browser (the Web tab), where
+  YouTube could go on replacing them: yt-dlp can read that browser's profile, but
+  Google refuses the sign-in there ("This browser may not be secure"), probably
+  because pages can see that prmpd controls it. Hiding that would mean getting
+  around Google's check.
+- A browser started by hand with a profile of its own, or a job that opens
+  YouTube now and then to have the cookies replaced and exports them. It is
+  worth the effort only if the file from a private window does not last.
+
+*Not tried*: real YouTube, which cannot be reached from where this was built. A
+made-up site asked the questions, with yt-dlp's own words.
 
 ## The configuration file's format, version by version
 

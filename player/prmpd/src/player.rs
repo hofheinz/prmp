@@ -32,6 +32,7 @@
 
 use crate::config::{Config, TvOn, TvOnIdle, TvStandby};
 use crate::keys::Phase;
+use crate::online::OnlineError;
 use crate::parts::{Off, Part};
 use crate::power::{Power, PowerError};
 use crate::state::StateDb;
@@ -428,6 +429,9 @@ pub enum PlayerError {
     /// mpv could not start or play (503 `video_error`).
     #[error("{0}")]
     Video(String),
+    /// The site does not give this video out (502 with the error's code).
+    #[error("{0}: {1}")]
+    Online(String, OnlineError),
     /// The radio stream could not be played (503 `radio_error`).
     #[error("{0}")]
     Radio(String),

@@ -1078,6 +1078,8 @@ connect to all kinds of sites. Setting up: `deploy/INSTALL.md`, "Online videos".
   the frame rate, or 25 fps would play at 60 Hz. So it asks yt-dlp the way mpv's
   own hook does and leaves the answer in a file, and the hook need not ask the
   site again. If no answer comes in time, the hook asks itself (HISTORY 0.8.14).
+  A video played before is known, and only the hook asks, unless there is a
+  cookie file: the hook could not say when it is needed or no longer counts.
 - **Not too early.** YouTube sends a video only once the time of the
   advertisement before it has passed, and refuses it until then (HTTP error
   403). yt-dlp knows from when on, and mpv's hook waits for that (since 0.42).
@@ -1106,8 +1108,14 @@ connect to all kinds of sites. Setting up: `deploy/INSTALL.md`, "Online videos".
   YouTube's question whether one is a robot stops the list at once: every video
   would fail, and more tries make YouTube stricter.
 - **Cookies** of a signed-in browser (`[online_video] cookies`) get past that
-  question. yt-dlp writes the file back, so each run gets a fresh copy. If the
-  site offers no usable format when signed in, prmpd asks again without them.
+  question. YouTube may block an account that asks much, so prmpd asks as a
+  guest first and signs in only if yt-dlp's error says that this may help. After
+  the question about robots it signs in at once for three hours, which spares
+  each video a refusal. If the site offers no usable format when signed in,
+  prmpd asks as a guest. If the question comes even so, the sign-in in the file
+  does not count: the app says that it has expired (`cookies_expired`), and mpv
+  is not started to ask once more. yt-dlp writes the file back, so each run gets
+  a fresh copy.
 - **Kept on the player** (`online.db`): favourites, playlists (some copied from
   an online one, and updated only when asked), the history, and the place in
   videos of 10 min or more.

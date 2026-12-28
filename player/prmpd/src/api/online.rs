@@ -25,12 +25,13 @@ pub fn routes() -> Router<AppState> {
 impl From<OnlineError> for ApiError {
     fn from(e: OnlineError) -> Self {
         use OnlineError as E;
-        match e {
-            E::Spawn(_) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "online_unavailable", e.to_string()),
-            E::Timeout => Self::new(StatusCode::GATEWAY_TIMEOUT, "online_timeout", e.to_string()),
-            E::Failed(m) => Self::new(StatusCode::BAD_GATEWAY, "online_error", m),
-            E::Bad(m) => Self::bad(m),
-        }
+        let status = match e {
+            E::Spawn(_) => StatusCode::SERVICE_UNAVAILABLE,
+            E::Timeout => StatusCode::GATEWAY_TIMEOUT,
+            E::BotCheck | E::CookiesExpired | E::Failed(_) => StatusCode::BAD_GATEWAY,
+            E::Bad(m) => return Self::bad(m),
+        };
+        Self::new(status, e.code(), e.to_string())
     }
 }
 

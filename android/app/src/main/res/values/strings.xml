@@ -1640,6 +1640,8 @@
     <string name="error_zigbee_unreachable">The Zigbee network cannot be reached.</string>
     <string name="error_zigbee_timeout">The light or the Zigbee network did not answer in time.</string>
     <string name="error_online_timeout">The site did not answer in time.</string>
+    <string name="error_bot_check">YouTube wants proof that the player is not a bot, and plays no videos until then. This usually passes after some hours. See “Troubleshooting” in the help.</string>
+    <string name="error_cookies_expired">YouTube no longer accepts the player’s cookie file. It has probably expired and has to be exported again. See “Troubleshooting” in the help.</string>
     <string name="error_part_off">This part of the player is switched off.</string>
     <string name="error_unreachable">The player cannot be reached.</string>
     <string name="error_timeout">The player did not answer in time.</string>

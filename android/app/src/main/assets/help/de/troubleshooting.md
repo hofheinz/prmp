@@ -46,7 +46,16 @@ Die Suche braucht **[downloads] enabled = true** in der Konfiguration des Player
 ## Online-Videos laufen nicht mehr
 Seiten wie YouTube ändern sich oft. Das Programm, das sie auf dem Player liest, yt-dlp, muss mithalten. Funktioniert das Suchen oder Abspielen plötzlich nicht mehr, aktualisiere es auf dem Player: unter Alpine mit **apk upgrade yt-dlp** oder mit der neuesten Version vom yt-dlp-Projekt. Die Suche in den Mediatheken und ihre Sendungen brauchen es nicht.
 
-Manchmal verlangt YouTube vom Player, sich anzumelden, um zu bestätigen, dass er **kein Bot** ist („Sign in to confirm you're not a bot“), meist wegen vieler Anfragen von einem Internetanschluss. Dann läuft kein YouTube-Video, und die App sagt das; der Player springt nicht durch die Liste. Das legt sich meist nach einigen Stunden. Wer den Player einrichtet, kann yt-dlp auch eine Cookie-Datei aus einem bei YouTube angemeldeten Browser geben (**cookies** im Abschnitt **[online_video]** der Konfiguration des Players; am besten von einem eigenen Google-Konto, da YouTube Konten sperren kann, die es für Downloader hält). Siehe [Online-Videos](online).
+Manchmal verlangt YouTube vom Player, sich anzumelden, um zu bestätigen, dass er **kein Bot** ist („Sign in to confirm you're not a bot“), meist wegen vieler Anfragen von einem Internetanschluss. Dann läuft kein YouTube-Video, und die App sagt das; der Player springt nicht durch die Liste. Das legt sich meist nach einigen Stunden.
+
+Wer den Player einrichtet, kann yt-dlp auch eine Cookie-Datei aus einem bei YouTube angemeldeten Browser geben (**cookies** im Abschnitt **[online_video]** der Konfiguration des Players). Am besten eignet sich ein eigenes Google-Konto, da YouTube Konten sperren kann, die es für Downloader hält. Der Player verwendet die Datei nur, wo YouTube eine Anmeldung verlangt. Siehe [Online-Videos](online).
+
+Sagt die App, dass YouTube die Cookie-Datei nicht mehr annimmt, exportiere sie neu. Am längsten hält sie aus einer Sitzung, die danach nicht mehr benutzt wird:
+- Öffne in einem Browser auf deinem Computer ein privates Fenster und melde dich bei YouTube an.
+- Öffne im selben Tab youtube.com/robots.txt. Es sollte kein anderer privater Tab offen sein.
+- Exportiere die Cookies für youtube.com mit einer Browser-Erweiterung für „cookies.txt“. Sie muss in privaten Fenstern erlaubt sein.
+- Schließe das Fenster, ohne dich abzumelden.
+- Kopiere die Datei auf dem Player über die alte. Der Player muss nicht neu gestartet werden.
 
 ## Eine Webseite öffnet sich nicht, oder ihr Video läuft nicht
 Die Seite öffnet sich in einem Browser auf dem Player. Dafür müssen Chromium und cage installiert sein. Streams mit Kopierschutz (DRM) laufen nicht. Bleibt das Video klein oder erscheint das falsche im Vollbild, bearbeite die Seite und wähle unter **Vollbild** eine andere Art. Siehe [Webseiten](web).

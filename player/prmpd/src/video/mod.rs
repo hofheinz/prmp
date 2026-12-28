@@ -496,25 +496,37 @@ impl Videos {
         let user = self.mpv.args.clone();
         let has = |p: &str| user.iter().any(|a| a.starts_with(p));
         let setting = self.video_mode.lock().unwrap().clone();
-        let mut looked_up = None;
-        let source = match known {
+        let (mut looked_up, mut refused, mut cookies) = (None, None, None);
+        let mut source = match known {
             Some(s) => Some(s),
-            None => match (self.source(target).await, target, &self.online) {
-                (Some(s), ..) => Some(s),
-                // An online video not played before: yt-dlp tells its
-                // picture (its rate above all) before mpv starts. A video
-                // file's own address: yt-dlp would know no more.
-                (None, Target::Online(url), Some(o)) if !crate::online::is_media(url) => {
-                    looked_up = o.look_up(url).await;
-                    looked_up.as_ref().map(|l| l.picture.clone())
-                }
-                _ => None,
-            },
+            None => self.source(target).await,
         };
+        // An online video not played before: yt-dlp tells its picture (its
+        // rate above all) before mpv starts. With a cookie file always, as
+        // prmpd sees when it is needed and whether it still counts, and
+        // mpv's hook does not. A video file's own address: yt-dlp would
+        // know no more.
+        if let (Target::Online(url), Some(o)) = (target, &self.online)
+            && !crate::online::is_media(url)
+            && (source.is_none() || o.ytdlp.can_sign_in())
+        {
+            match o.look_up(url).await {
+                Ok(l) => {
+                    // As mpv measured it, if it is still the same.
+                    source = source.filter(|s| s.is_like(&l.picture)).or_else(|| Some(l.picture.clone()));
+                    looked_up = Some(l);
+                }
+                Err(e) if e.for_all() => refused = Some(e),
+                Err(e) => tracing::info!("online: no answer from yt-dlp before the start ({e}); mpv asks itself"),
+            }
+            cookies = o.mpv_cookies(looked_up.as_ref());
+        }
         let mut plan = picture::Plan {
             configured: self.mpv.profiles.clone(),
             user: user.clone(),
             stream: matches!(target, Target::Stream(_) | Target::Online(_)),
+            ytdl_cookies: cookies,
+            refused,
             ..Default::default()
         };
         if let Some(l) = looked_up {

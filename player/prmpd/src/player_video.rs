@@ -5,7 +5,7 @@
 use super::remote_ctl::no_video;
 use super::*;
 use crate::video::library::StoppedAt;
-use crate::video::mpv::mpv_volume;
+use crate::video::mpv::{MpvError, mpv_volume};
 use crate::video::{Active, Videos};
 use std::sync::atomic::Ordering;
 
@@ -189,7 +189,7 @@ impl Player {
                 }
                 silent
             };
-            let fin = self
+            let mut fin = self
                 .attend(&a.mpv, START_TIMEOUT, silent, "playback did not start (no picture or sound output?)")
                 .await;
             // Someone ended it, now or while what follows is prepared.
@@ -212,9 +212,13 @@ impl Player {
                     a.video.path,
                     fin.failure().unwrap_or_else(|| "mpv quit at once".into())
                 );
-                if let Some(Ok(next)) = self.follow_on(&videos, &a, &named(&a), a.target.clone(), start, |n| n).await {
-                    a = next;
-                    continue;
+                match self.follow_on(&videos, &a, &named(&a), a.target.clone(), start, |n| n).await {
+                    Some(Ok(next)) => {
+                        a = next;
+                        continue;
+                    }
+                    Some(Err(MpvError::Refused(e))) => fin.ytdl_error = Some(e),
+                    _ => {}
                 }
             }
             // An online video ended (or could not be played): the next of its list.
@@ -333,6 +337,13 @@ impl Player {
         self.emit(json!({"type": "error", "code": "video_error", "message": format!("{name}: {why}")}));
     }
 
+    /// The same for an online video, with a code of its own where the app
+    /// has better words.
+    pub(super) fn online_error(&self, name: &str, why: &OnlineError) {
+        let code = if why.for_all() { why.code() } else { "video_error" };
+        self.emit(json!({"type": "error", "code": code, "message": format!("{name}: {why}")}));
+    }
+
     fn video_finished(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
         // The guide or teletext drawn into it is gone, too.
         self.layer();
@@ -341,7 +352,10 @@ impl Player {
         if !fin.started && !a.stopping.load(Ordering::SeqCst) {
             let msg = fin.not_played();
             tracing::warn!("{}: {msg}", a.video.path);
-            self.video_error(&a.video.title, &msg);
+            match &fin.ytdl_error {
+                Some(e) => self.online_error(&a.video.title, e),
+                None => self.video_error(&a.video.title, &msg),
+            }
         }
         // Still the current video (it ended by itself): back to music mode.
         let mut cur = videos.active.lock().unwrap();

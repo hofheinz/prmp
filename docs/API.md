@@ -102,6 +102,7 @@ below. Apps branch on `error`; `message` is English and may change.
 | `rate_limited` | 429 | Too many failures from this address |
 | `internal` | 500 | A fault in the player (see its log) |
 | `download_failed`, `online_error`, `dvb_failed`, `zigbee_error` | 502 | The site, yt-dlp, the FRITZ!Box (SAT>IP server) or the Zigbee network failed |
+| `bot_check`, `cookies_expired` | 502 | YouTube wants a sign-in before it plays any video: the player has no cookie file (`[online_video] cookies`), or the sign-in in it does not count (any more) |
 | `cec_error`, `video_error`, `radio_error`, `web_error`, `online_unavailable`, `downloads_off`, `zigbee_unreachable` | 503 | CEC, mpv, the radio stream, the browser or yt-dlp failed; `[downloads] enabled = false`; the Zigbee network is not reachable |
 | `online_timeout`, `zigbee_timeout` | 504 | yt-dlp or the Zigbee network did not answer in time |
 
@@ -206,7 +207,7 @@ changes. Largest message accepted: 64 KiB.
 | `lights` | — | Light setup or state changed (fetch `GET /lights`) |
 | `zigbee` | `event`: `changed`, `joined`, `interview`, `left`, `action`, `permit_join`, with `name`, `ieee`, `status`, `supported`, `action`, `group`, `seconds` as they apply | The Zigbee network |
 | `lights_problem` | `target`, `what` | A frame not delivered (only while the lights' debug mode is on) |
-| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `radio_error`, `tv_no_signal` (with `channel`: no picture after 10 s; the player then opens it again by itself) or `web_ended` | Something failed while playing |
+| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `bot_check` and `cookies_expired` (see [Errors](#errors)), `radio_error`, `tv_no_signal` (with `channel`: no picture after 10 s; the player then opens it again by itself) or `web_ended` | Something failed while playing |
 | `notice` | `code` (`tv_standby`, `tv_input`), `action` (`stopped`, `paused`, `rewaking`, `rewake_failed`) | The TV went off or to another input, and what the player did |
 
 ## Pairing and devices
@@ -499,7 +500,7 @@ Need `[online_video] enabled` (else 404 `no_online_video`). An item is
 "playlist", live?, resume_ms?, aired?, description?, page?}`; the last three
 only for Mediathek programmes: when it was broadcast (Unix seconds), what
 it is about, and its page. yt-dlp failures: 503 `online_unavailable`, 504
-`online_timeout`, 502 `online_error`.
+`online_timeout`, 502 `online_error`, `bot_check` or `cookies_expired`.
 
 | Route | Request | Answer, notes |
 |---|---|---|

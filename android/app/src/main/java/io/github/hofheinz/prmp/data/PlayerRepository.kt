@@ -70,6 +70,8 @@ private val ERRORS = mapOf(
     "zigbee_unreachable" to R.string.error_zigbee_unreachable,
     "zigbee_timeout" to R.string.error_zigbee_timeout,
     "online_timeout" to R.string.error_online_timeout,
+    "bot_check" to R.string.error_bot_check,
+    "cookies_expired" to R.string.error_cookies_expired,
 )
 
 /** Which of the two is too old for the other ([PlayerRepository.outdated]). */
@@ -621,7 +623,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 } else if (obj["code"]?.jsonPrimitive?.content == "web_ended") {
                     message(R.string.web_ended)
                 } else {
-                    message(msg)
+                    message(ERRORS[obj["code"]?.jsonPrimitive?.content]?.let { text(it) } ?: msg)
                 }
             }
             "notice" -> if (obj["code"]?.jsonPrimitive?.content == "tv_standby") {

@@ -49,6 +49,13 @@ impl Source {
         self.fps.filter(|f| *f > 1.0).map(|f| if self.interlaced { f * 2.0 } else { f })
     }
 
+    /// Of the same size and rate as `other`, whose rate may be rounded (30
+    /// for 29.97), as far as both are known.
+    pub fn is_like(&self, other: &Source) -> bool {
+        let rates = self.fps.zip(other.fps);
+        (self.width, self.height) == (other.width, other.height) && rates.is_none_or(|(a, b)| (a - b).abs() < 0.5)
+    }
+
     pub fn describe(&self) -> String {
         let mut s = format!("{}x{}", self.width, self.height);
         if self.interlaced {
@@ -393,6 +400,12 @@ pub struct Plan {
     /// The yt-dlp format to play from that answer, in place of
     /// `[online_video] format` (a live stream's).
     pub ytdl_format: Option<String>,
+    /// The cookie file for mpv's yt-dlp hook, where the video is played
+    /// signed in.
+    pub ytdl_cookies: Option<std::path::PathBuf>,
+    /// The site wants a sign-in that prmpd does not have: there is nothing
+    /// to play, and mpv is not started to ask once more.
+    pub refused: Option<crate::online::OnlineError>,
     /// An online video that is live now, or is not: as yt-dlp said just
     /// before the start. `None`: not asked.
     pub live: Option<bool>,
@@ -460,6 +473,15 @@ mod tests {
 
     fn pick(s: &Source) -> String {
         choose_mode(&tv(), s).unwrap().name()
+    }
+
+    #[test]
+    fn like_the_picture_measured() {
+        let p = |height, fps| Source { width: 1920, height, fps, ..Source::default() };
+        assert!(p(1080, Some(29.97)).is_like(&p(1080, Some(30.0))));
+        assert!(p(1080, Some(29.97)).is_like(&p(1080, None)));
+        assert!(!p(1080, Some(29.97)).is_like(&p(1080, Some(60.0))));
+        assert!(!p(1080, Some(30.0)).is_like(&p(800, Some(30.0))));
     }
 
     #[test]

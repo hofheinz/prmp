@@ -652,22 +652,44 @@ for an internet connection it sees many requests from; `yt-dlp -F URL`
 on the player shows it), no YouTube video plays until it lets go, often
 after some hours. The app then says so, and a list is not skipped
 through. To get past it, give yt-dlp the cookies of a browser signed in
-to YouTube: sign in with an account of its own (YouTube may block
-accounts it takes for downloaders), export the cookies for youtube.com
-in Netscape format (a "cookies.txt" browser extension does this), copy
-the file to the player, readable by the `prmp` user only, and set
+to YouTube. Use an account of its own: YouTube may block accounts it
+takes for downloaders.
+
+YouTube replaces these cookies again and again while one of its pages is
+open in that browser, and a file exported before then no longer counts.
+So export them from a session that is not used again:
+
+1. Open a private window on your computer and sign in to YouTube.
+2. In the same tab, open `https://www.youtube.com/robots.txt`. No other
+   private tab should be open.
+3. Export the cookies for youtube.com in Netscape format. A "cookies.txt"
+   browser extension does this; it must be allowed in private windows.
+4. Close the window without signing out.
+
+Copy the file to the player, readable only by the user prmpd runs as
+(`prmp` for the service), set
 
 ```toml
 [online_video]
 cookies = "/etc/prmp/youtube-cookies.txt"
 ```
 
-then restart prmpd (also after replacing the file). prmpd hands yt-dlp
-a copy each time, as yt-dlp writes back the cookies it is given; the
-file itself is only read. Signed in, YouTube may offer yt-dlp no format it
-can use for a video (a live stream, say); prmpd then asks once more
-without the cookies. Signed-in cookies expire after some weeks or
-when you sign out in that browser: export them again then.
+and restart prmpd. Later, copy a newer file over the old one, as `scp`
+does: prmpd reads it for each request and needs no restart. The browser of
+the Web tab does not help here: Google refuses a sign-in in a browser that
+another program controls.
+
+prmpd uses the cookies only where the site wants a sign-in, so that the
+account makes few requests. It asks without them first. Once YouTube has
+asked for a sign-in, prmpd uses them at once for three hours, as otherwise
+every video would begin with a refusal. Signed in, YouTube may offer yt-dlp
+no format it can use for a video (a live stream, say); prmpd then asks once
+more without them. yt-dlp gets a copy each time, as it writes back the
+cookies it is given; the file itself is only read.
+
+When the sign-in in the file no longer counts, the app says that the cookie
+file has probably expired, and prmpd's log `the sign-in in the cookie file
+has expired`. Export it again then.
 
 If a video stutters (dropped frames in the app's Now playing), use
 `height<=720` instead of `height<=1080`. With the sandbox on, mpv and

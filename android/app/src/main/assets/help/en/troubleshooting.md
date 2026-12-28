@@ -46,7 +46,16 @@ Searching needs **[downloads] enabled = true** in the player's configuration, an
 ## Online videos no longer play
 Sites like YouTube change often. The program that reads them on the player, yt-dlp, has to keep up. If searching or playing suddenly fails, update it on the player: on Alpine with **apk upgrade yt-dlp**, or with the latest release from the yt-dlp project. The search in the Mediatheken and its programmes do not need it.
 
-Sometimes YouTube asks the player to **"sign in to confirm you're not a bot"**, usually because of many requests from one internet connection. Then no YouTube video plays, and the app says so; the player does not skip through the list. This usually passes after some hours. Whoever sets up the player can also give yt-dlp a cookie file from a browser signed in to YouTube (**cookies** in the **[online_video]** section of the player's configuration; best from an extra Google account, as YouTube may block accounts it takes for downloaders). See [Online videos](online).
+Sometimes YouTube asks the player to **"sign in to confirm you're not a bot"**, usually because of many requests from one internet connection. Then no YouTube video plays, and the app says so; the player does not skip through the list. This usually passes after some hours.
+
+Whoever sets up the player can also give yt-dlp a cookie file from a browser signed in to YouTube (**cookies** in the **[online_video]** section of the player's configuration). An extra Google account is best, as YouTube may block accounts it takes for downloaders. The player uses the file only where YouTube wants a sign-in. See [Online videos](online).
+
+If the app says that YouTube no longer accepts the cookie file, export it again. It lasts longest from a session that is not used again:
+- Open a private window in a browser on your computer, and sign in to YouTube.
+- In the same tab, open youtube.com/robots.txt. No other private tab should be open.
+- Export the cookies for youtube.com with a "cookies.txt" browser extension. It must be allowed in private windows.
+- Close the window without signing out.
+- Copy the file over the old one on the player. The player does not have to be restarted.
 
 ## A web page does not open, or its video does not play
 The page opens in a browser on the player, for which Chromium and cage must be installed. Streams with copy protection (DRM) do not play. If the video stays small or the wrong one plays full screen, choose another way under **Full screen** when you edit the page. See [Web pages](web).

@@ -138,16 +138,22 @@ impl Player {
         // Exports read the titles of discs not read before; yt-dlp (online
         // videos) may also take a while.
         s.set_read_timeout(Some(Duration::from_secs(120)))?;
-        write!(
-            s,
-            "{method} {BASE}{path} HTTP/1.1\r\nHost: prmpd\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        )?;
-        s.write_all(body)?;
+        // In one go: prmpd may answer and close before it has read a body it
+        // does not need, and the answer would be lost with the connection.
+        s.write_all(&message(method, path, body))?;
         let mut resp = Vec::new();
         s.read_to_end(&mut resp)?;
         answer(&resp)
     }
+}
+
+/// A request, head and body.
+fn message(method: &str, path: &str, body: &[u8]) -> Vec<u8> {
+    let head = format!(
+        "{method} {BASE}{path} HTTP/1.1\r\nHost: prmpd\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    [head.as_bytes(), body].concat()
 }
 
 /// The body of an HTTP answer, or prmpd's [`Refused`].
@@ -209,6 +215,13 @@ fn percent_encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests() {
+        let m = String::from_utf8(message("POST", "/stop", b"{}")).unwrap();
+        assert!(m.starts_with("POST /api/v2/stop HTTP/1.1\r\n") && m.contains("\r\nContent-Length: 2\r\n"), "{m}");
+        assert!(m.ends_with("\r\n\r\n{}"), "{m}");
+    }
 
     #[test]
     fn answers() {

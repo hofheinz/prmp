@@ -1632,6 +1632,8 @@
     <string name="error_zigbee_unreachable">Das Zigbee-Netz ist nicht erreichbar.</string>
     <string name="error_zigbee_timeout">Das Licht oder das Zigbee-Netz hat nicht rechtzeitig geantwortet.</string>
     <string name="error_online_timeout">Die Website hat nicht rechtzeitig geantwortet.</string>
+    <string name="error_bot_check">YouTube möchte sichergehen, dass der Player kein Bot ist, und spielt bis dahin keine Videos. Das legt sich meist nach einigen Stunden. Siehe „Fehlerbehebung“ in der Hilfe.</string>
+    <string name="error_cookies_expired">YouTube nimmt die Cookie-Datei des Players nicht mehr an. Sie ist wahrscheinlich abgelaufen und muss neu exportiert werden. Siehe „Fehlerbehebung“ in der Hilfe.</string>
     <string name="error_part_off">Dieser Teil des Players ist ausgeschaltet.</string>
     <string name="error_unreachable">Der Player ist nicht erreichbar.</string>
     <string name="error_timeout">Der Player hat nicht rechtzeitig geantwortet.</string>

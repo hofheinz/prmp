@@ -380,6 +380,10 @@ impl Player {
         start_ms: u64,
         mut plan: Plan,
     ) -> Result<Arc<Mpv>, MpvError> {
+        if let Some(e) = plan.refused {
+            self.display.clear();
+            return Err(MpvError::Refused(e));
+        }
         self.hand_over(videos, target, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
@@ -415,7 +419,10 @@ impl Player {
             Ok(m) => Ok((m, played)),
             Err(e) => {
                 self.back_to_music();
-                Err(PlayerError::Video(format!("{name}: {e}")))
+                Err(match e {
+                    MpvError::Refused(e) => PlayerError::Online(name.to_string(), e),
+                    e => PlayerError::Video(format!("{name}: {e}")),
+                })
             }
         }
     }

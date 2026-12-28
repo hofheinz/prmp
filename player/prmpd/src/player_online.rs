@@ -8,6 +8,7 @@ use super::start_ctl::{Starting, Wish};
 use super::*;
 use crate::net::short_url;
 use crate::online::{Item, Online};
+use crate::video::mpv::MpvError;
 use crate::video::picture::Plan;
 use crate::video::{Active, Target, Video, Videos};
 
@@ -278,8 +279,8 @@ impl Player {
         let failed = !fin.started && !fin.gave_up && fin.end.as_deref() != Some("quit");
         // YouTube's bot check fails every next video alike, and each try
         // makes it stricter: stop at the first.
-        let bot_check = fin.ytdl_error.as_deref().is_some_and(crate::online::is_bot_check);
-        if !(ended || (failed && !bot_check && *skips < MAX_SKIPS)) {
+        let all_fail = fin.ytdl_error.as_ref().is_some_and(OnlineError::for_all);
+        if !(ended || (failed && !all_fail && *skips < MAX_SKIPS)) {
             return None;
         }
         if failed {
@@ -308,6 +309,10 @@ impl Player {
                     tracing::info!("online: next \"{}\" ({})", item.title, short_url(&item.url));
                     self.online_played(&online, run.online.as_ref().map_or(&item, |o| o.item()));
                     return Some(run);
+                }
+                Err(MpvError::Refused(e)) => {
+                    self.online_error(&item.title, &e);
+                    return None;
                 }
                 Err(e) => {
                     self.video_error(&item.title, &e.to_string());

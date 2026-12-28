@@ -18,6 +18,7 @@
 //! [`State::failure`]. mpv is killed if the [`Mpv`] is dropped while it
 //! runs.
 
+use crate::online::OnlineError;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -426,7 +427,7 @@ pub struct State {
     /// look up): mpv then opens the page itself and fails with
     /// "unrecognized file format", which says nothing.
     #[serde(skip)]
-    pub ytdl_error: Option<String>,
+    pub ytdl_error: Option<OnlineError>,
     /// Since when mpv is paused, and how long it was paused before: a live
     /// channel is this far behind live.
     #[serde(skip)]
@@ -450,15 +451,14 @@ pub struct State {
 
 /// yt-dlp's error in a line of mpv's yt-dlp hook (`[ytdl_hook] ERROR:
 /// [youtube] ID: …`), without the prefixes.
-fn ytdl_error(line: &str) -> Option<String> {
+fn ytdl_error(line: &str) -> Option<OnlineError> {
     let rest = line.strip_prefix("[ytdl_hook] ")?.trim().strip_prefix("ERROR:")?.trim();
     // "[youtube] 27is5tVlBHI: Sign in …": the extractor and the ID.
     let rest = match rest.strip_prefix('[').and_then(|r| r.split_once("] ")) {
         Some((_, r)) => r.split_once(": ").map_or(r, |(_, m)| m),
         None => rest,
     };
-    let rest: String = rest.chars().filter(|c| !c.is_control()).take(300).collect();
-    (!rest.trim().is_empty()).then(|| rest.trim().to_string())
+    (!rest.trim().is_empty()).then(|| OnlineError::said(rest))
 }
 
 impl State {
@@ -527,7 +527,7 @@ impl State {
     /// The message for a run that did not play.
     pub fn not_played(&self) -> String {
         if let Some(e) = &self.ytdl_error {
-            return crate::online::explain(e);
+            return e.to_string();
         }
         match (&self.error, self.failure()) {
             (Some(_), Some(m)) => m,
@@ -546,6 +546,9 @@ pub enum MpvError {
     /// mpv runs but its socket never appeared.
     #[error("mpv did not open its control socket")]
     NoSocket,
+    /// The site wants a sign-in: mpv was not started (`Plan::refused`).
+    #[error(transparent)]
+    Refused(OnlineError),
     /// mpv ended before it played (with its last error message).
     #[error("mpv could not play it ({0})")]
     Exited(String),
@@ -1023,6 +1026,9 @@ impl Mpv {
         // After `--ytdl-raw-options` there (which it adds to).
         if let Some(info) = spec.picture.as_ref().and_then(|p| p.ytdl_info.as_ref()) {
             cmd.arg(format!("--ytdl-raw-options-append=load-info-json={}", info.display()));
+        }
+        if let Some(c) = spec.picture.as_ref().and_then(|p| p.ytdl_cookies.as_ref()) {
+            cmd.arg(format!("--ytdl-raw-options-append=cookies={}", c.display()));
         }
         if let Some(f) = spec.picture.as_ref().and_then(|p| p.ytdl_format.as_ref()) {
             cmd.arg(format!("--ytdl-format={f}"));
@@ -3142,8 +3148,9 @@ mod tests {
     #[test]
     fn yt_dlp_errors_in_the_hook() {
         let l = "[ytdl_hook] ERROR: [youtube] 27is5tVlBHI: Sign in to confirm you’re not a bot. Use --cookies";
-        assert_eq!(ytdl_error(l).as_deref(), Some("Sign in to confirm you’re not a bot. Use --cookies"));
-        assert_eq!(ytdl_error("[ytdl_hook] ERROR: Unsupported URL").as_deref(), Some("Unsupported URL"));
+        assert_eq!(ytdl_error(l), Some(OnlineError::BotCheck));
+        let unsupported = OnlineError::Failed("Unsupported URL".into());
+        assert_eq!(ytdl_error("[ytdl_hook] ERROR: Unsupported URL"), Some(unsupported));
         assert_eq!(ytdl_error("[ytdl_hook] youtube-dl failed: unexpected error occurred"), None);
         assert_eq!(ytdl_error("[ffmpeg] tcp: Failed to resolve hostname"), None);
         let st =

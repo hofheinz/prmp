@@ -19,7 +19,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Longest search query.
 pub const MAX_QUERY: usize = 200;
@@ -119,16 +120,60 @@ impl Item {
 
 // ---- yt-dlp ----
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum OnlineError {
     #[error("cannot run yt-dlp ({0}); is it installed?")]
     Spawn(String),
     #[error("yt-dlp took too long")]
     Timeout,
+    /// YouTube's bot check ("Sign in to confirm you're not a bot"): every
+    /// video fails alike until it passes, and prmpd has no cookie file.
+    #[error(
+        "YouTube asks to sign in to confirm this is not a bot. It usually passes after some hours; \
+         a cookie file ([online_video] cookies) gets past it"
+    )]
+    BotCheck,
+    /// The same with the cookie file: its sign-in does not count.
+    #[error(
+        "YouTube does not accept the sign-in in the cookie file ([online_video] cookies): \
+         it has probably expired. Export the file again (see INSTALL.md)"
+    )]
+    CookiesExpired,
     #[error("{0}")]
     Failed(String),
     #[error("{0}")]
     Bad(String),
+}
+
+impl OnlineError {
+    /// The code for the apps (docs/API.md, "Errors").
+    pub fn code(&self) -> &'static str {
+        match self {
+            OnlineError::Spawn(_) => "online_unavailable",
+            OnlineError::Timeout => "online_timeout",
+            OnlineError::BotCheck => "bot_check",
+            OnlineError::CookiesExpired => "cookies_expired",
+            OnlineError::Failed(_) => "online_error",
+            OnlineError::Bad(_) => "bad_request",
+        }
+    }
+
+    /// YouTube wants a sign-in for any video: the next one would fail
+    /// alike, and each try makes YouTube stricter.
+    pub fn for_all(&self) -> bool {
+        matches!(self, OnlineError::BotCheck | OnlineError::CookiesExpired)
+    }
+
+    /// From yt-dlp's `ERROR:` line (without that word).
+    pub fn said(line: &str) -> Self {
+        // Not by "sign in to confirm", which also asks for one's age.
+        if line.to_ascii_lowercase().contains("not a bot") {
+            return OnlineError::BotCheck;
+        }
+        // yt-dlp's advice on its own options helps nobody here.
+        let line = clip(line.split(" Use --cookies").next().unwrap_or(line), 300);
+        OnlineError::Failed(if line.is_empty() { "yt-dlp failed".into() } else { line })
+    }
 }
 
 /// The common yt-dlp arguments: JSON of everything at once, playlists
@@ -223,6 +268,8 @@ pub struct LookedUp {
     pub broadcast: bool,
     /// The format to play in place of the one chosen ([`one_format`]).
     pub format: Option<String>,
+    /// Asked with the cookie file.
+    pub signed_in: bool,
 }
 
 /// Whether the video is live now, as yt-dlp says.
@@ -411,19 +458,23 @@ fn query_param(url: &str, name: &str) -> Option<String> {
     q.split('&').find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == name).map(|(_, v)| v.to_string()))
 }
 
-/// The error line of yt-dlp's output (`ERROR: [youtube] x: Video unavailable`).
-fn error_line(stderr: &str) -> String {
+/// The error line of yt-dlp's output (`ERROR: [youtube] x: Video unavailable`),
+/// without that word.
+fn error_line(stderr: &str) -> &str {
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let line = lines.iter().rev().find(|l| l.starts_with("ERROR:")).or(lines.last()).copied().unwrap_or("");
-    let line = clip(line.trim_start_matches("ERROR:").trim(), 300);
-    if line.is_empty() { "yt-dlp failed".into() } else { explain(&line) }
+    line.trim_start_matches("ERROR:").trim()
 }
 
-/// Whether yt-dlp's error is YouTube's bot check ("Sign in to confirm
-/// you're not a bot"): every video fails alike until it passes.
-pub fn is_bot_check(msg: &str) -> bool {
-    // Not by "sign in to confirm", which also asks for one's age.
-    msg.to_ascii_lowercase().contains("not a bot")
+/// yt-dlp's error is one that a sign-in may help with: it then advises its
+/// options for that. A private playlist "does not exist" for a guest.
+fn wants_sign_in(line: &str) -> bool {
+    line.contains("--cookies") || line.contains("does not exist") || OnlineError::said(line) == OnlineError::BotCheck
+}
+
+/// yt-dlp's warning that the site took the sign-in in the cookie file back.
+fn sign_in_expired(stderr: &str) -> bool {
+    stderr.contains("cookies are no longer valid")
 }
 
 /// The format if nothing matches `[online_video] format`; `<=?`: also one
@@ -433,17 +484,6 @@ const OTHER_FORMAT: &str = "bestvideo[height<=?1080]+bestaudio/best[height<=?108
 /// yt-dlp found the video, but no format, or none that was asked for.
 fn is_no_format(msg: &str) -> bool {
     msg.contains("Requested format is not available")
-}
-
-/// yt-dlp's error as told to the user: the bot check in plain words.
-pub fn explain(msg: &str) -> String {
-    if is_bot_check(msg) {
-        "YouTube asks to sign in to confirm this is not a bot. It usually passes after some hours; \
-         a cookie file ([online_video] cookies) gets past it"
-            .into()
-    } else {
-        msg.to_string()
-    }
 }
 
 /// The cookie file for yt-dlp (`[online_video] cookies`): a fresh copy of
@@ -459,17 +499,15 @@ impl Cookies {
         Cookies { source: (!source.trim().is_empty()).then(|| PathBuf::from(source.trim())) }
     }
 
-    /// Copy the file to `to` (readable only by us); `None` without a file,
-    /// or if it cannot be read (logged).
-    pub fn copy_to(&self, to: &Path) -> Option<PathBuf> {
-        let from = self.source.as_ref()?;
-        match std::fs::read(from).and_then(|data| files::write(to, &data, Keep::Secret)) {
-            Ok(()) => Some(to.to_path_buf()),
-            Err(e) => {
-                tracing::warn!("online: cookie file {}: {e}", from.display());
-                None
-            }
-        }
+    /// Copy the file to `to` (readable only by us).
+    fn copy_to(&self, to: &Path) -> Result<PathBuf, OnlineError> {
+        let from = self.source.as_deref().unwrap_or(Path::new(""));
+        std::fs::read(from).and_then(|data| files::write(to, &data, Keep::Secret)).map_err(|e| {
+            let why = format!("the cookie file {} cannot be read: {e}", from.display());
+            tracing::warn!("online: {why}");
+            OnlineError::Failed(why)
+        })?;
+        Ok(to.to_path_buf())
     }
 }
 
@@ -484,13 +522,38 @@ impl Drop for TempFile {
     }
 }
 
+/// How long after YouTube's bot check videos are asked for signed in at
+/// once: it lasts for hours, and each video would begin with a refusal.
+const CHECK_LASTS: Duration = Duration::from_secs(3 * 3600);
+
 /// Runs yt-dlp.
 pub struct YtDlp {
     program: String,
     cache_dir: PathBuf,
     slots: tokio::sync::Semaphore,
     cookies: Cookies,
+    /// When a guest last met YouTube's bot check.
+    checked: Mutex<Option<Instant>>,
     runs: std::sync::atomic::AtomicU64,
+}
+
+/// yt-dlp's answer, and whether it was asked with the cookie file.
+struct Answer {
+    json: Value,
+    signed_in: bool,
+}
+
+/// Why one run of yt-dlp gave none.
+struct Failure {
+    error: OnlineError,
+    /// Asked the other way (signed in, or as a guest) it may give one.
+    other_way: bool,
+}
+
+impl From<OnlineError> for Failure {
+    fn from(error: OnlineError) -> Self {
+        Failure { error, other_way: false }
+    }
 }
 
 impl YtDlp {
@@ -500,34 +563,61 @@ impl YtDlp {
             cache_dir,
             slots: tokio::sync::Semaphore::new(PARALLEL),
             cookies,
+            checked: Mutex::new(None),
             runs: Default::default(),
         }
     }
 
-    /// Run yt-dlp for its answer. Signed in (with the cookie file) it asks
-    /// YouTube as another kind of client, which may be given no formats it
-    /// can use for a video others can watch: then once more without.
-    async fn run(&self, args: Vec<String>, timeout: Duration) -> Result<Value, OnlineError> {
-        match self.run_once(&args, timeout, &self.cookies).await {
-            Err(OnlineError::Failed(m)) if self.cookies.source.is_some() && is_no_format(&m) => {
-                tracing::info!("online: no format with the cookie file; asking without it");
-                self.run_once(&args, timeout, &Cookies::default()).await
-            }
-            r => r,
+    /// There is a cookie file to sign in with.
+    pub fn can_sign_in(&self) -> bool {
+        self.cookies.source.is_some()
+    }
+
+    /// The next video is asked for with the cookie file at once: YouTube's
+    /// bot check was met not long ago.
+    fn signs_in(&self) -> bool {
+        self.can_sign_in() && self.checked.lock().unwrap().is_some_and(|t| t.elapsed() < CHECK_LASTS)
+    }
+
+    /// Run yt-dlp for its answer: as a guest, and with the cookie file only
+    /// where the site wants a sign-in, for YouTube may block an account
+    /// that asks much. After its bot check, signed in at once for a while.
+    /// Signed in, yt-dlp asks as another kind of client, which may be given
+    /// no format it can use for a video others can watch: then as a guest.
+    async fn run(&self, args: Vec<String>, timeout: Duration) -> Result<Answer, OnlineError> {
+        let signed_in = self.signs_in();
+        let first = match self.run_once(&args, timeout, signed_in).await {
+            Ok(json) => return Ok(Answer { json, signed_in }),
+            Err(e) => e,
+        };
+        if !(first.other_way && self.can_sign_in()) {
+            return Err(first.error);
+        }
+        let how = |signed_in| if signed_in { "with the cookie file" } else { "without the cookie file" };
+        tracing::info!("online: refused {}; asking {}", how(signed_in), how(!signed_in));
+        match self.run_once(&args, timeout, !signed_in).await {
+            Ok(json) => Ok(Answer { json, signed_in: !signed_in }),
+            // The guest meets the bot check, of course.
+            Err(e) if signed_in && e.error.for_all() => Err(first.error),
+            Err(e) => Err(e.error),
         }
     }
 
-    async fn run_once(&self, args: &[String], timeout: Duration, cookies: &Cookies) -> Result<Value, OnlineError> {
+    async fn run_once(&self, args: &[String], timeout: Duration, signed_in: bool) -> Result<Value, Failure> {
         use tokio::io::AsyncReadExt;
         let _slot = self.slots.acquire().await.map_err(|e| OnlineError::Failed(e.to_string()))?;
         let cache = self.cache_dir.display().to_string();
         let n = self.runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let cookies = TempFile(cookies.copy_to(&self.cache_dir.join(format!("cookies-{n}.txt"))));
+        let cookies = match signed_in.then(|| self.cookies.copy_to(&self.cache_dir.join(format!("cookies-{n}.txt")))) {
+            Some(Err(error)) => return Err(Failure { error, other_way: true }),
+            copy => TempFile(copy.and_then(Result::ok)),
+        };
         let mut cmd = tokio::process::Command::new(&self.program);
         if let Some(c) = &cookies.0 {
             cmd.arg("--cookies").arg(c);
         }
-        cmd.args(args)
+        // Signed in, its warnings say that the sign-in has expired.
+        cmd.args(args.iter().filter(|a| !(signed_in && *a == "--no-warnings")))
             // Inside the sandbox only the cache directory is writable.
             .env("HOME", &cache)
             .env("XDG_CACHE_HOME", &cache)
@@ -557,27 +647,41 @@ impl YtDlp {
         let (status, stdout, stderr) =
             tokio::time::timeout(timeout, work).await.map_err(|_| OnlineError::Timeout)??;
         if stdout.len() > MAX_OUTPUT {
-            return Err(OnlineError::Failed("yt-dlp's answer is too large".into()));
+            return Err(OnlineError::Failed("yt-dlp's answer is too large".into()).into());
         }
         let stderr = String::from_utf8_lossy(&stderr);
+        let expired = signed_in && sign_in_expired(&stderr);
+        if expired {
+            tracing::warn!("online: the sign-in in the cookie file has expired: export it again (see INSTALL.md)");
+        }
         match serde_json::from_slice::<Value>(&stdout) {
             Ok(v) if v.is_object() => Ok(v),
             _ if !status.success() => {
                 tracing::info!("yt-dlp failed ({status}): {}", stderr.trim());
-                Err(OnlineError::Failed(error_line(&stderr)))
+                let line = error_line(&stderr);
+                let error = match OnlineError::said(line) {
+                    OnlineError::BotCheck if signed_in => OnlineError::CookiesExpired,
+                    OnlineError::BotCheck => {
+                        *self.checked.lock().unwrap() = Some(Instant::now());
+                        OnlineError::BotCheck
+                    }
+                    _ if expired && wants_sign_in(line) => OnlineError::CookiesExpired,
+                    e => e,
+                };
+                Err(Failure { error, other_way: is_no_format(line) || (!signed_in && wants_sign_in(line)) })
             }
-            _ => Err(OnlineError::Failed("yt-dlp gave no usable answer".into())),
+            _ => Err(OnlineError::Failed("yt-dlp gave no usable answer".into()).into()),
         }
     }
 
     /// Videos or (`Kind::Playlist`) playlists found for `query`.
     pub async fn search(&self, query: &str, n: u32, kind: Kind) -> Result<Vec<Item>, OnlineError> {
-        let v = self.run(search_args(&self.cache_dir, query, n, kind)?, SEARCH_TIMEOUT).await?;
+        let v = self.run(search_args(&self.cache_dir, query, n, kind)?, SEARCH_TIMEOUT).await?.json;
         Ok(parse_entries(&v).into_iter().filter(|i| i.kind == kind).collect())
     }
 
     pub async fn resolve(&self, url: &str) -> Result<Resolved, OnlineError> {
-        let v = self.run(resolve_args(&self.cache_dir, url)?, RESOLVE_TIMEOUT).await?;
+        let v = self.run(resolve_args(&self.cache_dir, url)?, RESOLVE_TIMEOUT).await?.json;
         parse_resolved(&v, url).ok_or_else(|| OnlineError::Failed("yt-dlp found nothing to play there".into()))
     }
 
@@ -1059,43 +1163,48 @@ impl Online {
 
     /// The video at `url`, looked up with yt-dlp before it plays, for its
     /// picture and how to play it, with yt-dlp's answer for mpv's hook
-    /// (see [`look_up_args`]); `None` if yt-dlp found none in time (the
-    /// hook then asks itself).
-    pub async fn look_up(&self, url: &str) -> Option<LookedUp> {
-        let began = std::time::Instant::now();
-        let args = look_up_args(&self.ytdlp.cache_dir, url, &self.format()).ok()?;
-        let v = match self.ytdlp.run(args, LOOK_UP_TIMEOUT).await {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::info!("online: no answer from yt-dlp before the start ({e}); mpv asks itself");
-                return None;
-            }
-        };
+    /// (see [`look_up_args`]). An error: yt-dlp found none in time.
+    pub async fn look_up(&self, url: &str) -> Result<LookedUp, OnlineError> {
+        let began = Instant::now();
+        let args = look_up_args(&self.ytdlp.cache_dir, url, &self.format())?;
+        let Answer { json: v, signed_in } = self.ytdlp.run(args, LOOK_UP_TIMEOUT).await?;
+        let failed = |why: String| OnlineError::Failed(why);
         let one = one_format(&v).and_then(|f| Some((picture_in(f, &v)?, f["format_id"].as_str()?.to_string())));
         let (picture, format) = match one {
             Some((p, id)) => (p, Some(id)),
-            None => (picture_of(&v)?, None),
+            None => (picture_of(&v).ok_or_else(|| failed("no picture in yt-dlp's answer".into()))?, None),
         };
         let live = is_live(&v);
         let broadcast = live || v["live_status"].as_str() == Some("post_live");
         let path = self.ytdlp.cache_dir.join(LOOKED_UP);
-        let json = serde_json::to_vec(&v).ok()?;
+        let json = serde_json::to_vec(&v).map_err(|e| failed(e.to_string()))?;
         let p = path.clone();
         let written = tokio::task::spawn_blocking(move || files::write(&p, &json, Keep::Secret)).await;
-        if let Err(e) = written.map_err(std::io::Error::other).and_then(|r| r) {
-            tracing::info!("online: {}: {e}", path.display());
-            return None;
-        }
+        written
+            .map_err(std::io::Error::other)
+            .and_then(|r| r)
+            .map_err(|e| failed(format!("{}: {e}", path.display())))?;
         tracing::info!(
-            "online: {}{}{} ({:.1} s)",
+            "online: {}{}{}{} ({:.1} s)",
             picture.describe(),
             if live { ", live" } else { "" },
             format.as_ref().map(|f| format!(", format {f}")).unwrap_or_default(),
+            if signed_in { ", signed in" } else { "" },
             began.elapsed().as_secs_f64()
         );
         // The hook asks yt-dlp to choose from the answer: this one first.
         let format = format.map(|id| format!("{id}/{}", self.format()));
-        Some(LookedUp { picture, info: path, live, broadcast, format })
+        Ok(LookedUp { picture, info: path, live, broadcast, format, signed_in })
+    }
+
+    /// The cookie file for mpv's yt-dlp hook (a copy: one mpv runs at a
+    /// time), if the video is played signed in: as it was `looked_up`, or
+    /// when the hook has to ask itself, as prmpd would.
+    pub fn mpv_cookies(&self, looked_up: Option<&LookedUp>) -> Option<PathBuf> {
+        if !looked_up.map_or(self.ytdlp.signs_in(), |l| l.signed_in) {
+            return None;
+        }
+        self.ytdlp.cookies.copy_to(&self.ytdlp.cache_dir.join("cookies-mpv.txt")).ok()
     }
 
     /// The yt-dlp format selection: the one configured, else what there is
@@ -1112,7 +1221,7 @@ impl Online {
         if is_media(url) {
             return vec!["--ytdl=no".into()];
         }
-        let mut a = vec![
+        vec![
             "--ytdl=yes".into(),
             format!("--ytdl-format={}", self.format()),
             "--ytdl-raw-options=no-playlist=".into(),
@@ -1121,12 +1230,7 @@ impl Online {
                 "--script-opts=ytdl_hook-ytdl_path={},ytdl_hook-try_ytdl_first=yes,ytdl_hook-all_formats=no",
                 self.cfg.yt_dlp
             ),
-        ];
-        // One mpv at a time: its own copy of the cookie file.
-        if let Some(c) = self.ytdlp.cookies.copy_to(&self.ytdlp.cache_dir.join("cookies-mpv.txt")) {
-            a.push(format!("--ytdl-raw-options-append=cookies={}", c.display()));
-        }
-        a
+        ]
     }
 }
 
@@ -1309,69 +1413,139 @@ mod tests {
     fn errors() {
         let e = "WARNING: x\nERROR: [youtube] zzz: Video unavailable. This video is private\n";
         assert_eq!(error_line(e), "[youtube] zzz: Video unavailable. This video is private");
-        assert_eq!(error_line(""), "yt-dlp failed");
-        let bot =
-            "ERROR: [youtube] 27is5tVlBHI: Sign in to confirm you’re not a bot. This helps protect our community.";
-        assert!(error_line(bot).starts_with("YouTube asks to sign in"));
-        assert!(is_bot_check("Sign in to confirm you're not a bot"));
-        assert!(!is_bot_check("Video unavailable"));
-        assert!(!is_bot_check("Sign in to confirm your age. This video may be inappropriate for some users."));
+        assert_eq!(OnlineError::said(error_line("")), OnlineError::Failed("yt-dlp failed".into()));
+        let bot = "[youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://example.org  for more";
+        assert_eq!(OnlineError::said(bot), OnlineError::BotCheck);
+        assert!(wants_sign_in(bot) && wants_sign_in("Sign in to confirm you're not a bot"));
+        // Its advice on its own options is left out.
+        let age = "[youtube] x: Sign in to confirm your age. This video may be inappropriate for some users. Use --cookies-from-browser or --cookies for the authentication";
+        let said = "[youtube] x: Sign in to confirm your age. This video may be inappropriate for some users.";
+        assert_eq!(OnlineError::said(age), OnlineError::Failed(said.into()));
+        assert!(wants_sign_in(age) && !OnlineError::said(age).for_all());
+        assert!(!wants_sign_in("[youtube] x: Video unavailable"));
+        assert!(wants_sign_in("[youtube:tab] PL1: YouTube said: The playlist does not exist."));
     }
 
-    /// No format with the cookie file: asked again without it, once; other
-    /// errors are not.
-    #[tokio::test]
-    async fn without_cookies_when_they_hide_the_formats() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let (prog, log, jar) = (dir.path().join("fake"), dir.path().join("log"), dir.path().join("jar.txt"));
-        std::fs::write(&jar, "# Netscape HTTP Cookie File\n").unwrap();
-        let script = |error: &str| {
-            let log = log.display();
+    /// A stand-in for yt-dlp that notes how it is asked, and answers a
+    /// guest and one signed in with the shell commands given.
+    struct Site(tempfile::TempDir);
+
+    const FINE: &str = "echo '{\"id\": \"x\"}'";
+    const BOT: &str = "echo 'ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies' >&2; exit 1";
+    const NO_FORMAT: &str = "echo 'ERROR: [youtube] x: Requested format is not available' >&2; exit 1";
+    const GONE: &str = "echo 'ERROR: [youtube] x: Video unavailable' >&2; exit 1";
+
+    impl Site {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("jar.txt"), "# Netscape HTTP Cookie File\n").unwrap();
+            Site(dir)
+        }
+
+        fn answers(&self, guest: &str, signed_in: &str) {
+            use std::os::unix::fs::PermissionsExt;
+            let (prog, log) = (self.0.path().join("fake"), self.0.path().join("log"));
             let s = format!(
-                "#!/bin/sh\necho \"$1\" >> {log}\n[ \"$1\" = --cookies ] && {{ echo 'ERROR: [youtube] x: {error}' >&2; exit 1; }}\necho '{{\"id\": \"x\"}}'\n"
+                "#!/bin/sh\ncase \"$1\" in\n--cookies) echo \"in $3\" >> {0}; {signed_in};;\n*) echo \"guest $1\" >> {0}; {guest};;\nesac\n",
+                log.display()
             );
             std::fs::write(&prog, s).unwrap();
             std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-        };
-        let y = |jar: &Path| {
-            YtDlp::new(&prog.display().to_string(), dir.path().to_path_buf(), Cookies::new(&jar.display().to_string()))
-        };
-        script("Requested format is not available. Use --list-formats for a list of available formats");
-        let v = y(&jar).run(vec!["-J".into()], Duration::from_secs(10)).await.unwrap();
-        assert_eq!(v["id"], "x");
-        assert_eq!(std::fs::read_to_string(&log).unwrap(), "--cookies\n-J\n");
-        std::fs::remove_file(&log).unwrap();
-        script("Sign in to confirm you’re not a bot");
-        assert!(y(&jar).run(vec!["-J".into()], Duration::from_secs(10)).await.is_err());
-        assert_eq!(std::fs::read_to_string(&log).unwrap(), "--cookies\n");
+        }
+
+        fn ytdlp(&self, jar: &str) -> YtDlp {
+            let jar = if jar.is_empty() { String::new() } else { self.0.path().join(jar).display().to_string() };
+            YtDlp::new(&self.0.path().join("fake").display().to_string(), self.0.path().into(), Cookies::new(&jar))
+        }
+
+        /// How `y` asked, and what came of it.
+        async fn ask(&self, y: &YtDlp) -> (String, Result<bool, OnlineError>) {
+            let _ = std::fs::remove_file(self.0.path().join("log"));
+            let args = vec!["--no-warnings".into(), "-J".into()];
+            let r = y.run(args, Duration::from_secs(10)).await.map(|a| a.signed_in);
+            (std::fs::read_to_string(self.0.path().join("log")).unwrap().replace('\n', ", "), r)
+        }
     }
 
+    /// The cookie file is used only where the site wants a sign-in, and
+    /// after YouTube's bot check at once.
+    #[tokio::test]
+    async fn signed_in_only_when_asked() {
+        let site = Site::new();
+        let y = site.ytdlp("jar.txt");
+        site.answers(FINE, FINE);
+        assert_eq!(site.ask(&y).await, ("guest --no-warnings, ".into(), Ok(false)));
+        site.answers(GONE, FINE);
+        let gone = OnlineError::Failed("[youtube] x: Video unavailable".into());
+        assert_eq!(site.ask(&y).await, ("guest --no-warnings, ".into(), Err(gone)));
+        // Signed in, yt-dlp's warnings are wanted.
+        site.answers(BOT, FINE);
+        assert_eq!(site.ask(&y).await, ("guest --no-warnings, in -J, ".into(), Ok(true)));
+        assert_eq!(site.ask(&y).await, ("in -J, ".into(), Ok(true)));
+        // No format for the account: as a guest, whose bot check says no more.
+        site.answers(FINE, NO_FORMAT);
+        assert_eq!(site.ask(&y).await, ("in -J, guest --no-warnings, ".into(), Ok(false)));
+        site.answers(BOT, NO_FORMAT);
+        assert!(matches!(site.ask(&y).await.1, Err(OnlineError::Failed(m)) if m.contains("Requested format")));
+        // Hours later: as a guest again.
+        *y.checked.lock().unwrap() = Instant::now().checked_sub(CHECK_LASTS);
+        site.answers(FINE, FINE);
+        assert_eq!(site.ask(&y).await, ("guest --no-warnings, ".into(), Ok(false)));
+        // The copies are gone; the user's file stays.
+        let files = |n: &str| std::fs::read_dir(site.0.path()).unwrap().any(|f| f.unwrap().file_name() == n);
+        assert!(files("jar.txt") && !(0..9).any(|n| files(&format!("cookies-{n}.txt"))));
+    }
+
+    /// The sign-in in the cookie file does not count (any more): said so,
+    /// not that a cookie file would help.
+    #[tokio::test]
+    async fn cookies_expired() {
+        let site = Site::new();
+        site.answers(BOT, BOT);
+        assert_eq!(
+            site.ask(&site.ytdlp("")).await,
+            ("guest --no-warnings, ".into(), Err(OnlineError::BotCheck)),
+            "no cookie file"
+        );
+        let y = site.ytdlp("jar.txt");
+        assert_eq!(site.ask(&y).await.1, Err(OnlineError::CookiesExpired));
+        // yt-dlp says it itself; a private video then only seems not to be for us.
+        let private = "echo 'ERROR: [youtube] x: Private video. Use --cookies' >&2; exit 1";
+        let warns = "echo 'WARNING: [youtube] The provided YouTube account cookies are no longer valid. They' >&2";
+        site.answers(private, &format!("{warns}; {private}"));
+        assert_eq!(site.ask(&site.ytdlp("jar.txt")).await.1, Err(OnlineError::CookiesExpired));
+        site.answers(private, private);
+        let not_ours = OnlineError::Failed("[youtube] x: Private video.".into());
+        assert_eq!(site.ask(&site.ytdlp("jar.txt")).await.1, Err(not_ours));
+        // No such file: that is what is wrong.
+        site.answers(BOT, FINE);
+        let y = site.ytdlp("missing.txt");
+        assert!(matches!(site.ask(&y).await.1, Err(OnlineError::Failed(m)) if m.contains("cannot be read")));
+        // And after the bot check, still as a guest.
+        site.answers(FINE, FINE);
+        assert_eq!(site.ask(&y).await, ("guest --no-warnings, ".into(), Ok(false)));
+    }
+
+    /// yt-dlp and mpv's hook get copies of the cookie file.
     #[tokio::test]
     async fn cookies_reach_yt_dlp() {
-        // A stand-in that answers with the cookie file it was given.
-        let dir = tempfile::tempdir().unwrap();
-        let prog = dir.path().join("fake-yt-dlp");
-        std::fs::write(
-            &prog,
-            "#!/bin/sh\n[ \"$1\" = --cookies ] || { echo 'ERROR: no cookies' >&2; exit 1; }\nprintf '{\"_type\":\"playlist\",\"entries\":[{\"url\":\"https://e.org/v\",\"title\":\"%s\"}]}' \"$(cat \"$2\")\"\n",
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let source = dir.path().join("mine.txt");
-        std::fs::write(&source, "# Netscape HTTP Cookie File").unwrap();
-        let cache = dir.path().join("cache");
-        std::fs::create_dir(&cache).unwrap();
-        let y = YtDlp::new(&prog.display().to_string(), cache.clone(), Cookies::new(&source.display().to_string()));
-        let r = y.search("x", 1, Kind::Video).await.unwrap();
-        assert_eq!(r[0].title, "# Netscape HTTP Cookie File");
-        // The copy is gone afterwards; the user's file stays.
-        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0);
-        assert!(source.exists());
-        // Without a readable file: no --cookies.
-        let y = YtDlp::new(&prog.display().to_string(), cache, Cookies::new("/nonexistent/cookies.txt"));
-        assert!(matches!(y.search("x", 1, Kind::Video).await, Err(OnlineError::Failed(m)) if m == "no cookies"));
+        let site = Site::new();
+        std::fs::write(site.0.path().join("jar.txt"), "made-up").unwrap();
+        let title = r#"printf '{"_type":"playlist","entries":[{"url":"https://e.org/v","title":"%s"}]}' "$(cat "$2")""#;
+        site.answers(BOT, title);
+        let cfg = OnlineVideoConfig {
+            enabled: true,
+            yt_dlp: site.0.path().join("fake").display().to_string(),
+            cookies: site.0.path().join("jar.txt").display().to_string(),
+            ..OnlineVideoConfig::default()
+        };
+        let o = Online::open(&cfg, site.0.path(), site.0.path()).unwrap();
+        assert_eq!(o.mpv_cookies(None), None);
+        assert_eq!(o.ytdlp.search("x", 1, Kind::Video).await.unwrap()[0].title, "made-up");
+        // The hook has to ask itself: signed in, too, after the bot check.
+        let copy = o.mpv_cookies(None).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "made-up");
+        assert_ne!(copy, site.0.path().join("jar.txt"));
     }
 
     #[tokio::test]

@@ -169,6 +169,7 @@ impl From<PlayerError> for ApiError {
             PlayerError::BadRequest(m) => Self::bad(m),
             PlayerError::Off(o) => o.into(),
             PlayerError::Video(m) => unavailable("video_error", m),
+            PlayerError::Online(_, ref o) => Self::new(StatusCode::BAD_GATEWAY, o.code(), e.to_string()),
             PlayerError::Radio(m) => unavailable("radio_error", m),
             PlayerError::Web(m) => unavailable("web_error", m),
         }
