@@ -10,18 +10,20 @@
 //! asked.
 //!
 //! Before it copies anything it fetches what phones have left on the player
-//! for this library ([`Service::empty_inbox`]); every two minutes it looks
-//! whether there is something.
+//! for this library ([`Service::empty_inbox`]), and takes over what was
+//! changed there about its albums ([`Service::take_albums`]); every two
+//! minutes it looks whether there is something.
 
 use crate::home::{Home, Settings};
 use crate::plan::{Plan, is_many, plan, same};
 use crate::remote::{Remote, Trouble, encoded};
 use crate::service::Service;
 use axum::http::Method;
+use prmp_photos::album::{Elsewhere, Merged};
 use prmp_photos::library::{self, Found, within};
 use prmp_serve::db::Db;
 use prmp_serve::files::{self, Keep};
-use prmp_serve::photos::copies::{Arrived, Changes, Refused, Settled};
+use prmp_serve::photos::copies::{ALBUMS, Arrived, Changed, Changes, Refused, Seen, Settled};
 use prmp_serve::photos::{About, Photos, UploadError};
 use prmp_serve::system;
 use serde::{Deserialize, Serialize};
@@ -30,7 +32,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
@@ -119,6 +121,17 @@ pub struct Status {
     pub error: Option<Fault>,
     /// Files that could not be copied, and why.
     pub problems: Vec<Refused>,
+    /// Albums of which there are two versions now.
+    pub both: Vec<Both>,
+}
+
+/// An album that was changed here and on the player: both versions are kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Both {
+    /// What it is called here.
+    pub title: String,
+    /// What the album is called that is the other version.
+    pub other: String,
 }
 
 /// What the user wants done.
@@ -307,7 +320,7 @@ impl Service {
             (Some(id), _) => {
                 let a = ph.album(id)?;
                 let photos = a.album.photos.iter().filter_map(|e| e.find(&all).0);
-                let file = format!("{}/{id}.toml", prmp_serve::photos::copies::ALBUMS);
+                let file = album_file(id);
                 let source = Some(json!({"album": format!("{}:{id}", s.name)}));
                 (source, photos.map(|p| p.file.clone()).collect(), Some(file))
             }
@@ -392,6 +405,11 @@ impl Service {
         let place = format!("/photos/libraries/{}", encoded(&s.name));
         let all_files = format!("{place}/files");
         if !s.copying {
+            // Not without what was changed there.
+            if self.copier.there.lock().unwrap().is_some() && !list(&ph, &s).await?.is_empty() {
+                let albums = changed_there(&mut r, &place).await?;
+                self.take_albums(&mut r, &ph, &place, &s, albums, &mut vec![]).await?;
+            }
             return self.end(&mut r, &place, &s).await;
         }
         let here = list(&ph, &s).await?;
@@ -415,8 +433,14 @@ impl Service {
         let there = listed(&r.json(Method::GET, &all_files, None::<&()>).await?);
         c.see(&there);
         c.keep();
+        // What becomes of an album that was changed there is not to be seen
+        // from the files.
+        let albums = changed_there(&mut r, &place).await?;
+        let open: HashSet<String> = albums.iter().map(|a| album_file(&a.album)).collect();
         let kept_here = |f: &Found| s.here_only.iter().any(|h| within(&f.file, h));
-        let there: Vec<Found> = there.into_iter().filter(|f| !kept_here(f)).collect();
+        let there: Vec<Found> = there.into_iter().filter(|f| !kept_here(f) && !open.contains(&f.file)).collect();
+        let is_empty = here.is_empty();
+        let here: Vec<Found> = here.into_iter().filter(|f| !open.contains(&f.file)).collect();
         let (p, all, left) = {
             let (ph, there) = (ph.clone(), there.clone());
             let print = move |f: &str| library::fingerprint_of(&ph.root().join(f)).ok();
@@ -459,6 +483,10 @@ impl Service {
         // (While it is asked what is to become of the library, what seems to
         // be deleted may not be.)
         if question.is_none() && self.empty_inbox(&mut r, &ph, &place, &s, &mut problems).await? {
+            return Ok(End::Again);
+        }
+        // (An empty library is one that is not there, perhaps.)
+        if question.is_none() && !is_empty && self.take_albums(&mut r, &ph, &place, &s, albums, &mut problems).await? {
             return Ok(End::Again);
         }
         if !self.send(&mut r, &ph, &place, &s, send, &mut problems).await? {
@@ -566,6 +594,8 @@ impl Service {
                 }
                 Err(e @ (Trouble::Away(_) | Trouble::Stranger)) => return Err(e),
                 Err(e) if e.is_full() || e.is_rejection() => return Err(e),
+                // Changed there since both were compared.
+                Err(Trouble::Refused { code, .. }) if code == "album_changed" => return Ok(false),
                 // Moved or removed since both were compared.
                 Err(Trouble::Here(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => {
@@ -726,14 +756,69 @@ impl Service {
         }
     }
 
-    /// Whether a phone has left something on the player since the last look.
+    /// Whether a phone has left something on the player since the last look,
+    /// or changed an album there.
     async fn has_mail(&self) -> bool {
         let s = self.settings();
         let (Some(at), Some(_)) = (s.player, &self.photos) else { return false };
         let place = format!("/photos/libraries/{}", encoded(&s.name));
-        let there = waiting(&mut Remote::new(at), &place).await.unwrap_or_default();
-        let stuck = self.copier.stuck.lock().unwrap();
-        there.iter().any(|m| !stuck.contains(m))
+        let mut r = Remote::new(at);
+        let there = waiting(&mut r, &place).await.unwrap_or_default();
+        if there.iter().any(|m| !self.copier.stuck.lock().unwrap().contains(m)) {
+            return true;
+        }
+        changed_there(&mut r, &place).await.is_ok_and(|a| !a.is_empty())
+    }
+
+    // ---- albums that were changed on the player ----
+
+    /// Take over what became of this library's albums on the player, and let
+    /// it know: whether anything was done.
+    async fn take_albums(
+        &self,
+        r: &mut Remote,
+        ph: &Arc<Photos>,
+        place: &str,
+        s: &Settings,
+        albums: Vec<Changed>,
+        problems: &mut Vec<Refused>,
+    ) -> Result<bool, Trouble> {
+        let mut done = false;
+        for a in albums {
+            let (p, b) = (ph.clone(), a.clone());
+            let merged = tokio::task::spawn_blocking(move || {
+                p.merge_album(&Elsewhere {
+                    id: &b.album,
+                    before: b.before.as_deref(),
+                    now: b.now.as_deref(),
+                    modified: SystemTime::UNIX_EPOCH + Duration::from_secs(b.modified.max(0) as u64),
+                    device: &b.device,
+                })
+            });
+            match merged.await.expect("writing a file ends") {
+                Ok(Merged::Same) => {}
+                Ok(Merged::Taken) => tracing::info!("the album {:?} is now as {} left it", a.album, a.device),
+                Ok(Merged::Stays) => tracing::info!("the album {:?} was changed here: it stays", a.album),
+                Ok(Merged::Both(b)) => {
+                    tracing::info!("the album {:?} was changed here and on {}: both are kept", a.album, a.device);
+                    let title = ph.album(&a.album).map_or(a.album.clone(), |a| a.title().to_string());
+                    self.tell(|t| {
+                        let other = b.title().to_string();
+                        t.both.retain(|b| b.other != other);
+                        t.both.push(Both { title, other });
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("the album {:?} cannot be taken over from the player: {e}", a.album);
+                    problems.push(Refused { file: album_file(&a.album), why: e.to_string() });
+                    continue;
+                }
+            }
+            let seen = Seen { id: s.id.clone(), album: a.album, now: a.now };
+            r.json(Method::PUT, &format!("{place}/albums"), Some(&seen)).await?;
+            done = true;
+        }
+        Ok(done)
     }
 
     /// Fetch files the library lost; false: something changed.
@@ -824,6 +909,23 @@ async fn waiting(r: &mut Remote, place: &str) -> Result<Vec<Mail>, Trouble> {
         Some(Mail { file: text(0)?, bytes: f[1].as_u64()?, modified: f[2].as_i64()?, fingerprint: text(3)? })
     };
     Ok(v["files"].as_array().into_iter().flatten().filter_map(one).collect())
+}
+
+/// The library's albums that were changed on the player.
+async fn changed_there(r: &mut Remote, place: &str) -> Result<Vec<Changed>, Trouble> {
+    match r.json(Method::GET, &format!("{place}/albums"), None::<&()>).await {
+        Ok(mut v) => {
+            serde_json::from_value(v["albums"].take()).map_err(|e| Trouble::Here(std::io::Error::other(e.to_string())))
+        }
+        // It is from before 1.5: there they cannot be changed.
+        Err(Trouble::Refused { status: 404, .. }) => Ok(vec![]),
+        Err(e) => Err(e),
+    }
+}
+
+/// The file of an album in the library.
+fn album_file(id: &str) -> String {
+    format!("{ALBUMS}/{id}.toml")
 }
 
 fn refused(v: &Value) -> Vec<Refused> {

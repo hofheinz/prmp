@@ -3,10 +3,10 @@
 //!
 //! The service that has them checks who asks, and says so with a [`Who`].
 
-use super::copies::{Changes, Copies, CopyError, FileError, Settled};
+use super::copies::{Changes, Copies, CopyError, FileError, Seen, Settled};
 use super::{About, MAX_COMPANION, MAX_UPLOAD, Photos, SIZES, Upload, UploadError, photo_json, plain_name};
 use crate::api::{ApiError, ApiResult, Body, IfMatch, Path, Query, blocking, image_response, internal, ok};
-use axum::extract::{FromRequestParts, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
@@ -34,6 +34,9 @@ impl<S: Send + Sync> FromRequestParts<S> for Who {
     }
 }
 
+/// The longest message with the text of an album.
+const MAX_ALBUM: usize = 32 << 20;
+
 /// What someone who only brings photos needs: which ones are missing, and to
 /// send them.
 pub fn taking() -> Router<Arc<Photos>> {
@@ -60,6 +63,10 @@ pub fn routes() -> Router<Arc<Photos>> {
         .route("/photos/libraries/{name}", put(library_claim).delete(library_end))
         .route("/photos/libraries/{name}/files", get(library_files).put(library_change))
         .route("/photos/libraries/{name}/file", get(library_file).put(library_put))
+        .route(
+            "/photos/libraries/{name}/albums",
+            get(albums_changed).put(album_seen).layer(DefaultBodyLimit::max(MAX_ALBUM)),
+        )
         .route("/photos/libraries/{name}/inbox", get(inbox).put(inbox_settle))
         .route("/photos/libraries/{name}/inbox/file", get(inbox_file))
         .merge(taking())
@@ -91,6 +98,9 @@ impl From<CopyError> for ApiError {
     fn from(e: CopyError) -> Self {
         match e {
             CopyError::Taken { .. } => Self::conflict("library_taken", e.to_string()),
+            // (Not 409: to the service on a computer that means that the copy
+            // is no longer its own, and before 1.5 it stops copying then.)
+            CopyError::Changed(_) => Self::new(StatusCode::LOCKED, "album_changed", e.to_string()),
             CopyError::Other(e) => e.into(),
         }
     }
@@ -246,32 +256,70 @@ fn folder_entries(ph: &Photos, folder: &str) -> Result<Vec<Entry>, ApiError> {
     Ok(all.below(folder, ph.settings().order).into_iter().map(Entry::of).collect())
 }
 
-async fn albums(State(ph): Library) -> ApiResult {
+async fn albums(State(ph): Library, who: Who) -> ApiResult {
     blocking(move || {
-        let all: Vec<Value> = ph.all_albums().0.iter().map(|a| ph.summary(a)).collect();
+        let theirs = theirs(&ph, &who);
+        let all: Vec<Value> = ph.all_albums().0.iter().map(|a| ph.summary(a, &theirs)).collect();
         Ok(Json(json!({"albums": all})))
     })
     .await
 }
 
-/// Whether an album may be changed here: not one of a copy.
-fn own(ph: &Photos, id: &str) -> Result<(), ApiError> {
-    match ph.copies().and_then(|c| c.album_of(id)) {
+/// The libraries whose albums a device may change.
+fn theirs(ph: &Photos, who: &Who) -> HashSet<String> {
+    ph.copies().map(|c| c.of_device(&who.0)).unwrap_or_default()
+}
+
+/// Whether a device may change the albums of the copy `library`: only those
+/// of its owner may.
+fn may_change(ph: &Photos, library: &str, who: &Who) -> Result<(), ApiError> {
+    if theirs(ph, who).contains(library) {
+        return Ok(());
+    }
+    let why = format!(
+        "the album belongs to the library of {library}: only the computer and the phones of its owner may change it"
+    );
+    Err(ApiError::conflict("library_album", why))
+}
+
+/// Whether an album of the copy `library` may have these photos.
+fn are_for(ph: &Photos, library: &str, photos: &[Entry]) -> Result<(), ApiError> {
+    match photos.iter().find(|e| !ph.is_for(library, &e.file)) {
         None => Ok(()),
-        Some(name) => {
-            let why = format!("the album belongs to the library of {name} and is changed there, with prmp Photos");
-            Err(ApiError::conflict("library_album", why))
+        Some(e) => {
+            let why = format!("{:?} is not in the library of {library}: an album for everyone can have it", e.file);
+            Err(ApiError::conflict("not_in_library", why))
         }
     }
 }
 
-/// Do something with the albums; what came of it is announced, and answered
-/// as a summary.
-async fn edited(ph: Arc<Photos>, f: impl FnOnce(&Photos) -> Result<Stored, ApiError> + Send + 'static) -> ApiResult {
+/// Change the album `id`, if the device may; with `photos` for it.
+fn edit(
+    ph: &Photos,
+    id: &str,
+    who: &Who,
+    version: Option<i64>,
+    photos: &[Entry],
+    f: impl FnOnce(&mut Album) -> prmp_photos::Result<()>,
+) -> Result<Stored, ApiError> {
+    if let Some(l) = ph.copies().and_then(|c| c.album_of(id)) {
+        may_change(ph, &l, who)?;
+        are_for(ph, &l, photos)?;
+    }
+    Ok(ph.edit_album(id, &who.0, version, f)?)
+}
+
+/// Do something with the albums for a device; what came of it is announced,
+/// and answered as a summary.
+async fn edited(
+    ph: Arc<Photos>,
+    who: Who,
+    f: impl FnOnce(&Photos, &Who) -> Result<Stored, ApiError> + Send + 'static,
+) -> ApiResult {
     let p = ph.clone();
     let (id, summary) = blocking(move || {
-        let a = f(&p)?;
-        Ok((a.id.clone(), p.summary(&a)))
+        let a = f(&p, &who)?;
+        Ok((a.id.clone(), p.summary(&a, &theirs(&p, &who))))
     })
     .await?;
     ph.changed("albums", Some(&id));
@@ -285,24 +333,34 @@ struct CreateReq {
     #[serde(default)]
     files: Vec<String>,
     folder: Option<String>,
+    /// The library whose album it is to be; none: one for everyone.
+    library: Option<String>,
 }
 
-async fn album_create(State(ph): Library, Body(r): Body<CreateReq>) -> ApiResult {
-    edited(ph, move |ph| {
+async fn album_create(State(ph): Library, who: Who, Body(r): Body<CreateReq>) -> ApiResult {
+    edited(ph, who, move |ph, who| {
         let mut photos = entries(ph, &r.files)?;
         if let Some(f) = &r.folder {
             photos.extend(folder_entries(ph, f)?);
         }
-        Ok(ph.albums.create(Album::new(&r.title, r.folder, photos))?)
+        let Some(l) = r.library else {
+            return Ok(ph.albums.create(Album::new(&r.title, r.folder, photos))?);
+        };
+        let c = copies(ph)?;
+        may_change(ph, &l, who)?;
+        are_for(ph, &l, &photos)?;
+        // (A folder for uploads is none of the library.)
+        let folder = r.folder.filter(|f| format!("{f}/").starts_with(&c.here(&l, "")));
+        Ok(c.create(&l, &who.0, Album::new(&r.title, folder, photos))?)
     })
     .await
 }
 
-async fn album_get(State(ph): Library, Path(id): Path<String>) -> ApiResult {
+async fn album_get(State(ph): Library, who: Who, Path(id): Path<String>) -> ApiResult {
     blocking(move || {
         let a = ph.album(&id)?;
         let new: Vec<Value> = a.album.fresh(&ph.all(), ph.settings().order).into_iter().map(photo_json).collect();
-        Ok(Json(json!({"album": ph.summary(&a), "photos": ph.album_json(&a), "new": new})))
+        Ok(Json(json!({"album": ph.summary(&a, &theirs(&ph, &who)), "photos": ph.album_json(&a), "new": new})))
     })
     .await
 }
@@ -323,13 +381,13 @@ fn new_files(ph: &Photos, a: &Album) -> Vec<String> {
 
 async fn album_put(
     State(ph): Library,
+    who: Who,
     Path(id): Path<String>,
     IfMatch(version): IfMatch,
     Body(r): Body<AlbumReq>,
 ) -> ApiResult {
-    edited(ph, move |ph| {
-        own(ph, &id)?;
-        Ok(ph.albums.edit(&id, version, |a| {
+    edited(ph, who, move |ph, who| {
+        edit(ph, &id, who, version, &[], |a| {
             if let Some(t) = &r.title {
                 a.rename(t)?;
             }
@@ -338,16 +396,18 @@ async fn album_put(
                 a.left_out.extend(new);
             }
             Ok(())
-        })?)
+        })
     })
     .await
 }
 
-async fn album_delete(State(ph): Library, Path(id): Path<String>, IfMatch(version): IfMatch) -> ApiResult {
+async fn album_delete(State(ph): Library, who: Who, Path(id): Path<String>, IfMatch(version): IfMatch) -> ApiResult {
     let (p, i) = (ph.clone(), id.clone());
     blocking(move || {
-        own(&p, &i)?;
-        Ok(p.albums.delete(&i, version)?)
+        if let Some(l) = p.copies().and_then(|c| c.album_of(&i)) {
+            may_change(&p, &l, &who)?;
+        }
+        Ok(p.delete_album(&i, &who.0, version)?)
     })
     .await?;
     tracing::info!("photos: the album \"{id}\" was deleted");
@@ -372,27 +432,30 @@ struct AddReq {
 
 async fn album_add(
     State(ph): Library,
+    who: Who,
     Path(id): Path<String>,
     IfMatch(version): IfMatch,
     Body(r): Body<AddReq>,
 ) -> ApiResult {
-    edited(ph, move |ph| {
+    edited(ph, who, move |ph, who| {
         let mut photos = entries(ph, &r.files)?;
         if let Some(f) = &r.folder {
             photos.extend(folder_entries(ph, f)?);
         }
-        own(ph, &id)?;
-        Ok(ph.albums.edit(&id, version, |a| {
+        let all = ph.all();
+        let given = photos.clone();
+        edit(ph, &id, who, version, &given, |a| {
             if r.new {
-                let all = ph.all();
                 photos.extend(new_files(ph, a).iter().filter_map(|f| all.get(f)).map(Entry::of));
             }
             if r.unique {
-                let mut here: HashSet<String> = a.photos.iter().map(|e| e.file.clone()).collect();
+                // (Wherever they are now.)
+                let now = |e: &Entry| e.find(&all).0.map_or(&e.file, |p| &p.file).clone();
+                let mut here: HashSet<String> = a.photos.iter().map(now).collect();
                 photos.retain(|e| here.insert(e.file.clone()));
             }
             a.add(r.index, photos)
-        })?)
+        })
     })
     .await
 }
@@ -405,28 +468,22 @@ struct ArrangeReq {
 
 async fn album_arrange(
     State(ph): Library,
+    who: Who,
     Path(id): Path<String>,
     IfMatch(version): IfMatch,
     Body(r): Body<ArrangeReq>,
 ) -> ApiResult {
-    edited(ph, move |ph| {
-        own(ph, &id)?;
-        Ok(ph.albums.edit(&id, version, |a| a.arrange(&r.order))?)
-    })
-    .await
+    edited(ph, who, move |ph, who| edit(ph, &id, who, version, &[], |a| a.arrange(&r.order))).await
 }
 
 async fn album_change(
     State(ph): Library,
+    who: Who,
     Path((id, index)): Path<(String, usize)>,
     IfMatch(version): IfMatch,
     Body(r): Body<album::Change>,
 ) -> ApiResult {
-    edited(ph, move |ph| {
-        own(ph, &id)?;
-        Ok(ph.albums.edit(&id, version, |a| a.change(index, r, &ph.all()))?)
-    })
-    .await
+    edited(ph, who, move |ph, who| edit(ph, &id, who, version, &[], |a| a.change(index, r, &ph.all()))).await
 }
 
 // ---- uploads ----
@@ -589,7 +646,9 @@ async fn new_ones(State(ph): Library) -> ApiResult {
 // ---- the inbox ----
 
 async fn senders(State(ph): Library, who: Who) -> ApiResult {
-    takes(&ph)?;
+    if ph.copies().is_none() {
+        takes(&ph)?;
+    }
     blocking(move || {
         let you = plain_name(&who.0);
         let senders = ph.senders(&you)?.into_iter().map(|s| {
@@ -647,17 +706,19 @@ fn copies(ph: &Photos) -> Result<&Copies, ApiError> {
     })
 }
 
-async fn libraries(State(ph): Library) -> ApiResult {
+async fn libraries(State(ph): Library, who: Who) -> ApiResult {
     blocking(move || {
         let c = copies(&ph)?;
+        let theirs = theirs(&ph, &who);
         let all = ph.all();
         let albums = ph.all_albums().0;
         let list = c.list().into_iter().map(|l| {
             let of = albums.iter().filter(|a| c.album_of(&a.id).as_ref() == Some(&l.name)).count();
             let folder = format!("{}/{}", c.folder(), l.name);
             let photos = all.all().iter().filter(|p| prmp_photos::library::within(&p.file, &folder)).count();
+            let changed = c.changed_count(&l.name);
             json!({"name": l.name, "device": l.device, "complete": l.complete, "folder": folder, "photos": photos,
-                   "albums": of})
+                   "albums": of, "changed": changed, "yours": theirs.contains(&l.name)})
         });
         let list: Vec<Value> = list.collect();
         let free = crate::system::free_bytes(&ph.root().join(c.folder()));
@@ -730,6 +791,17 @@ async fn library_change(State(ph): Library, Path(name): Path<String>, Body(r): B
 #[serde(deny_unknown_fields)]
 struct FileQ {
     file: String,
+}
+
+/// The albums that were changed here since the owner's computer saw them.
+async fn albums_changed(State(ph): Library, Path(name): Path<String>) -> ApiResult {
+    blocking(move || Ok(Json(json!({"albums": copies(&ph)?.changed(&name)?})))).await
+}
+
+/// The owner's computer has seen what became of one.
+async fn album_seen(State(ph): Library, Path(name): Path<String>, Body(r): Body<Seen>) -> ApiResult {
+    blocking(move || Ok(copies(&ph)?.seen(&name, &r)?)).await?;
+    ok()
 }
 
 /// A file of a copy as it is: for its owner's new computer.

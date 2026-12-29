@@ -1732,6 +1732,7 @@
     <string name="photos_album_empty">Noch keine Fotos in diesem Album. Mit der Schaltfläche oben fügst du welche hinzu.</string>
     <string name="photos_album_delete_title">Album löschen?</string>
     <string name="photos_album_delete_text">„%1$s“ wird für alle Geräte gelöscht, mit Reihenfolge, Ausschnitten und Bildunterschriften. Die Fotos selbst bleiben in der Bibliothek.</string>
+    <string name="photos_album_delete_mine">„%1$s“ wird hier und auf deinem Computer gelöscht, mit Reihenfolge, Ausschnitten und Bildunterschriften. Die Fotos selbst bleiben in der Bibliothek.</string>
     <string name="photos_library">Fotobibliothek</string>
     <string name="photos_library_empty">Hier sind keine Fotos. Der Player zeigt die Fotos aus dem Ordner, der in seiner Konfiguration steht.</string>
     <string name="photos_loose">In keinem Album</string>
@@ -1757,8 +1758,17 @@
     <string name="photos_position">%1$d / %2$d</string>
     <string name="photos_for_everyone">Für alle</string>
     <string name="photos_albums_of">Alben von %1$s</string>
-    <string name="photos_of_library">Dieses Album ist aus der Bibliothek von %1$s. Geändert wird es auf dem Computer, von dem es kommt, mit prmp Fotos.</string>
-    <string name="error_library_album">Dieses Album ist aus der Bibliothek eines Computers. Geändert wird es dort, mit prmp Fotos.</string>
+    <string name="photos_albums_mine">Meine Alben</string>
+    <string name="photos_album_mine">Mein Album</string>
+    <string name="photos_album_mine_text">Mit Fotos aus deiner Bibliothek. Es ist auch auf deinem Computer.</string>
+    <string name="photos_for_everyone_text">Auch mit Fotos von anderen. Alle können es ändern.</string>
+    <string name="photos_of_mine">Dieses Album ist in deiner Bibliothek. Was du hier änderst, übernimmt dein Computer, sobald er an ist.</string>
+    <string name="photos_is_mine">Das ist meine Bibliothek</string>
+    <string name="photos_is_mine_text">Ist das deine Bibliothek? Wenn du das sagst, kannst du ihre Alben auf diesem Gerät ändern. Fotos, die dieses Gerät an den Player schickt, kommen dann auch hinein.</string>
+    <string name="photos_not_mine">Nein</string>
+    <string name="photos_of_library">Dieses Album ist aus der Bibliothek von %1$s. Nur die Geräte von %1$s können es ändern.</string>
+    <string name="error_library_album">Dieses Album ist aus der Bibliothek einer anderen Person. Nur ihre eigenen Geräte können es ändern.</string>
+    <string name="error_not_in_library">In einem Album einer Bibliothek können nur Fotos dieser Bibliothek sein. In Alben für alle können alle Fotos sein.</string>
     <string name="photo_guide">Woher Fotos kommen</string>
     <string name="photo_guide_card">Alle haben ihre Fotos auf ihrem eigenen Computer. Der Player bekommt von selbst eine Kopie davon, für den Fernseher und diese App.</string>
     <string name="photo_guide_show">So funktioniert es</string>
@@ -1780,8 +1790,9 @@
     <string name="photo_way_app">Diese App</string>
     <string name="photo_way_app_text">Alle Fotos und Alben</string>
     <string name="photo_guide_here">In dieser App</string>
-    <string name="photo_guide_theirs">„Alben von …“ kommen vom Computer dieser Person. Du kannst sie hier ansehen und auf dem Fernseher zeigen. Geändert werden sie auf ihrem Computer; einen Moment später ist die Änderung auch hier.</string>
-    <string name="photo_guide_everyone">Alben „Für alle“ werden hier angelegt und geändert. In ihnen können Fotos von mehreren Personen sein. Die Fotos selbst bleiben, wo sie sind.</string>
+    <string name="photo_guide_mine">„Meine Alben“ sind in deiner Bibliothek. Du kannst sie hier und auf deinem Computer ändern: Was du hier änderst, übernimmt der Computer, sobald er an ist. Dazu muss die App wissen, welche Bibliothek deine ist. Das sagst du beim Einrichten des Hochladens oder in einem ihrer Alben.</string>
+    <string name="photo_guide_theirs">„Alben von …“ gehören anderen. Du kannst sie hier ansehen und auf dem Fernseher zeigen.</string>
+    <string name="photo_guide_everyone">In Alben „Für alle“ können Fotos von mehreren Personen sein, und alle können sie ändern. Die Fotos selbst bleiben, wo sie sind.</string>
     <string name="photo_guide_phone">Fotos dieses Geräts</string>
     <string name="photo_guide_phone_text">Zu Hause kann die App neue Fotos von selbst an den Player schicken. Der Fernseher kann sie sofort zeigen, und dein Computer holt sie in deine Bibliothek, sobald er an ist. Unterwegs schickt die App sie direkt an den Computer. Fotos, die beide Wege nehmen, kommen nicht doppelt.</string>
     <string name="photo_guide_begin">Deine Bibliothek einrichten</string>
@@ -1841,18 +1852,18 @@
     <string name="tut_camera_3_text">In prmp Fotos hat „Neu“ links die neuesten Fotos ganz oben. Dort kannst du sie in Ordner sortieren und in Alben legen. Nötig ist beides nicht.</string>
     <string name="tut_camera_4">Auf dem Fernseher und hier</string>
     <string name="tut_camera_4_text">Der Player bekommt seine Kopie von selbst, oft innerhalb weniger Minuten. Dann sind die Fotos hier im Reiter Ordner, unter „Libraries“, deinem Namen, dem Jahr und dem Monat.</string>
-    <string name="tut_album">Ein Album für alle</string>
-    <string name="tut_album_about">Fotos von mehreren Personen, zusammengestellt in dieser App</string>
+    <string name="tut_album">Ein Album anlegen</string>
+    <string name="tut_album_about">Mit deinen eigenen Fotos oder mit denen von mehreren Personen</string>
     <string name="tut_album_1">Zwei Arten von Alben</string>
-    <string name="tut_album_1_text">Ein Album ist eine Liste von Fotos in der Reihenfolge, die dir gefällt. Die Fotos selbst bleiben, wo sie sind.\n\nAlben „Für alle“ gehören allen: Jeder kann sie ändern, hier und in prmp Fotos. „Alben von“ einer Person kommen von ihrem Computer und werden dort geändert.</string>
+    <string name="tut_album_1_text">Ein Album ist eine Liste von Fotos in der Reihenfolge, die dir gefällt. Die Fotos selbst bleiben, wo sie sind.\n\n„Meine Alben“ sind in deiner Bibliothek: In ihnen sind nur deine Fotos, und du änderst sie hier oder auf deinem Computer. Alben „Für alle“ gehören allen: Sie können Fotos von allen haben, und jeder kann sie ändern.</string>
     <string name="tut_album_2">Eins anlegen</string>
-    <string name="tut_album_2_text">Öffne den Reiter Alben, tippe auf + und gib dem Album einen Namen. Danach steht es unter „Für alle“.</string>
+    <string name="tut_album_2_text">Öffne den Reiter Alben, tippe auf + und gib dem Album einen Namen. Wenn die App deine Bibliothek kennt, wähle dort „Mein Album“ oder „Für alle“.\n\nDie App kennt deine Bibliothek, sobald du sie gewählt hast: unter „Hochladen von diesem Gerät“ → „In wessen Bibliothek“, oder mit „Das ist meine Bibliothek“ in einem ihrer Alben.</string>
     <string name="tut_album_3">Fotos hinzufügen</string>
     <string name="tut_album_3_text">Öffne das Album und tippe oben neben dem Fernseher auf die Schaltfläche zum Hinzufügen von Fotos. Öffne dann einen Ordner und tippe auf die Fotos, die du möchtest. „Hinzufügen“ legt sie in das Album.\n\nUmgekehrt geht es auch: Halte in einem Ordner ein Foto gedrückt, wähle weitere aus und füge sie zu einem Album hinzu.</string>
     <string name="tut_album_4">Reihenfolge, Ausschnitt, Bildunterschrift</string>
     <string name="tut_album_4_text">Mit „Sortieren“ im Menü (⋮) des Albums ziehst du die Fotos an andere Stellen.\n\nTippe auf ein Foto, um es groß zu sehen. Die Schaltfläche zum Bearbeiten oben ist zum Drehen, Zuschneiden und für die Bildunterschrift da. Das gilt nur für dieses Album.</string>
     <string name="tut_album_5">Es zeigen</string>
-    <string name="tut_album_5_text">Die Schaltfläche mit dem Fernseher, oben im Album, startet die Diashow. Alle zu Hause finden das Album in der App.</string>
+    <string name="tut_album_5_text">Die Schaltfläche mit dem Fernseher, oben im Album, startet die Diashow. Alle zu Hause finden das Album in der App. Ein Album deiner Bibliothek ist auch auf deinem Computer, sobald er an ist.</string>
     <string name="tut_show">Eine Diashow auf dem Fernseher</string>
     <string name="tut_show_about">Ein Album oder ein Ordner, auch während dein Computer ausgeschaltet ist</string>
     <string name="tut_show_1">Wählen, was gezeigt wird</string>
@@ -1867,6 +1878,7 @@
     <string name="photo_libraries_none">Noch keine.</string>
     <string name="photo_library_complete">Von „%1$s“, vollständig am %2$s</string>
     <string name="photo_library_begun">Von „%1$s“, noch nicht vollständig</string>
+    <string name="photo_library_yours">du kannst ihre Alben auf diesem Gerät ändern</string>
     <string name="photos_rescan">Nach neuen Fotos suchen</string>
     <string name="photos_unreadable">Nicht lesbare Dateien</string>
     <string name="photos_unreadable_albums">Nicht lesbare Alben</string>
@@ -1926,8 +1938,8 @@
     <string name="upload_whose">Wem diese Fotos gehören</string>
     <string name="upload_library">In wessen Bibliothek</string>
     <string name="upload_library_none">Noch nicht gesagt</string>
-    <string name="upload_library_none_text">Der Fernseher kann die Fotos zeigen, aber kein Computer holt sie ab. Wähle hier deinen Namen, oder beantworte die Frage, die prmp Fotos auf deinem Computer stellt.</string>
-    <string name="upload_library_text">Der Computer dieser Person holt die Fotos in seine Bibliothek, in den Ordner ihres Monats.</string>
+    <string name="upload_library_none_text">Der Fernseher kann die Fotos zeigen, aber kein Computer holt sie ab, und die Alben deiner Bibliothek lassen sich auf diesem Gerät nicht ändern. Wähle hier deinen Namen, oder beantworte die Frage, die prmp Fotos auf deinem Computer stellt.</string>
+    <string name="upload_library_text">Der Computer dieser Person holt die Fotos in seine Bibliothek, in den Ordner ihres Monats. Auf diesem Gerät kannst du auch die Alben dieser Bibliothek ändern.</string>
     <string name="upload_problem">Letztes Problem</string>
     <string name="upload_problem_access">Die App darf die Fotos auf diesem Gerät nicht lesen. Erlaube den Zugriff auf alle Fotos.</string>
     <string name="upload_problem_some">Die App darf nur die Fotos lesen, die du ausgewählt hast; neue gehören nicht dazu. Damit neue Fotos hochgeladen werden, erlaube den Zugriff auf alle Fotos.</string>
@@ -1998,6 +2010,10 @@
     <plurals name="photos_changed">
         <item quantity="one">%1$d geändert</item>
         <item quantity="other">%1$d geändert</item>
+    </plurals>
+    <plurals name="photo_library_changed">
+        <item quantity="one">der Computer hat die Änderung an %1$d Album noch nicht</item>
+        <item quantity="other">der Computer hat die Änderungen an %1$d Alben noch nicht</item>
     </plurals>
     <plurals name="photos_missing">
         <item quantity="one">%1$d fehlt</item>

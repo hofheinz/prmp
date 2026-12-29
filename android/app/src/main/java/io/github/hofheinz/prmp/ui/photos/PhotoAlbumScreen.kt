@@ -49,6 +49,7 @@ import io.github.hofheinz.prmp.api.Photo
 import io.github.hofheinz.prmp.api.PhotoAlbum
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.EditableList
+import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.Row
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.components.AppBar
@@ -115,12 +116,18 @@ class PhotoAlbumViewModel(application: Application, handle: SavedStateHandle) : 
     }
 }
 
+/** Says that this device belongs to whoever has the photo [library] on their computer: what it uploads, and what it may change. */
+internal fun PlayerRepository.isMine(library: String) = command {
+    uploadSenders().firstOrNull { it.you }?.let { setUploadLibrary(it.name, library) }
+}
+
 /** One album of photos: look at them, choose several, put them in order, add more; show it on the TV. */
 @Composable
 fun PhotoAlbumScreen(onBack: () -> Unit) {
     val vm: PhotoAlbumViewModel = viewModel()
     val repo = LocalContext.current.app.repository
     val nav = LocalNavigator.current
+    val mine = myLibrary()
     val state by vm.list.state.collectAsStateWithLifecycle()
     var asking by rememberSaveable { mutableStateOf<AskAlbum?>(null) }
     var arranging by rememberSaveable { mutableStateOf(false) }
@@ -159,7 +166,9 @@ fun PhotoAlbumScreen(onBack: () -> Unit) {
                     Icon(Icons.Filled.Tv, stringResource(R.string.pages_show_on_tv))
                 }
                 if (a.ours) {
-                    IconButton(onClick = { nav.photos(PhotoFolderRoute(into = a.id)) }) {
+                    // For an album of a library: from that one.
+                    val from = mine?.library?.takeIf { it.name == a.library }?.folder.orEmpty()
+                    IconButton(onClick = { nav.photos(PhotoFolderRoute(from, into = a.id)) }) {
                         Icon(Icons.Filled.AddPhotoAlternate, stringResource(R.string.photos_add))
                     }
                 }
@@ -174,8 +183,7 @@ fun PhotoAlbumScreen(onBack: () -> Unit) {
         when {
             a == null && error != null -> LoadError(error, vm.list::retry)
             a == null -> Loading()
-            rows.isEmpty() && !a.ours -> EmptyText(stringResource(R.string.photos_of_library, a.library.orEmpty()))
-            rows.isEmpty() && a.new == 0 -> EmptyText(stringResource(R.string.photos_album_empty))
+            rows.isEmpty() && a.new == 0 && a.ours -> EmptyText(stringResource(R.string.photos_album_empty))
             arranging -> Arrange(vm, rows)
             else -> Photos(vm, a, rows, chosen) { marked = it }
         }
@@ -191,13 +199,38 @@ private fun Photos(vm: PhotoAlbumViewModel, a: PhotoAlbum, rows: List<Row<Photo>
     val nav = LocalNavigator.current
     fun toggle(r: Row<Photo>) = onChoose(if (r.key in chosen) chosen - r.key else chosen + r.key)
     PhotoGrid {
-        a.library?.let { wide("library") { Hint(stringResource(R.string.photos_of_library, it)) } }
+        a.library?.let { wide("library") { Column { Whose(a, it) } } }
         if (a.new > 0 && a.ours) wide("new") { NewPhotos(vm, a) }
         if (a.changed > 0) wide("changed") { Hint(plural(R.plurals.photos_changed_hint, a.changed)) }
         if (a.missing > 0) wide("missing") { Hint(plural(R.plurals.photos_missing_hint, a.missing)) }
         items(rows, key = { it.key }, contentType = { "photo" }) { r ->
             PhotoTile(r.entry, if (chosen.isEmpty()) null else r.key in chosen, onLongClick = { toggle(r) }) {
                 if (chosen.isEmpty()) nav.photos(PhotoViewRoute(album = a.id, index = r.entry.index)) else toggle(r)
+            }
+        }
+    }
+}
+
+/** Whose album it is that belongs to a [library]; asks whether that person uses this device, until someone has answered. */
+@Composable
+private fun Whose(a: PhotoAlbum, library: String) {
+    val repo = LocalContext.current.app.repository
+    val ui = LocalContext.current.app.settings
+    val prefs by ui.state.collectAsStateWithLifecycle()
+    if (a.ours) {
+        Hint(stringResource(R.string.photos_of_mine))
+        return
+    }
+    val all by repo.photoLibraries.state.collectAsStateWithLifecycle()
+    Hint(stringResource(R.string.photos_of_library, library))
+    // (A player from before 1.5 does not say whether it can be changed.)
+    if (!prefs.askWhose || a.changeable == null || all.value?.any { it.yours } != false) return
+    Card(Modifier.padding(vertical = 8.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+            Text(stringResource(R.string.photos_is_mine_text), Modifier.padding(end = 8.dp))
+            Row {
+                TextButton(onClick = { repo.isMine(library) }) { Text(stringResource(R.string.photos_is_mine)) }
+                TextButton(onClick = { ui.update { it.copy(askWhose = false) } }) { Text(stringResource(R.string.photos_not_mine)) }
             }
         }
     }

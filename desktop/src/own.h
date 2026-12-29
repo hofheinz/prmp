@@ -54,6 +54,9 @@ struct CopyState {
     QString error;
     /// Files that were not copied, and why.
     QList<std::pair<QString, QString>> problems;
+    /// Titles of albums that were changed here and in the app: the one here,
+    /// and the new one with what the app made of it.
+    QList<std::pair<QString, QString>> both;
 
     static CopyState from(const QJsonObject &o);
     bool operator==(const CopyState &) const = default;

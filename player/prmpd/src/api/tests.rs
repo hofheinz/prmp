@@ -155,11 +155,11 @@ cache_dir = "{at}/cache"
         Some(radio),
     );
     let auth = Arc::new(Auth::new(db.clone()));
-    let paired = |role| {
+    let paired = |role, name| {
         let (code, _) = auth.start_pairing(1, Some(role)).unwrap();
-        auth.pair(&code, "test").unwrap().1
+        auth.pair(&code, name).unwrap().1
     };
-    let (admin, control) = (paired(Role::Admin), paired(Role::Control));
+    let (admin, control) = (paired(Role::Admin, "tablet"), paired(Role::Control, "test"));
     let app = AppState {
         player,
         auth,
@@ -584,7 +584,7 @@ async fn photos() {
 }
 
 /// Someone's library is copied to the player: its photos and albums are there
-/// for everyone, and only its owner changes them.
+/// for everyone, and only its owner's devices change them.
 #[tokio::test(flavor = "multi_thread")]
 async fn copies_of_libraries() {
     let w = world();
@@ -644,16 +644,73 @@ async fn copies_of_libraries() {
     let (_, v) = of("GET", "", "").await;
     assert_eq!((&v["photos"], &v["loose"]), (&json!(2), &json!(0)), "whoever has them puts them in albums");
     // It is changed by its owner; the player's own albums may have its photos.
+    let other =
+        async |method: &str, path: &str, body: &str| ask(&w.network, method, &to(path), Some(&w.admin), body).await;
     for (method, path, body) in [
         ("PUT", "/albums/anna:Summer", r#"{"title": "Mine"}"#),
         ("POST", "/albums/anna:Summer/photos", r#"{"files": ["Libraries/anna/Sea/a.jpg"]}"#),
         ("PUT", "/albums/anna:Summer/photos", r#"{"order": []}"#),
         ("PUT", "/albums/anna:Summer/photos/0", r#"{"rotate": 90}"#),
         ("DELETE", "/albums/anna:Summer", ""),
+        ("POST", "/albums", r#"{"title": "Mine", "library": "anna"}"#),
     ] {
-        let (st, v) = of(method, path, body).await;
+        let (st, v) = other(method, path, body).await;
         assert_eq!((st, &v["error"]), (409, &json!("library_album")), "{method} {path}");
     }
+    let changeable =
+        async |t: &str| ask(&w.network, "GET", &to("/albums"), Some(t), "").await.1["albums"][0]["changeable"].clone();
+    assert_eq!((changeable(&w.admin).await, changeable(&w.control).await), (json!(false), json!(true)));
+    assert_eq!(other("GET", "/libraries", "").await.1["libraries"][0]["yours"], false);
+    // A phone of theirs: its uploads belong to that library.
+    assert_eq!(other("PUT", "/uploads/senders/tablet", r#"{"library": "anna"}"#).await.0, 200);
+    let (st, v) = other("PUT", "/albums/anna:Summer/photos/0", r#"{"rotate": 90, "caption": "Waves"}"#).await;
+    assert_eq!((st, &v["id"], &v["changeable"]), (200, &json!("anna:Summer"), &json!(true)), "{v}");
+    let add = r#"{"files": ["Libraries/anna/Sea/a.jpg", "Libraries/anna/Sea/b.jpg"], "unique": true}"#;
+    assert_eq!(other("POST", "/albums/anna:Summer/photos", add).await.1["photos"], 2);
+    // Only with photos of that library.
+    let (st, v) = other("POST", "/albums/anna:Summer/photos", r#"{"files": ["Trip/a.jpg"]}"#).await;
+    assert_eq!((st, &v["error"]), (404, &json!("not_found")));
+    std::fs::create_dir_all(root.join("Trip")).unwrap();
+    std::fs::write(root.join("Trip/z.jpg"), jpeg(33, 33, 9)).unwrap();
+    w.player.photos().unwrap().scan();
+    while w.player.photos().unwrap().all().get("Trip/z.jpg").is_none() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    for (method, path, body) in [
+        ("POST", "/albums/anna:Summer/photos", r#"{"files": ["Trip/z.jpg"]}"#),
+        ("POST", "/albums/anna:Summer/photos", r#"{"folder": "Trip"}"#),
+        ("POST", "/albums", r#"{"title": "Mine", "library": "anna", "folder": "Trip"}"#),
+    ] {
+        let (st, v) = other(method, path, body).await;
+        assert_eq!((st, &v["error"]), (409, &json!("not_in_library")), "{method} {path}");
+    }
+    let new = r#"{"title": "Mine", "library": "anna", "folder": "Libraries/anna/Sea"}"#;
+    let (st, v) = other("POST", "/albums", new).await;
+    assert_eq!((st, &v["id"], &v["folder"]), (200, &json!("anna:Mine"), &json!("Libraries/anna/Sea")), "{v}");
+    assert_eq!(of("GET", "/libraries", "").await.1["libraries"][0]["changed"], 2);
+    // Her computer is told, and takes it over; until then it does not replace it.
+    let (_, v) = of("GET", "/libraries/anna/albums", "").await;
+    let (mine, summer) = (&v["albums"][0], &v["albums"][1]);
+    assert_eq!((&mine["album"], &mine["before"], &summer["before"]), (&json!("Mine"), &json!(null), &json!(album)));
+    assert!(summer["now"].as_str().unwrap().contains("caption = \"Waves\""));
+    let (st, v) = put(id, "Albums/Summer.toml", album.as_bytes()).await;
+    assert_eq!((st, &v["error"]), (423, &json!("album_changed")));
+    for a in [mine, summer] {
+        let seen = json!({"id": id, "album": a["album"], "now": a["now"]}).to_string();
+        assert_eq!(of("PUT", "/libraries/anna/albums", &seen).await.0, 200);
+    }
+    assert_eq!(of("GET", "/libraries/anna/albums", "").await.1["albums"], json!([]));
+    assert_eq!(put(id, "Albums/Summer.toml", album.as_bytes()).await.0, 200);
+    assert_eq!(of("DELETE", "/albums/anna:Mine", "").await.0, 200);
+    let gone = json!({"id": id, "album": "Mine", "now": null}).to_string();
+    assert_eq!(of("PUT", "/libraries/anna/albums", &gone).await.0, 200);
+    assert_eq!(other("PUT", "/uploads/senders/tablet", r#"{"library": null}"#).await.0, 200);
+    std::fs::remove_dir_all(root.join("Trip")).unwrap();
+    w.player.photos().unwrap().scan();
+    while w.player.photos().unwrap().all().get("Trip/z.jpg").is_some() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
     let ours = r#"{"title": "All of us", "files": ["Libraries/anna/Sea/a.jpg"]}"#;
     assert_eq!(of("POST", "/albums", ours).await.0, 200);
     let names = w.player.photos().unwrap().all_albums().0;

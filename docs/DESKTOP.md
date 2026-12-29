@@ -158,8 +158,9 @@ in its folder when it is taken out of an album or the album is deleted.
 
 There are two kinds in the sidebar:
 
-- **My albums** belong to your library. Only you change them, here, also away from
-  home. The others see them in the app and on the TV.
+- **My albums** belong to your library. Only you change them: here, also away from
+  home, and in the app on [your own devices](#your-albums-in-the-app). The others see them
+  in the app and on the TV.
 - **Albums on the player** can have photos of several people in them. Everyone can change
   them, here and in the app, but only at home.
 
@@ -180,6 +181,25 @@ What you can do with them:
 An album is a small file in the folder `Albums` of your library
 ([PHOTO-ALBUMS.md](PHOTO-ALBUMS.md)): it is in your backups with the photos.
 
+### Your albums in the app
+
+On your phone or tablet you can make, change and delete the albums of your library, too.
+The app has to know that the device is yours. There are three ways to say so:
+
+- in the app, choose your name under **Upload from this device** → **Into whose library**;
+- in the app, open one of your albums and tap **This is my library**;
+- here, in **Settings**, tick the device under **Your devices**. (It is listed once it has
+  sent photos or chosen a library.)
+
+Such albums can have only photos of your library, and those the device has uploaded for
+it. What you change in the app is on the TV at once. This computer takes it over as soon
+as it is on and at home, within seconds if prmp Photos is open.
+
+If you changed an album here and in the app before this computer knew of it, for example
+on a trip, both versions are kept: yours from here under its title, the other as a new
+album with the name of the device behind it, such as "Summer (Anna's phone)". prmp Photos
+says so. Delete the one you do not need.
+
 ## Slideshows
 
 **Show on the TV** starts an album or a folder on the TV; the bar at the bottom of
@@ -189,7 +209,9 @@ begins as soon as the first ones are there. If the TV is showing something else,
 program asks first. The show then runs on the player: you can close the computer.
 
 **Slideshow Here** (F11) shows it on this computer, in full screen, also without the
-player. The arrow keys go to the photo before and after, Space pauses, Esc ends it.
+player. The arrow keys go to the photo before and after, Space pauses, Esc ends it. When
+you move the pointer, buttons for this appear, also for a random order; on a touchscreen
+they come with the first touch.
 
 The time per photo, the fade and the captions are in **Settings**.
 
@@ -242,7 +264,8 @@ device** (tab Photos, menu ⋮) and choose your name under **Into whose library*
 sends new photos to the player, the TV can show them at once, and this computer fetches
 them as soon as it is on. If no name was chosen, prmp Photos asks whether the photos
 that wait on the player are yours. **Settings** has the devices and whose photos theirs
-are, to change that later.
+are, to change that later. A device whose photos are yours can also change
+[your albums](#your-albums-in-the-app).
 
 **On a trip, straight from the phone.** This needs neither the player nor the internet:
 

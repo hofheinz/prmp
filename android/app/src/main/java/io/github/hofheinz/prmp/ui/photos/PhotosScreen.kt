@@ -69,8 +69,8 @@ class PhotoAlbumsViewModel(application: Application) : AndroidViewModel(applicat
         repo.whenPhotosChange(viewModelScope, { it.what != "settings" }) { albums.load() }
     }
 
-    fun create(title: String, onCreated: (String) -> Unit) {
-        viewModelScope.launch { repo.ask { createPhotoAlbum(title) }?.let { onCreated(it.id) } }
+    fun create(title: String, library: String?, onCreated: (String) -> Unit) {
+        viewModelScope.launch { repo.ask { createPhotoAlbum(title, library = library) }?.let { onCreated(it.id) } }
     }
 }
 
@@ -106,18 +106,21 @@ fun PhotosScreen(tab: PhotosTab, onTab: (PhotosTab) -> Unit) {
         }
     }
     if (naming) {
-        NameDialog(stringResource(R.string.photos_album_new), onDismiss = { naming = false }) { title ->
-            vm.create(title) { nav.photos(PhotoAlbumRoute(it)) }
+        NewAlbumDialog(stringResource(R.string.photos_album_new), myLibrary(), onDismiss = { naming = false }) { title, library ->
+            vm.create(title, library) { nav.photos(PhotoAlbumRoute(it)) }
         }
     }
 }
 
 /**
- * Albums by whose they are: those for everyone (null: the player's own)
- * first, then each library's by its name; within one as the player has them.
+ * Albums by whose they are: those of the library of whoever uses this device,
+ * those for everyone (null: the player's own), then those of other libraries
+ * by their names; within one as the player has them.
  */
 internal fun byLibrary(albums: List<PhotoAlbum>): List<Pair<String?, List<PhotoAlbum>>> =
-    albums.groupBy { it.library }.toList().sortedWith(compareBy({ it.first != null }, { it.first?.lowercase() }))
+    albums.groupBy { it.library }.toList().sortedWith(
+        compareBy({ (library, of) -> if (library == null) 1 else if (of.first().ours) 0 else 2 }, { it.first?.lowercase() }),
+    )
 
 /** All albums; [explain]: with a few words on where the photos come from, until they were read once. */
 @Composable
@@ -140,7 +143,12 @@ private fun Albums(vm: PhotoAlbumsViewModel, explain: Boolean, onNew: () -> Unit
                 // Without copied libraries there is nothing to tell apart.
                 if (library != null || groups.size > 1) {
                     wide("of:${library.orEmpty()}") {
-                        SectionTitle(if (library == null) stringResource(R.string.photos_for_everyone) else stringResource(R.string.photos_albums_of, library), inset = false)
+                        val whose = when {
+                            library == null -> stringResource(R.string.photos_for_everyone)
+                            albums.first().ours -> stringResource(R.string.photos_albums_mine)
+                            else -> stringResource(R.string.photos_albums_of, library)
+                        }
+                        SectionTitle(whose, inset = false)
                     }
                 }
                 items(albums, key = { it.id }) { AlbumTile(it) }
@@ -162,8 +170,8 @@ private fun AlbumTile(a: PhotoAlbum) {
 /** What is asked about an album before it is done. */
 internal enum class AskAlbum { RENAME, DELETE }
 
-/** Whether an album can be changed here: one of a library is changed on its owner's computer. */
-internal val PhotoAlbum.ours: Boolean get() = library == null
+/** Whether an album can be changed here: one of a library is changed on its owner's devices. */
+internal val PhotoAlbum.ours: Boolean get() = changeable ?: (library == null)
 
 /** The menu entries of an album, wherever one is shown; [between] go before renaming and deleting it, if it can be changed here. */
 @Composable
@@ -189,7 +197,7 @@ internal fun AlbumDialog(a: PhotoAlbum, asking: AskAlbum?, onDismiss: () -> Unit
         }
         AskAlbum.DELETE -> ConfirmDialog(
             stringResource(R.string.photos_album_delete_title),
-            stringResource(R.string.photos_album_delete_text, a.title),
+            stringResource(if (a.library == null) R.string.photos_album_delete_text else R.string.photos_album_delete_mine, a.title),
             stringResource(R.string.action_delete),
             onDismiss,
         ) { repo.command { deletePhotoAlbum(a.id, a.version) } }

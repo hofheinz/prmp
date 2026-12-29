@@ -97,7 +97,7 @@ QString Answer::text() const
         return i18nc("@info", "The disk with your photo library is full.");
     }
     if (error == u"library_album") {
-        return i18nc("@info", "This album belongs to someone’s own library. Its owner changes it on their computer.");
+        return i18nc("@info", "This album belongs to someone’s own library. Only their own devices can change it.");
     }
     if (stranger) {
         return i18nc("@info", "Another player answers at this address. Pair again if it was set up anew.");

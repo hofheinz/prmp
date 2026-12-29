@@ -162,7 +162,23 @@ fn tidy(text: &str, max: usize) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
 }
 
+impl Entry {
+    /// Whether two entries show the same photo in the same way. Where it is
+    /// does not count: each library corrects that by itself.
+    fn is_like(&self, o: &Entry) -> bool {
+        let same = self.file == o.file || (self.fingerprint.is_some() && self.fingerprint == o.fingerprint);
+        same && (self.rotate, self.crop, &self.caption, &self.other) == (o.rotate, o.crop, &o.caption, &o.other)
+    }
+}
+
 impl Album {
+    /// Whether two versions are the same to whoever looks at them.
+    pub fn is_like(&self, o: &Album) -> bool {
+        (&self.title, &self.folder, &self.left_out, &self.other) == (&o.title, &o.folder, &o.left_out, &o.other)
+            && self.photos.len() == o.photos.len()
+            && self.photos.iter().zip(&o.photos).all(|(a, b)| a.is_like(b))
+    }
+
     /// A new one with these photos.
     pub fn new(title: &str, folder: Option<String>, photos: Vec<Entry>) -> Album {
         let title = tidy(title, MAX_TITLE);
@@ -286,6 +302,35 @@ impl Stored {
     }
 }
 
+/// An album that was changed in a copy of its library.
+#[derive(Debug, Clone, Copy)]
+pub struct Elsewhere<'a> {
+    /// The name of its file, without the ending.
+    pub id: &'a str,
+    /// The text of the file both had last; none: it is new there.
+    pub before: Option<&'a str>,
+    /// Its text there now; none: it was deleted.
+    pub now: Option<&'a str>,
+    /// When it was changed there.
+    pub modified: SystemTime,
+    /// Where: a name for people.
+    pub device: &'a str,
+}
+
+/// What came of an album that was changed elsewhere ([`Albums::merge`]).
+#[derive(Debug)]
+pub enum Merged {
+    /// Both are the same already.
+    Same,
+    /// Here it is now as there.
+    Taken,
+    /// It was changed here and deleted there: it stays.
+    Stays,
+    /// It was changed on both sides. Here it stays as it is, and the other
+    /// version is this new album.
+    Both(Stored),
+}
+
 /// Writes a file as a whole.
 type Write = fn(&Path, &[u8]) -> std::io::Result<()>;
 
@@ -393,13 +438,17 @@ impl Albums {
 
     /// Store a new album; its file is named after its title.
     pub fn create(&self, a: Album) -> Result<Stored> {
+        let _one = self.changing.lock().unwrap();
+        self.add(a)
+    }
+
+    fn add(&self, a: Album) -> Result<Stored> {
         if a.title.is_empty() {
             return Err(Error::Album("an album needs a title".into()));
         }
         if a.photos.len() > MAX_PHOTOS {
             return Err(Error::Album(format!("an album holds at most {MAX_PHOTOS} photos")));
         }
-        let _one = self.changing.lock().unwrap();
         let name = file_name(&a.title);
         let mut names = std::iter::once(name.clone()).chain((2..1000).map(|n| format!("{name} {n}")));
         let free = names.find(|n| self.path(n).is_some_and(|p| fs::symlink_metadata(p).is_err()));
@@ -429,6 +478,58 @@ impl Albums {
         fs::remove_file(path).map_err(|e| if gone(&e) { Error::NotFound } else { e.into() })?;
         self.known.lock().unwrap().remove(id);
         Ok(())
+    }
+
+    /// Take over what became of an album in a copy of this library. Whoever
+    /// changed it since both had the same decides; if both did, nothing of
+    /// either is lost.
+    pub fn merge(&self, e: &Elsewhere) -> Result<Merged> {
+        let _one = self.changing.lock().unwrap();
+        let there = e.now.map(Album::parse).transpose()?;
+        // (One that cannot be read is not like any other.)
+        let before = e.before.map(Album::parse);
+        let here = match self.read(e.id) {
+            Err(Error::NotFound) => None,
+            r => Some(r.map(|a| a.album)),
+        };
+        let like = |a: &Option<Result<Album>>, b: Option<&Album>| match (a, b) {
+            (None, None) => true,
+            (Some(Ok(a)), Some(b)) => a.is_like(b),
+            _ => false,
+        };
+        if like(&here, there.as_ref()) {
+            return Ok(Merged::Same);
+        }
+        let as_before = match (&here, &before) {
+            (None, None) => true,
+            (Some(Ok(h)), Some(Ok(b))) => h.is_like(b),
+            _ => false,
+        };
+        match (e.now, there) {
+            // Deleted there, changed here.
+            (None, _) if !as_before => Ok(Merged::Stays),
+            // Changed on both sides. (Deleted here and changed there: it is wanted.)
+            (Some(_), Some(mut a)) if !as_before && here.is_some() => {
+                let title = if a.title.is_empty() { e.id } else { &a.title };
+                a.title = tidy(&format!("{title} ({})", e.device), MAX_TITLE);
+                // Unless that was done before, and the other side does not know.
+                let known = self.list().0.into_iter().find(|s| s.album.is_like(&a));
+                known.map_or_else(|| self.add(a), Ok).map(Merged::Both)
+            }
+            (now, _) => {
+                let path = self.path(e.id).ok_or(Error::NotFound)?;
+                match now {
+                    Some(text) => {
+                        (self.write)(&path, text.as_bytes())?;
+                        // As old as there: the two are the same file.
+                        fs::File::options().write(true).open(&path)?.set_modified(e.modified)?;
+                    }
+                    None => fs::remove_file(path)?,
+                }
+                self.known.lock().unwrap().remove(e.id);
+                Ok(Merged::Taken)
+            }
+        }
     }
 
     /// Note in the albums where photos are now that were moved, and which
@@ -615,5 +716,63 @@ mod tests {
         s.delete("Mine", None).unwrap();
         assert!(matches!(s.delete("Mine", None), Err(Error::NotFound)));
         assert!(matches!(s.delete(&a.id, Some(a.version)), Err(Error::Conflict)));
+    }
+
+    /// An album changed in a copy: what each side did since both had the same.
+    #[test]
+    fn changed_here_and_there() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Albums::new(&d.path().join("albums"), write);
+        let l = lib();
+        let first = s.create(Album::new("Sea", None, l.all().iter().take(2).map(Entry::of).collect())).unwrap();
+        let text = |a: &Album| a.text();
+        let with = |f: &dyn Fn(&mut Album)| {
+            let mut a = first.album.clone();
+            f(&mut a);
+            text(&a)
+        };
+        let (was, renamed) = (text(&first.album), with(&|a| a.rename("Beach").unwrap()));
+        let modified = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        let e = |id, before, now| Elsewhere { id, before, now, modified, device: "Phone" };
+        let titles = |s: &Albums| s.list().0.iter().map(|a| a.title().to_string()).collect::<Vec<_>>();
+
+        // Only there: as there, and as old. Twice makes no difference.
+        assert!(matches!(s.merge(&e("Sea", Some(&was), Some(&renamed))).unwrap(), Merged::Taken));
+        assert_eq!((s.get("Sea").unwrap().title(), s.get("Sea").unwrap().modified), ("Beach", modified));
+        assert!(matches!(s.merge(&e("Sea", Some(&was), Some(&renamed))).unwrap(), Merged::Same));
+        // A photo that moved here since is no change; what it is about counts.
+        let moved = with(&|a| {
+            a.photos[0].file = "elsewhere.jpg".into();
+            a.photos[0].size = None;
+        });
+        fs::write(s.dir().join("Sea.toml"), &moved).unwrap();
+        assert!(matches!(s.merge(&e("Sea", Some(&was), Some(&was))).unwrap(), Merged::Same));
+        let turned = with(&|a| a.photos[0].rotate = 90);
+        assert!(matches!(s.merge(&e("Sea", Some(&was), Some(&turned))).unwrap(), Merged::Taken));
+
+        // On both sides: this one stays, that one is another album; once.
+        s.edit("Sea", None, |a| a.arrange(&[1])).unwrap();
+        for _ in 0..2 {
+            let r = s.merge(&e("Sea", Some(&turned), Some(&renamed))).unwrap();
+            assert!(matches!(r, Merged::Both(a) if a.title() == "Beach (Phone)" && a.album.photos.len() == 2));
+        }
+        assert_eq!(titles(&s), ["Beach (Phone)", "Sea"]);
+        assert_eq!(s.get("Sea").unwrap().album.photos.len(), 1);
+
+        // Deleted on one side: gone, unless the other one changed it.
+        assert!(matches!(s.merge(&e("Sea", Some(&turned), None)).unwrap(), Merged::Stays));
+        let now = text(&s.get("Sea").unwrap().album);
+        assert!(matches!(s.merge(&e("Sea", Some(&now), None)).unwrap(), Merged::Taken));
+        assert_eq!(titles(&s), ["Beach (Phone)"]);
+        assert!(matches!(s.merge(&e("Sea", Some(&now), None)).unwrap(), Merged::Same));
+        assert!(matches!(s.merge(&e("Sea", Some(&now), Some(&was))).unwrap(), Merged::Taken));
+        // New there, under a name that is taken here by another.
+        assert!(matches!(s.merge(&e("New", None, Some(&renamed))).unwrap(), Merged::Taken));
+        fs::write(s.dir().join("Broken.toml"), "no album").unwrap();
+        assert!(matches!(s.merge(&e("Broken", None, Some(&was))).unwrap(), Merged::Both(_)));
+        assert_eq!(fs::read(s.dir().join("Broken.toml")).unwrap(), b"no album");
+        assert!(s.merge(&e("Sea", None, Some("nonsense"))).is_err());
+        assert!(s.merge(&e("../x", None, Some(&was))).is_err());
+        assert_eq!(titles(&s), ["Beach", "Beach (Phone)", "Sea", "Sea (Phone)"]);
     }
 }

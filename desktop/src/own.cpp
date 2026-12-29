@@ -102,6 +102,10 @@ CopyState CopyState::from(const QJsonObject &o)
     for (const auto &p : problems) {
         c.problems.append({p[u"file"].toString(), p[u"why"].toString()});
     }
+    const auto both = o[u"both"].toArray();
+    for (const auto &b : both) {
+        c.both.append({b[u"title"].toString(), b[u"other"].toString()});
+    }
     return c;
 }
 
@@ -127,6 +131,12 @@ Own::Own(Player *player, QObject *parent)
     // once.
     connect(player, &Player::stateChanged, this, [this] {
         if (m_player->state() == Player::Ready && m_copy.state == CopyState::Away) {
+            order(u"now"_s);
+        }
+    });
+    // So it is with one's albums that were changed in the app.
+    connect(player, &Player::said, this, [this](const QJsonObject &e) {
+        if (e[u"what"].toString() == u"albums" && !m_name.isEmpty() && e[u"album"].toString().startsWith(m_name + u':')) {
             order(u"now"_s);
         }
     });

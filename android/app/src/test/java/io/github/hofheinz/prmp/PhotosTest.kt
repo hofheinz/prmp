@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.Photo
+import io.github.hofheinz.prmp.api.PhotoAlbum
 import io.github.hofheinz.prmp.api.PhotoAlbumDetail
 import io.github.hofheinz.prmp.api.PhotoAlbumList
 import io.github.hofheinz.prmp.api.PhotoFolder
@@ -24,6 +25,7 @@ import io.github.hofheinz.prmp.data.isCameraFolder
 import io.github.hofheinz.prmp.data.phoneFolders
 import io.github.hofheinz.prmp.data.photosToUpload
 import io.github.hofheinz.prmp.data.takenText
+import io.github.hofheinz.prmp.ui.photos.MyLibrary
 import io.github.hofheinz.prmp.ui.photos.byLibrary
 import io.github.hofheinz.prmp.ui.photos.ours
 import io.github.hofheinz.prmp.ui.photos.takenAt
@@ -46,11 +48,14 @@ class PhotosTest {
             """{"albums": [{"id": "Holiday", "library": null, "title": "Holiday"}, {"id": "ben:Kassel", "library": "ben", "title": "Kassel"},
                 {"id": "Anna:Berlin", "library": "Anna", "title": "Berlin"}, {"id": "Winter", "title": "Winter"}, {"id": "Anna:Frankfurt", "library": "Anna", "title": "Frankfurt"}]}""",
         ).albums
-        assertEquals(
-            listOf(null to listOf("Holiday", "Winter"), "Anna" to listOf("Berlin", "Frankfurt"), "ben" to listOf("Kassel")),
-            byLibrary(all).map { (library, albums) -> library to albums.map { it.title } },
-        )
+        fun shown(albums: List<PhotoAlbum>) = byLibrary(albums).map { (library, of) -> library to of.map { it.title } }
+        assertEquals(listOf(null to listOf("Holiday", "Winter"), "Anna" to listOf("Berlin", "Frankfurt"), "ben" to listOf("Kassel")), shown(all))
+        // A player from before 1.5 does not say which can be changed: those for everyone.
         assertEquals(listOf("Holiday", "Winter"), all.filter { it.ours }.map { it.id })
+        // On a device of Ben's, his come first.
+        val his = all.map { it.copy(changeable = it.library != "Anna") }
+        assertEquals(listOf("ben" to listOf("Kassel"), null to listOf("Holiday", "Winter"), "Anna" to listOf("Berlin", "Frankfurt")), shown(his))
+        assertEquals(listOf("Holiday", "ben:Kassel", "Winter"), his.filter { it.ours }.map { it.id })
         assertTrue(byLibrary(emptyList()).isEmpty())
     }
 
@@ -59,9 +64,19 @@ class PhotosTest {
         val all = ApiJson.decodeFromString(
             PhotoLibraryList.serializer(),
             """{"libraries": [{"name": "anna", "device": "laptop", "complete": 1782000000, "folder": "Libraries/anna", "photos": 1234, "albums": 5},
-                {"name": "ben", "device": "desk", "complete": 0, "folder": "Libraries/ben", "photos": 0, "albums": 0}], "free": 5000000000}""",
+                {"name": "ben", "device": "desk", "complete": 0, "folder": "Libraries/ben", "photos": 0, "albums": 0, "changed": 2, "yours": true}], "free": 5000000000}""",
         ).libraries
-        assertEquals(listOf(PhotoLibrary("anna", "laptop", 1782000000, 1234, 5), PhotoLibrary("ben", "desk")), all)
+        val ben = PhotoLibrary("ben", "desk", folder = "Libraries/ben", changed = 2, yours = true)
+        assertEquals(listOf(PhotoLibrary("anna", "laptop", 1782000000, "Libraries/anna", 1234, 5), ben), all)
+
+        // An album of Ben's can have his photos, and those that wait for a computer.
+        val his = MyLibrary.of(all, PhotosInfo(uploads = "Uploads"))!!
+        assertEquals(ben, his.library)
+        assertTrue(his.canHave(listOf("Libraries/ben/2026/a.jpg", "Uploads/phone/2026-07/b.jpg")))
+        assertFalse(his.canHave(listOf("Libraries/ben/2026/a.jpg", "Libraries/anna/c.jpg")))
+        assertFalse(his.canHave(listOf("Libraries/benedict/a.jpg")))
+        assertFalse(MyLibrary(ben, null).canHave(listOf("Uploads/phone/2026-07/b.jpg")))
+        assertNull(MyLibrary.of(all.take(1), PhotosInfo()))
     }
 
     @Test

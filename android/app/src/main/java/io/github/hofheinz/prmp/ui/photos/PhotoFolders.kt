@@ -83,8 +83,8 @@ class PhotoFolderViewModel(application: Application, handle: SavedStateHandle) :
     }
 
     /** Make an album of this folder. */
-    fun makeAlbum(title: String, onCreated: (String) -> Unit) {
-        viewModelScope.launch { repo.ask { createPhotoAlbum(title, folder = folder) }?.let { onCreated(it.id) } }
+    fun makeAlbum(title: String, library: String?, onCreated: (String) -> Unit) {
+        viewModelScope.launch { repo.ask { createPhotoAlbum(title, folder = folder, library = library) }?.let { onCreated(it.id) } }
     }
 
     /** Add [files], or all of this folder (null), to the album they are chosen for. */
@@ -179,13 +179,23 @@ private fun ChosenActions(vm: PhotoFolderViewModel, chosen: List<String>, inline
 @Composable
 internal fun AddToAlbumDialog(files: List<String>, onDone: () -> Unit = {}, onDismiss: () -> Unit) {
     val res = LocalResources.current
+    val repo = LocalContext.current.app.repository
+    val mine = myLibrary()?.takeIf { it.canHave(files) }
+    var everyone by rememberSaveable { mutableStateOf(false) }
     AddToListDialog(
         stringResource(R.string.photos_add_to_album),
-        load = { photoAlbums().filter { it.ours }.map { ListChoice(it.id, it.title, res.plural(R.plurals.count_photos, it.photos)) } },
-        onNew = { createPhotoAlbum(it, files) },
+        load = {
+            val yours = repo.askMyLibrary()?.takeIf { it.canHave(files) }?.library?.name
+            photoAlbums().filter { it.ours && (it.library == null || it.library == yours) }.map {
+                val whose = if (yours == null) null else res.getString(if (it.library == null) R.string.photos_for_everyone else R.string.photos_album_mine)
+                ListChoice(it.id, it.title, listOfNotNull(res.plural(R.plurals.count_photos, it.photos), whose).joinToString(" · "))
+            }
+        },
+        onNew = { createPhotoAlbum(it, files, library = mine?.library?.name.takeIf { !everyone }) },
         onPick = { photoAlbumAdd(it, files) },
         onDismiss = onDismiss,
         new = stringResource(R.string.photos_album_new),
+        extra = { if (mine != null) ForWhom(everyone) { everyone = it } },
         onDone = onDone,
     )
 }
@@ -269,8 +279,9 @@ private fun FolderButtons(vm: PhotoFolderViewModel, onAdded: () -> Unit) {
         }
     }
     if (naming) {
-        NameDialog(stringResource(R.string.photos_make_album), vm.folder.substringAfterLast('/'), onDismiss = { naming = false }) { title ->
-            vm.makeAlbum(title) { nav.photos(PhotoAlbumRoute(it)) }
+        val mine = myLibrary()?.takeIf { it.canHave(listOf("${vm.folder}/")) }
+        NewAlbumDialog(stringResource(R.string.photos_make_album), mine, vm.folder.substringAfterLast('/'), onDismiss = { naming = false }) { title, library ->
+            vm.makeAlbum(title, library) { nav.photos(PhotoAlbumRoute(it)) }
         }
     }
 }

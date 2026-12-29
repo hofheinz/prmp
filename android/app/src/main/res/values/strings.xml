@@ -1740,6 +1740,7 @@
     <string name="photos_album_empty">No photos in this album yet. Add some with the button at the top.</string>
     <string name="photos_album_delete_title">Delete the album?</string>
     <string name="photos_album_delete_text">“%1$s” is deleted for all devices, with its order, crops and captions. The photos themselves stay in the library.</string>
+    <string name="photos_album_delete_mine">“%1$s” is deleted here and on your computer, with its order, crops and captions. The photos themselves stay in the library.</string>
     <string name="photos_library">Photo library</string>
     <string name="photos_library_empty">No photos here. The player shows the photos in the folder set in its configuration.</string>
     <string name="photos_loose">In no album</string>
@@ -1765,8 +1766,17 @@
     <string name="photos_position">%1$d / %2$d</string>
     <string name="photos_for_everyone">For everyone</string>
     <string name="photos_albums_of">Albums of %1$s</string>
-    <string name="photos_of_library">This album is from the library of %1$s. It is changed on the computer it comes from, with prmp Photos.</string>
-    <string name="error_library_album">This album is from the library of a computer. It is changed there, with prmp Photos.</string>
+    <string name="photos_albums_mine">My albums</string>
+    <string name="photos_album_mine">My album</string>
+    <string name="photos_album_mine_text">With photos of your library. It is on your computer, too.</string>
+    <string name="photos_for_everyone_text">Also with photos of others. Everyone can change it.</string>
+    <string name="photos_of_mine">This album is in your library. What you change here, your computer takes over as soon as it is on.</string>
+    <string name="photos_is_mine">This is my library</string>
+    <string name="photos_is_mine_text">Is this your library? If you say so, you can change its albums on this device. Photos that this device sends to the player then come into it, too.</string>
+    <string name="photos_not_mine">No</string>
+    <string name="photos_of_library">This album is from the library of %1$s. Only the devices of %1$s can change it.</string>
+    <string name="error_library_album">This album is from somebody’s library. Only their own devices can change it.</string>
+    <string name="error_not_in_library">An album of a library can have only photos of that library. Albums for everyone can have all photos.</string>
     <string name="photo_guide">How photos get here</string>
     <string name="photo_guide_card">Everyone keeps their photos on their own computer. The player gets a copy of them by itself, for the TV and this app.</string>
     <string name="photo_guide_show">How it works</string>
@@ -1788,8 +1798,9 @@
     <string name="photo_way_app">This app</string>
     <string name="photo_way_app_text">All photos and albums</string>
     <string name="photo_guide_here">In this app</string>
-    <string name="photo_guide_theirs">“Albums of …” come from somebody’s computer. You can look at them here and show them on the TV. They are changed on that computer; the change is here a moment later.</string>
-    <string name="photo_guide_everyone">Albums “For everyone” are made and changed here. They can have photos of several people in them. The photos themselves stay where they are.</string>
+    <string name="photo_guide_mine">“My albums” are in your library. You can change them here and on your computer: what you change here, the computer takes over as soon as it is on. For this, the app has to know which library is yours. You say so when you set up uploading, or in one of its albums.</string>
+    <string name="photo_guide_theirs">“Albums of …” belong to others. You can look at them here and show them on the TV.</string>
+    <string name="photo_guide_everyone">Albums “For everyone” can have photos of several people in them, and everyone can change them. The photos themselves stay where they are.</string>
     <string name="photo_guide_phone">Photos of this device</string>
     <string name="photo_guide_phone_text">At home, the app can send new photos to the player by itself. The TV can show them at once, and your computer fetches them into your library as soon as it is on. On a trip, the app sends them straight to the computer. Photos that take both ways do not come twice.</string>
     <string name="photo_guide_begin">Setting up your library</string>
@@ -1849,18 +1860,18 @@
     <string name="tut_camera_3_text">In prmp Photos, “New” at the left has the latest photos at the top. There you can sort them into folders and put them into albums. You need not do either.</string>
     <string name="tut_camera_4">On the TV and here</string>
     <string name="tut_camera_4_text">The player gets its copy by itself, often within a few minutes. Then the photos are here in the tab Folders, under “Libraries”, your name, the year and the month.</string>
-    <string name="tut_album">An album for everyone</string>
-    <string name="tut_album_about">Photos of several people, put together in this app</string>
+    <string name="tut_album">Making an album</string>
+    <string name="tut_album_about">With your own photos, or with those of several people</string>
     <string name="tut_album_1">Two kinds of albums</string>
-    <string name="tut_album_1_text">An album is a list of photos in the order you like. The photos themselves stay where they are.\n\nAlbums “For everyone” belong to all: anyone can change them, here and in prmp Photos. “Albums of” a person come from their computer and are changed there.</string>
+    <string name="tut_album_1_text">An album is a list of photos in the order you like. The photos themselves stay where they are.\n\n“My albums” are in your library: they have only your photos, and you change them here or on your computer. Albums “For everyone” belong to all: they can have everyone’s photos, and anyone can change them.</string>
     <string name="tut_album_2">Make one</string>
-    <string name="tut_album_2_text">Open the tab Albums, tap + and give the album a name. It is then under “For everyone”.</string>
+    <string name="tut_album_2_text">Open the tab Albums, tap + and give the album a name. If the app knows your library, choose “My album” or “For everyone” there.\n\nThe app knows your library once you have chosen it: under “Upload from this device” → “Into whose library”, or with “This is my library” in one of its albums.</string>
     <string name="tut_album_3">Add photos</string>
     <string name="tut_album_3_text">Open the album and tap the button for adding photos at the top, beside the TV. Then open a folder and tap the photos you want. “Add” puts them into the album.\n\nIt also works the other way round: in a folder, touch and hold a photo, choose more and add them to an album.</string>
     <string name="tut_album_4">Order, crop, captions</string>
     <string name="tut_album_4_text">“Put in order” in the menu (⋮) of the album lets you drag the photos to other places.\n\nTap a photo to see it large. The button for editing at the top is for turning, cropping and writing a caption. That applies to this album only.</string>
     <string name="tut_album_5">Show it</string>
-    <string name="tut_album_5_text">The button with the TV, at the top of the album, starts the slideshow. Everyone at home finds the album in the app.</string>
+    <string name="tut_album_5_text">The button with the TV, at the top of the album, starts the slideshow. Everyone at home finds the album in the app. An album of your library is also on your computer, as soon as that is on.</string>
     <string name="tut_show">A slideshow on the TV</string>
     <string name="tut_show_about">An album or a folder, also while your computer is switched off</string>
     <string name="tut_show_1">Choose what to show</string>
@@ -1875,6 +1886,7 @@
     <string name="photo_libraries_none">None yet.</string>
     <string name="photo_library_complete">From “%1$s”, complete on %2$s</string>
     <string name="photo_library_begun">From “%1$s”, not complete yet</string>
+    <string name="photo_library_yours">you can change its albums on this device</string>
     <string name="photos_rescan">Look for new photos</string>
     <string name="photos_unreadable">Files that cannot be read</string>
     <string name="photos_unreadable_albums">Albums that cannot be read</string>
@@ -1934,8 +1946,8 @@
     <string name="upload_whose">Whose photos these are</string>
     <string name="upload_library">Into whose library</string>
     <string name="upload_library_none">Not said yet</string>
-    <string name="upload_library_none_text">The TV can show the photos, but no computer fetches them. Choose your name here, or answer the question that prmp Photos asks on your computer.</string>
-    <string name="upload_library_text">The computer of this person fetches the photos into its library, into the folder of their month.</string>
+    <string name="upload_library_none_text">The TV can show the photos, but no computer fetches them, and the albums of your library cannot be changed on this device. Choose your name here, or answer the question that prmp Photos asks on your computer.</string>
+    <string name="upload_library_text">The computer of this person fetches the photos into its library, into the folder of their month. On this device you can also change the albums of this library.</string>
     <string name="upload_problem">Last problem</string>
     <string name="upload_problem_access">The app may not read the photos on this device. Allow access to all photos.</string>
     <string name="upload_problem_some">The app may read only the photos you selected, and new ones are not among them. For new photos to be uploaded, allow access to all photos.</string>
@@ -2006,6 +2018,10 @@
     <plurals name="photos_changed">
         <item quantity="one">%1$d changed</item>
         <item quantity="other">%1$d changed</item>
+    </plurals>
+    <plurals name="photo_library_changed">
+        <item quantity="one">the computer does not have the change of %1$d album yet</item>
+        <item quantity="other">the computer does not have the changes of %1$d albums yet</item>
     </plurals>
     <plurals name="photos_missing">
         <item quantity="one">%1$d missing</item>

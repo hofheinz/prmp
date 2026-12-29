@@ -15,7 +15,7 @@ The tab **Folders** shows the library as it is, folder by folder.
 New photos in the library appear by themselves after a moment. **Look for new photos** in the menu (⋮) of the Photos tab looks at once.
 
 ## Albums
-The tab **Albums** has all albums. Those **For everyone** are made and changed here; **+** makes a new one, still empty. **Albums of** somebody come from the library on their computer and are changed there. Here you can look at them and show them on the TV.
+The tab **Albums** has all albums. **+** makes a new one, still empty. Everyone can change those **For everyone**. **Albums of** somebody belong to that person: you can look at them and show them on the TV. Once the app knows which library is yours, your own are there as **My albums**, and you can change them on this device: see [How photos get here](photo-libraries).
 - The TV button shows the album on the TV. The menu (⋮) also has **Show in random order**.
 - The button beside it adds photos: open a folder, tap the photos and then **Add**, or add the whole folder.
 - **Put in order** in the menu shows the photos as a list. Drag them by the handle, or use a photo's menu to move it to the top or the end.
@@ -57,7 +57,7 @@ New photos of a phone or tablet can go to the player by themselves. They go into
 - **Folders on this device**: the camera's at first. You can choose others, for example for pictures from a messenger.
 - **From when on**: *From today on* leaves the older photos out, *All there are* uploads those too. That can take several hours. It is faster with **Upload now** and the app left open.
 - **Only on Wi-Fi** applies to uploading in the background. **Upload now** uses the network there is.
-- **Into whose library**: with your name here, your computer fetches the photos into your library (see [How photos get here](photo-libraries)).
+- **Into whose library**: with your name here, your computer fetches the photos into your library, and you can change your albums on this device (see [How photos get here](photo-libraries)).
 - With several players, **To which player** chooses one.
 
 The app uploads shortly after you take photos, if the player can be reached. Away from home it waits, and tries again later. Android decides when exactly apps may work in the background; a few hours can pass while the battery saver is on.

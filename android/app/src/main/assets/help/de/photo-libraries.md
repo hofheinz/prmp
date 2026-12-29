@@ -12,9 +12,18 @@ Die **Anleitungen** zeigen jeden Weg Schritt für Schritt: **Anleitungen** im Me
 - **Vom Player auf den Fernseher und in diese App**: Alles, was kopiert ist, lässt sich jederzeit zeigen.
 
 ## Was du in dieser App tun kannst
-- **Alben von …** kommen aus der Bibliothek dieser Person. Du kannst sie ansehen und auf dem Fernseher zeigen. Geändert werden sie auf dem Computer, von dem sie kommen. Einen Moment später ist die Änderung auch hier.
-- **Für alle** enthält die eigenen Alben des Players. Alle können sie hier anlegen und ändern, mit Fotos von mehreren Personen.
+- **Meine Alben** sind die deiner Bibliothek. Du kannst sie hier genauso wie auf deinem Computer anlegen, ändern und löschen.
+- **Für alle** enthält die eigenen Alben des Players. Alle können sie anlegen und ändern, mit Fotos von mehreren Personen.
+- **Alben von …** gehören anderen. Du kannst sie ansehen und auf dem Fernseher zeigen.
 - Unter **Ordner** sind die Kopien im Ordner **Libraries**, eine für jede Person.
+
+## Deine Alben auf diesem Gerät
+Die App muss wissen, welche Bibliothek deine ist. Wähle deinen Namen unter **In wessen Bibliothek** in **Hochladen von diesem Gerät** (Menü ⋮ des Reiters Fotos); das Hochladen selbst kann ausgeschaltet bleiben. Oder öffne eins deiner Alben und tippe auf **Das ist meine Bibliothek**. Mach das nur auf deinem eigenen Smartphone oder Tablet. Auf einem, das mehrere benutzen, legt Alben für alle an.
+
+- **+** fragt dann, ob das neue Album deins oder für alle sein soll. In einem Album von dir können nur Fotos deiner Bibliothek sein und solche, die dieses Gerät hochgeladen hat.
+- Was du hier änderst, zeigt der Fernseher sofort. Dein Computer übernimmt es, sobald er an und zu Hause ist. Bis dahin sagt **Woher Fotos kommen**, bei wie vielen Alben das noch aussteht.
+- Änderst du ein Album hier und auch auf dem Computer, bevor er die Änderung übernommen hat, geht nichts verloren. Es gibt dann zwei Alben: das vom Computer und eins, hinter dessen Titel der Name dieses Geräts steht. Lösche das, das du nicht brauchst.
+- Die Fotos selbst und die Ordner, in denen sie sind, werden nur auf dem Computer geändert.
 
 ## Deine Bibliothek einrichten
 - Installiere prmp Fotos auf deinem Computer. Es ist für Linux mit der Arbeitsumgebung KDE und gehört zu jeder Version von prmp: siehe **github.com/hofheinz/prmp**, Dokument **docs/DESKTOP.md** (auf Englisch).

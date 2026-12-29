@@ -1155,12 +1155,13 @@ class ApiClient(
 
     /** `GET /photos/albums`: the player's own by title, then those of each copied library. */
     suspend fun photoAlbums(): List<PhotoAlbum> = get<PhotoAlbumList>("photos/albums").albums
-    /** `POST /photos/albums`: a new album with [files], or all of [folder] and the folders in it. */
-    suspend fun createPhotoAlbum(title: String, files: List<String> = emptyList(), folder: String? = null): PhotoAlbum =
+    /** `POST /photos/albums`: a new album with [files], or all of [folder] and the folders in it; in the copy of a [library], or (null) for everyone. */
+    suspend fun createPhotoAlbum(title: String, files: List<String> = emptyList(), folder: String? = null, library: String? = null): PhotoAlbum =
         send("POST", "photos/albums", buildJsonObject {
             put("title", title)
             if (files.isNotEmpty()) files(files)
             folder?.let { put("folder", it) }
+            library?.let { put("library", it) }
         })
     /** `GET /photos/albums/{id}`: with its photos in order. */
     suspend fun photoAlbum(id: String): PhotoAlbumDetail = decode { call("GET", albumUrl(id)) }

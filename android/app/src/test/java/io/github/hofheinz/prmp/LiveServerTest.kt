@@ -285,6 +285,7 @@ class LiveServerTest {
         val title = "Kassel & Göttingen ${System.nanoTime()}"
         val a = api.createPhotoAlbum(title, folder = "A walk")
         assertEquals(listOf(title, "A walk", 5), listOf(a.title, a.folder, a.photos))
+        assertTrue(a.changeable == true && a.library == null)
         assertEquals(a.id, api.photoAlbums().single { it.title == title }.id)
         assertEquals(before.loose - 5, api.photos().loose)
         // Turned and cropped: the picture is as large as what is left of the photo (1600 x 1200).

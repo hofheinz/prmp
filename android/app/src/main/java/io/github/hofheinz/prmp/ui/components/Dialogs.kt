@@ -210,7 +210,8 @@ data class ListChoice<out K : Any>(val id: K, val name: String, val line: String
 /**
  * Adds something to one of the player's playlists or albums ([load]ed when
  * shown), or to a new one ([new] is what that is called) with the name typed;
- * closes when the player has done it, then [onDone].
+ * closes when the player has done it, then [onDone]. While a name is typed,
+ * [extra] is below it.
  */
 @Composable
 fun <K : Any> AddToListDialog(
@@ -220,6 +221,7 @@ fun <K : Any> AddToListDialog(
     onPick: suspend ApiClient.(id: K) -> Unit,
     onDismiss: () -> Unit,
     new: String = stringResource(R.string.playlist_new),
+    extra: @Composable () -> Unit = {},
     onDone: () -> Unit = {},
 ) {
     val repo = LocalContext.current.app.repository
@@ -254,6 +256,7 @@ fun <K : Any> AddToListDialog(
                         Icon(Icons.Filled.Add, new)
                     }
                 }
+                if (newName.isNotBlank()) extra()
                 LoadBox(state, lists::retry) { all ->
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(all, key = { it.id }) { p ->

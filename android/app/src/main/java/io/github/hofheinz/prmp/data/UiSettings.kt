@@ -357,6 +357,8 @@ data class UiPrefs(
     val guideNarrow: Boolean = false,
     /** The Photos tab has explained once where the photos come from. */
     val photosExplained: Boolean = false,
+    /** Albums of people's libraries ask whose this device is, until one was answered. */
+    val askWhose: Boolean = true,
     /** The tutorial being done, by its key, and its step (from 0). */
     val tutorial: String? = null,
     val tutorialStep: Int = 0,
@@ -502,6 +504,7 @@ class UiSettings(context: Context) {
             tvView = enumOf("tv_view", d.tvView),
             guideNarrow = prefs.getBoolean("guide_narrow", d.guideNarrow),
             photosExplained = prefs.getBoolean("photos_explained", d.photosExplained),
+            askWhose = prefs.getBoolean("ask_whose", d.askWhose),
             tutorial = prefs.getString("tutorial", null),
             tutorialStep = prefs.getInt("tutorial_step", 0),
             tutorialsDone = prefs.getStringSet("tutorials_done", null)?.toSet().orEmpty(),
@@ -552,6 +555,7 @@ class UiSettings(context: Context) {
             putString("tv_view", p.tvView.name)
             putBoolean("guide_narrow", p.guideNarrow)
             putBoolean("photos_explained", p.photosExplained)
+            putBoolean("ask_whose", p.askWhose)
             putString("tutorial", p.tutorial)
             putInt("tutorial_step", p.tutorialStep)
             putStringSet("tutorials_done", p.tutorialsDone)

@@ -23,7 +23,7 @@ pub mod copies;
 use crate::db::Db;
 use crate::system;
 use copies::Copies;
-use prmp_photos::album::{Albums, State, Stored};
+use prmp_photos::album::{Album, Albums, Elsewhere, Merged, State, Stored};
 use prmp_photos::library::{Found, Library, Order, Photo, Photos as All};
 use prmp_photos::picture::{Fit, Reader, Rgb, View};
 use prmp_photos::{Error, Result};
@@ -702,8 +702,9 @@ impl Photos {
         Ok(Slide { index, photo, view: e.view(state), caption: e.caption.clone(), state })
     }
 
-    /// What the list of albums says about one.
-    pub fn summary(&self, a: &Stored) -> Value {
+    /// What the list of albums says about one, to a device that may change
+    /// the albums of the libraries `theirs` ([`Copies::of_device`]).
+    pub fn summary(&self, a: &Stored, theirs: &HashSet<String>) -> Value {
         let all = self.lib.photos();
         let mut cover = Value::Null;
         let (mut missing, mut changed) = (0, 0);
@@ -720,7 +721,9 @@ impl Photos {
         }
         let modified = a.modified.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let of = self.copies.as_ref().and_then(|c| c.album_of(&a.id));
-        json!({"id": a.id, "library": of, "title": a.title(), "version": a.version, "modified": modified,
+        let changeable = of.as_ref().is_none_or(|l| theirs.contains(l));
+        json!({"id": a.id, "library": of, "changeable": changeable, "title": a.title(), "version": a.version,
+               "modified": modified,
                "photos": a.album.photos.len(), "missing": missing, "changed": changed, "folder": a.album.folder,
                "new": a.album.fresh(&all, self.settings().order).len(), "cover": cover})
     }
@@ -743,6 +746,50 @@ impl Photos {
             Some(c) => c.album(id),
             None => self.albums.get(id),
         }
+    }
+
+    /// Change an album for `device`, also one of a copy; as [`Albums::edit`].
+    pub fn edit_album(
+        &self,
+        id: &str,
+        device: &str,
+        expected: Option<i64>,
+        f: impl FnOnce(&mut Album) -> Result<()>,
+    ) -> Result<Stored> {
+        match self.copies.as_ref().filter(|c| c.album_of(id).is_some()) {
+            Some(c) => c.edit(id, device, expected, f),
+            None => self.albums.edit(id, expected, f),
+        }
+    }
+
+    /// Delete an album for `device`; as [`Albums::delete`].
+    pub fn delete_album(&self, id: &str, device: &str, expected: Option<i64>) -> Result<()> {
+        match self.copies.as_ref().filter(|c| c.album_of(id).is_some()) {
+            Some(c) => c.delete(id, device, expected),
+            None => self.albums.delete(id, expected),
+        }
+    }
+
+    /// Take over what became of an album in a copy of this library.
+    pub fn merge_album(&self, e: &Elsewhere) -> Result<Merged> {
+        let done = self.albums.merge(e)?;
+        match &done {
+            Merged::Taken => self.changed("albums", Some(e.id)),
+            Merged::Both(new) => self.changed("albums", Some(&new.id)),
+            Merged::Same | Merged::Stays => {}
+        }
+        Ok(done)
+    }
+
+    /// Whether an album of the copy `library` may have this photo: it is in
+    /// it, or on its way there from one of its owner's devices.
+    pub fn is_for(&self, library: &str, file: &str) -> bool {
+        let Some(c) = &self.copies else { return false };
+        let uploaded = || {
+            let (sender, _) = file.strip_prefix(self.uploads()?)?.strip_prefix('/')?.split_once('/')?;
+            c.library_of(sender)
+        };
+        file.starts_with(&c.here(library, "")) || uploaded().as_deref() == Some(library)
     }
 
     /// The photos in no album, latest first. (Not those of the copies: who
@@ -1020,9 +1067,13 @@ impl Photos {
 
     /// Whose uploads are there, and those of `asks` if there are none now.
     pub fn senders(&self, asks: &str) -> Result<Vec<Sender>> {
-        let (folder, dir) = self.inbox_dir()?;
         let whose = self.copies.as_ref().map(|c| c.senders()).unwrap_or_default();
-        let entries = fs::read_dir(&dir)?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+        // (Without a folder for uploads, a device belongs to a library for
+        // its albums.)
+        let (folder, dir) =
+            self.inbox_dir().or_else(|e| if self.copies.is_some() { Ok(("", PathBuf::new())) } else { Err(e) })?;
+        let entries = if folder.is_empty() { None } else { Some(fs::read_dir(&dir)?) };
+        let entries = entries.into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
         let mut names: Vec<String> = entries.filter_map(|e| e.file_name().into_string().ok()).collect();
         names.retain(|n| !n.starts_with('.'));
         names.extend(whose.keys().cloned());
@@ -1032,7 +1083,7 @@ impl Photos {
         names.dedup();
         let all = self.all();
         let one = |name: String| {
-            let photos = all.below(&joined(&[folder, &name]), Order::Name).len();
+            let photos = if folder.is_empty() { 0 } else { all.below(&joined(&[folder, &name]), Order::Name).len() };
             Sender { photos, library: whose.get(&name).cloned(), name }
         };
         Ok(names.into_iter().map(one).collect())

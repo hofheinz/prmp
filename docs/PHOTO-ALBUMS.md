@@ -10,7 +10,11 @@ describes the file, for other programs that want to read or write one.
   the album.
 - The photos themselves stay where they are. An album never changes them,
   and prmp never writes to the library's folders, except for the one that
-  phones upload to.
+  phones upload to and the one with the copies of people's own libraries.
+- Such a library, on somebody's computer or as a copy on the player, has its
+  albums in its folder `Albums`. Their paths are within that library; only
+  in the copy, a photo that is still on its way there from a phone has its
+  path within all of the player's photos (`Uploads/…`).
 - One photo can be in many albums, or twice in one, each time with its own
   rotation and crop.
 

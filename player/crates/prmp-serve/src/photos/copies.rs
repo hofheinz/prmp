@@ -6,24 +6,28 @@
 //!   copy's hidden file `.prmp-library.json`. Nobody else may change it. All devices
 //!   may read it: the photos are there to be seen by everyone.
 //! - **The owner decides what is to be done, this module does it**: it lists
-//!   what is there, takes files, moves and removes them. It never changes a
-//!   copy by itself.
+//!   what is there, takes files, moves and removes them. It never changes the
+//!   photos of a copy by itself.
 //! - **Trash**: what is removed or replaced goes to `.trash/<library>/<date>/`
 //!   beside the copies, for [`TRASH_DAYS`].
 //! - **Albums**: the files in the copy's folder [`ALBUMS`] name photos by
 //!   their paths in the owner's library. Here they are read as albums of this
 //!   library: with the ID `anna:Summer 2026` and the paths of the copy.
+//! - **Changed albums** ([`Changed`]): the devices of a library's owner may
+//!   change its albums here, too. What the owner's computer had last is kept
+//!   beside each of them in `.prmp-changed`, until the computer has taken over what
+//!   became of it; as long as that is there, it does not replace the album.
 //! - **Inbox**: what phones uploaded is in `Uploads/<sender>/…`. A sender
 //!   belongs to at most one library, noted with its copy. The library's owner
 //!   fetches what is there, and says what is to become of it ([`Settled`]).
 
 use super::{Upload, UploadError, plain_name};
 use crate::system;
-use prmp_photos::album::{Albums, Stored};
+use prmp_photos::album::{Album, Albums, Stored};
 use prmp_photos::library::{self, Found, is_plain};
 use prmp_photos::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -33,8 +37,10 @@ use std::time::{Duration, SystemTime};
 pub const ALBUMS: &str = "Albums";
 /// Who a copy belongs to: a hidden file in its folder.
 const NOTE: &str = ".prmp-library.json";
-/// The version of that file.
+/// The version of that file, and of those in [`CHANGED`].
 const FORMAT: u32 = 1;
+/// The folder of a copy for what is to be remembered of albums changed here.
+const CHANGED: &str = ".prmp-changed";
 /// The folder for what was removed, among those of the copies.
 const TRASH: &str = ".trash";
 /// It is kept so long.
@@ -148,6 +154,44 @@ pub struct Settled {
     pub remove: Vec<String>,
 }
 
+/// What is kept about an album that was changed here.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Before {
+    format: u32,
+    /// The text of its file as the owner's computer had it last; none: the
+    /// album is new here.
+    before: Option<String>,
+    /// The device that changed it last.
+    device: String,
+}
+
+/// An album that was changed here, as the owner's computer is told of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Changed {
+    /// The name of its file, without the ending.
+    pub album: String,
+    /// The text of its file as the computer had it last; none: it is new.
+    pub before: Option<String>,
+    /// Its text now; none: it was deleted.
+    pub now: Option<String>,
+    /// When its file was changed (Unix time).
+    pub modified: i64,
+    /// The device that changed it last.
+    pub device: String,
+}
+
+/// The owner's computer has seen what became of an album here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Seen {
+    /// The owner's secret.
+    pub id: String,
+    /// The name of the album's file, without the ending.
+    pub album: String,
+    /// The text it saw; none: that it was deleted.
+    pub now: Option<String>,
+}
+
 /// A file with which something was not possible, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refused {
@@ -168,6 +212,9 @@ pub enum CopyError {
         /// The device that keeps it up to date.
         device: String,
     },
+    /// The owner's computer does not know yet what became of an album here.
+    #[error("{0}")]
+    Changed(&'static str),
     /// Anything else.
     #[error(transparent)]
     Other(#[from] Error),
@@ -178,6 +225,9 @@ impl From<std::io::Error> for CopyError {
         CopyError::Other(e.into())
     }
 }
+
+/// Why an album is not replaced.
+const NOT_SEEN: &str = "the album was changed in the app; prmp Photos takes that over from version 1.5 on";
 
 type Write = fn(&Path, &[u8]) -> std::io::Result<()>;
 
@@ -343,6 +393,9 @@ impl Copies {
         u.set_time(modified).map_err(UploadError::from)?;
         let _one = self.changing.lock().unwrap();
         let (dir, _) = self.own(name, id)?;
+        if self.is_changed(&dir, file) {
+            return Err(CopyError::Changed(NOT_SEEN).into());
+        }
         let to = dir.join(file);
         let there = fs::symlink_metadata(&to).is_ok();
         if there && !is_named_so(&to) {
@@ -377,6 +430,10 @@ impl Copies {
         }
         let (mut removed, mut forgotten) = (0, 0);
         for f in c.remove.iter().filter(|f| belongs(f)) {
+            if self.is_changed(&dir, f) {
+                done(f, Err(NOT_SEEN.into()));
+                continue;
+            }
             let r = self.discard(name, &dir, f);
             removed += usize::from(r.is_ok());
             done(f, ignore_missing(r));
@@ -552,6 +609,7 @@ impl Copies {
             self.discard(name, &dir, &f.file)?;
         }
         fs::remove_file(dir.join(NOTE))?;
+        let _ = fs::remove_dir_all(dir.join(CHANGED));
         // Stays if anything else is in it.
         let _ = fs::remove_dir(&dir);
         self.albums.lock().unwrap().remove(name);
@@ -594,15 +652,26 @@ impl Copies {
 
     /// An album of the copy `name` as one of this library.
     fn as_here(&self, name: &str, mut a: Stored) -> Stored {
-        let here = |f: &str| self.here(name, f).trim_end_matches('/').to_string();
-        if a.album.title.is_empty() {
-            a.album.title = a.id.clone();
-        }
+        self.to_here(name, &a.id, &mut a.album);
         a.id = format!("{name}:{}", a.id);
-        a.album.folder = a.album.folder.as_deref().map(here);
-        a.album.left_out.iter_mut().for_each(|f| *f = here(f));
-        a.album.photos.iter_mut().for_each(|e| e.file = here(&e.file));
         a
+    }
+
+    fn to_here(&self, name: &str, own: &str, a: &mut Album) {
+        let here = |f: &str| self.here(name, f).trim_end_matches('/').to_string();
+        if a.title.is_empty() {
+            a.title = own.to_string();
+        }
+        with_paths(a, here);
+    }
+
+    /// The way back. (What is not in the copy, but on its way to the library,
+    /// keeps its path here: it is found by its fingerprint wherever it goes.)
+    fn to_own(&self, name: &str, a: &mut Album) {
+        let root = self.here(name, "");
+        with_paths(a, |f| {
+            if f == root.trim_end_matches('/') { String::new() } else { f.strip_prefix(&root).unwrap_or(f).to_string() }
+        });
     }
 
     /// The albums of all copies, by library and title; and the files that
@@ -628,6 +697,205 @@ impl Copies {
         let (name, own) = id.split_once(':').ok_or(Error::NotFound)?;
         self.dir_of(name)?;
         Ok(self.as_here(name, self.albums_in(name).get(own)?))
+    }
+
+    // ---- albums that are changed here ----
+
+    /// The libraries whose albums `device` may change: it keeps the copy up
+    /// to date, or what it uploads belongs to that library.
+    pub fn of_device(&self, device: &str) -> HashSet<String> {
+        let sender = plain_name(device);
+        let is_of = |n: &Note| n.device == device || n.senders.contains(&sender);
+        self.names().into_iter().filter(|n| self.note(&self.dir.join(n)).is_some_and(|n| is_of(&n))).collect()
+    }
+
+    /// The library of the uploads in the folder of this `sender`.
+    pub(super) fn library_of(&self, sender: &str) -> Option<String> {
+        self.senders().remove(sender)
+    }
+
+    /// The copy and the name of the file of an album, if someone keeps the
+    /// copy up to date.
+    fn kept<'a>(&self, id: &'a str) -> Result<(&'a str, &'a str, PathBuf)> {
+        let (name, own) = id.split_once(':').ok_or(Error::NotFound)?;
+        let dir = self.dir_of(name)?;
+        self.note(&dir).ok_or(Error::NotFound)?;
+        Ok((name, own, dir))
+    }
+
+    fn before(&self, dir: &Path, own: &str) -> Option<Before> {
+        serde_json::from_slice(&fs::read(changed_file(dir, own)).ok()?).ok()
+    }
+
+    /// Whether `file` is an album that was changed here, and its owner's
+    /// computer has not seen that.
+    fn is_changed(&self, dir: &Path, file: &str) -> bool {
+        is_album(file) && fs::symlink_metadata(changed_file(dir, own_id(file))).is_ok()
+    }
+
+    /// Remember what the owner's computer has of an album, before it changes
+    /// here for the first time.
+    fn remember(&self, dir: &Path, own: &str, device: &str) -> Result<()> {
+        let before = match self.before(dir, own) {
+            Some(b) if b.device == device => return Ok(()),
+            Some(b) => b.before,
+            None => text_of(&album_file(dir, own))?,
+        };
+        let b = Before { format: FORMAT, before, device: device.into() };
+        Ok((self.write)(&changed_file(dir, own), &serde_json::to_vec(&b).unwrap_or_default())?)
+    }
+
+    /// Nothing is to be remembered if the album is as it was.
+    fn settled(&self, dir: &Path, own: &str) {
+        let now = text_of(&album_file(dir, own)).ok();
+        if self.before(dir, own).is_some_and(|b| now == Some(b.before)) {
+            forget(dir, own);
+        }
+    }
+
+    /// Change an album of a copy; as [`Albums::edit`].
+    pub(super) fn edit(
+        &self,
+        id: &str,
+        device: &str,
+        expected: Option<i64>,
+        f: impl FnOnce(&mut Album) -> Result<()>,
+    ) -> Result<Stored> {
+        let _one = self.changing.lock().unwrap();
+        let (name, own, dir) = self.kept(id)?;
+        let albums = self.albums_in(name);
+        albums.get(own)?;
+        self.remember(&dir, own, device)?;
+        let done = albums.edit(own, expected, |a| {
+            let untitled = a.title.is_empty();
+            self.to_here(name, own, a);
+            f(a)?;
+            self.to_own(name, a);
+            if untitled && a.title == own {
+                a.title.clear();
+            }
+            Ok(())
+        });
+        self.settled(&dir, own);
+        Ok(self.as_here(name, done?))
+    }
+
+    /// A new album in the copy `name`.
+    pub(super) fn create(&self, name: &str, device: &str, mut a: Album) -> Result<Stored> {
+        let _one = self.changing.lock().unwrap();
+        let dir = self.dir_of(name)?;
+        self.note(&dir).ok_or(Error::NotFound)?;
+        self.to_own(name, &mut a);
+        let new = self.albums_in(name).create(a)?;
+        // (One with its name may have been deleted here.)
+        let before = self.before(&dir, &new.id).and_then(|b| b.before);
+        let b = Before { format: FORMAT, before, device: device.into() };
+        (self.write)(&changed_file(&dir, &new.id), &serde_json::to_vec(&b).unwrap_or_default())?;
+        Ok(self.as_here(name, new))
+    }
+
+    /// Delete an album of a copy: its file goes to the trash.
+    pub(super) fn delete(&self, id: &str, device: &str, expected: Option<i64>) -> Result<()> {
+        let _one = self.changing.lock().unwrap();
+        let (name, own, dir) = self.kept(id)?;
+        // (Also one that cannot be read.)
+        let version = match self.albums_in(name).get(own) {
+            Err(Error::NotFound) => return Err(Error::NotFound),
+            r => r.ok().map(|a| a.version),
+        };
+        if expected.is_some_and(|e| version.is_some_and(|v| v != e)) {
+            return Err(Error::Conflict);
+        }
+        self.remember(&dir, own, device)?;
+        let done = self.discard(name, &dir, &format!("{ALBUMS}/{own}.toml"));
+        self.settled(&dir, own);
+        Ok(done?)
+    }
+
+    /// How many albums of a copy its owner's computer has yet to see.
+    pub(super) fn changed_count(&self, name: &str) -> usize {
+        fs::read_dir(self.dir.join(name).join(CHANGED)).map_or(0, |d| d.flatten().count())
+    }
+
+    /// The albums of a copy that were changed here since its owner's
+    /// computer saw them.
+    pub fn changed(&self, name: &str) -> Result<Vec<Changed>> {
+        let _one = self.changing.lock().unwrap();
+        let dir = self.dir_of(name)?;
+        let files = fs::read_dir(dir.join(CHANGED)).into_iter().flatten().flatten();
+        let names = files.filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".json")?.to_string()));
+        let mut out = Vec::new();
+        for album in names {
+            // Unreadable: as if it were new; then both versions are kept.
+            let b = self.before(&dir, &album);
+            let (before, device) = b.map_or((None, String::new()), |b| (b.before, b.device));
+            let path = album_file(&dir, &album);
+            let time = fs::metadata(&path).and_then(|m| m.modified()).ok();
+            let modified = time.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok());
+            let modified = modified.map_or_else(system::now, |d| d.as_secs() as i64);
+            out.push(Changed { now: text_of(&path)?, album, before, modified, device });
+        }
+        out.sort_by(|a, b| a.album.cmp(&b.album));
+        Ok(out)
+    }
+
+    /// The owner's computer has seen a change: what it saw is what both have.
+    pub fn seen(&self, name: &str, s: &Seen) -> std::result::Result<(), CopyError> {
+        let _one = self.changing.lock().unwrap();
+        let (dir, _) = self.own(name, &s.id)?;
+        let file = format!("{ALBUMS}/{}.toml", s.album);
+        // (Nothing to say if there is nothing to be seen.)
+        let Some(b) = self.before(&dir, &s.album).filter(|_| is_album(&file)) else {
+            if self.is_changed(&dir, &file) {
+                forget(&dir, &s.album);
+            }
+            return Ok(());
+        };
+        let b = Before { before: s.now.clone(), ..b };
+        let data = serde_json::to_vec(&b).unwrap_or_default();
+        (self.write)(&changed_file(&dir, &s.album), &data)?;
+        // Changed again meanwhile: that is still to be seen.
+        self.settled(&dir, &s.album);
+        Ok(())
+    }
+}
+
+/// The paths in an album by those that `f` makes of them.
+fn with_paths(a: &mut Album, f: impl Fn(&str) -> String) {
+    a.folder = a.folder.as_deref().map(&f);
+    a.left_out.iter_mut().for_each(|p| *p = f(p));
+    a.photos.iter_mut().for_each(|e| e.file = f(&e.file));
+}
+
+fn album_file(dir: &Path, own: &str) -> PathBuf {
+    dir.join(ALBUMS).join(format!("{own}.toml"))
+}
+
+/// Where it is noted that an album was changed here.
+fn changed_file(dir: &Path, own: &str) -> PathBuf {
+    dir.join(CHANGED).join(format!("{own}.json"))
+}
+
+fn forget(dir: &Path, own: &str) {
+    if let Err(e) = fs::remove_file(changed_file(dir, own)) {
+        tracing::warn!("photos: {}: {e}", changed_file(dir, own).display());
+    }
+    // The folder goes with the last one.
+    let _ = fs::remove_dir(dir.join(CHANGED));
+}
+
+/// The name of an album's file `Albums/<name>.toml`.
+fn own_id(file: &str) -> &str {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    name.strip_suffix(".toml").unwrap_or(name)
+}
+
+/// The text of a file, if there is one.
+fn text_of(path: &Path) -> std::io::Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
@@ -896,5 +1164,89 @@ mod tests {
         );
         assert!(c.album("ben:x").is_err() && c.album("anna:../x").is_err() && c.album(".trash:x").is_err());
         assert!(c.has("Libraries/anna/Sea/a.jpg") && !c.has("Uploads/a.jpg"));
+    }
+
+    /// An album of a copy is changed here: what the owner's computer had is
+    /// kept until it has seen what became of it.
+    #[test]
+    fn albums_changed_here() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Copies::open(d.path(), "Libraries", write);
+        c.claim("anna", ID, "Laptop", false).unwrap();
+        c.claim("ben", "another computer", "Other", false).unwrap();
+        c.give("Phone", Some("anna")).unwrap();
+        // Whose device may change what: a phone's is that of its uploads.
+        let of = |d: &str| c.of_device(d).into_iter().collect::<Vec<_>>().join(" ");
+        assert_eq!([of("Laptop"), of("Phone"), of("Other"), of("Tablet")], ["anna", "anna", "ben", ""]);
+
+        let text =
+            "format = 1\nfolder = \"Sea\"\n\n[[photos]]\nfile = \"Sea/a.jpg\"\n\n[[photos]]\nfile = \"Sea/b.jpg\"\n";
+        put(&c, "anna", "Albums/Summer.toml", text.as_bytes(), 100);
+        assert_eq!(c.changed("anna").unwrap(), []);
+        let first = c.album("anna:Summer").unwrap();
+        // Nothing that counts: nothing to be seen.
+        c.edit("anna:Summer", "Phone", None, |_| Ok(())).unwrap();
+        assert!(c.edit("anna:Summer", "Phone", None, |a| a.arrange(&[7])).is_err());
+        assert!(matches!(c.edit("anna:Summer", "Phone", Some(1), |_| Ok(())), Err(Error::Conflict)));
+        assert_eq!((c.changed("anna").unwrap(), c.changed_count("anna")), (vec![], 0));
+        // The paths are those of the library, and those here.
+        let a = c.edit("anna:Summer", "Phone", Some(first.version), |a| a.arrange(&[1])).unwrap();
+        assert_eq!(
+            (a.id.as_str(), a.title(), a.album.left_out.as_slice()),
+            ("anna:Summer", "Summer", &["Libraries/anna/Sea/a.jpg".to_string()][..])
+        );
+        let all = c.changed("anna").unwrap();
+        assert_eq!((all.len(), all[0].album.as_str(), all[0].device.as_str()), (1, "Summer", "Phone"));
+        assert_eq!(all[0].before.as_deref(), Some(text));
+        let now = all[0].now.clone().unwrap();
+        assert!(now.contains("left_out = [\"Sea/a.jpg\"]") && now.contains("file = \"Sea/b.jpg\""), "{now}");
+        assert!(now.contains("title = \"\"") && now.contains("folder = \"Sea\""), "{now}");
+        assert_eq!(names(&c, "anna"), ["Albums/Summer.toml"], "what is kept beside it is no part of the copy");
+
+        // The computer does not replace what it has not seen.
+        let mut u = c.upload("anna", ID, "Albums/Summer.toml", None).unwrap();
+        u.write(text.as_bytes()).unwrap();
+        let r = c.place(u, "anna", ID, "Albums/Summer.toml", &system::sha256_hex(text.as_bytes()), 1);
+        assert!(matches!(r, Err(FileError::Copy(CopyError::Changed(_)))));
+        let remove = Changes { id: ID.into(), remove: vec!["Albums/Summer.toml".into()], ..Default::default() };
+        assert_eq!(c.change("anna", &remove).unwrap()[0].file, "Albums/Summer.toml");
+        // It has seen that, but it was changed again meanwhile; then this, too.
+        c.edit("anna:Summer", "Laptop", None, |a| a.rename("Sea")).unwrap();
+        let seen = |now: Option<String>| Seen { id: ID.into(), album: "Summer".into(), now };
+        assert!(c.seen("anna", &Seen { id: "another computer".into(), ..seen(None) }).is_err());
+        c.seen("anna", &seen(Some(now.clone()))).unwrap();
+        let all = c.changed("anna").unwrap();
+        assert_eq!((all[0].before.as_ref(), all[0].device.as_str()), (Some(&now), "Laptop"));
+        c.seen("anna", &seen(all[0].now.clone())).unwrap();
+        c.seen("anna", &seen(None)).unwrap();
+        assert_eq!(c.changed("anna").unwrap(), []);
+        assert!(!d.path().join("Libraries/anna").join(CHANGED).exists());
+
+        // New, also with a photo that is on its way to the library.
+        let entry = |f: &str| prmp_photos::album::Entry { file: f.into(), ..Default::default() };
+        let photos = vec![entry("Libraries/anna/Sea/a.jpg"), entry("Uploads/Phone/2026-07/x.jpg")];
+        let new = c.create("anna", "Phone", Album::new("Trip", None, photos)).unwrap();
+        assert_eq!(new.id, "anna:Trip");
+        let all = c.changed("anna").unwrap();
+        let now = all[0].now.as_deref().unwrap();
+        assert!(
+            all[0].before.is_none() && now.contains("\"Sea/a.jpg\"") && now.contains("\"Uploads/Phone/2026-07/x.jpg\"")
+        );
+        assert!(c.create("ben x", "Phone", Album::new("Trip", None, vec![])).is_err());
+        // Deleted before it was seen: it never was. Deleted after it: that is to be seen.
+        c.delete("anna:Trip", "Phone", None).unwrap();
+        assert_eq!(c.changed("anna").unwrap(), []);
+        assert!(matches!(c.delete("anna:Summer", "Phone", Some(1)), Err(Error::Conflict)));
+        c.delete("anna:Summer", "Phone", None).unwrap();
+        assert!(matches!(c.delete("anna:Summer", "Phone", None), Err(Error::NotFound)));
+        let all = c.changed("anna").unwrap();
+        assert!(all.len() == 1 && all[0].before.is_some() && all[0].now.is_none());
+        let day = d.path().join("Libraries/.trash/anna").join(system::local_date(system::now()));
+        assert!(day.join("Albums/Summer.toml").is_file() && day.join("Albums/Trip.toml").is_file());
+        // Another one by its name instead: a change of it.
+        c.create("anna", "Phone", Album::new("Summer", None, vec![])).unwrap();
+        assert!(c.changed("anna").unwrap()[0].before.is_some());
+        c.end("anna", ID).unwrap();
+        assert_eq!(c.list().len(), 1);
     }
 }

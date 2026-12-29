@@ -15,7 +15,7 @@ Der Reiter **Ordner** zeigt die Bibliothek, wie sie ist, Ordner für Ordner.
 Neue Fotos in der Bibliothek erscheinen nach kurzer Zeit von selbst. **Nach neuen Fotos suchen** im Menü (⋮) des Reiters Fotos sucht sofort.
 
 ## Alben
-Der Reiter **Alben** enthält alle Alben. Die **Für alle** werden hier angelegt und geändert; **+** legt ein neues an, das noch leer ist. **Alben von** jemandem kommen aus der Bibliothek auf dem Computer dieser Person und werden dort geändert. Hier kannst du sie ansehen und auf dem Fernseher zeigen.
+Der Reiter **Alben** enthält alle Alben. **+** legt ein neues an, das noch leer ist. Die **Für alle** können alle ändern. **Alben von** jemandem gehören dieser Person: Du kannst sie ansehen und auf dem Fernseher zeigen. Sobald die App weiß, welche Bibliothek deine ist, stehen deine eigenen dort als **Meine Alben**, und du kannst sie auf diesem Gerät ändern: siehe [Woher Fotos kommen](photo-libraries).
 - Die Schaltfläche mit dem Fernseher zeigt das Album auf dem Fernseher. Im Menü (⋮) steht auch **In zufälliger Reihenfolge zeigen**.
 - Die Schaltfläche daneben fügt Fotos hinzu: Öffne einen Ordner, tippe auf die Fotos und dann auf **Hinzufügen**, oder füge den ganzen Ordner hinzu.
 - **Sortieren** im Menü zeigt die Fotos als Liste. Ziehe sie am Griff, oder verschiebe ein Foto über sein Menü an den Anfang oder ans Ende.
@@ -57,7 +57,7 @@ Neue Fotos eines Smartphones oder Tablets können von selbst an den Player gehen
 - **Ordner auf diesem Gerät**: anfangs die der Kamera. Du kannst andere wählen, zum Beispiel für Bilder aus einem Messenger.
 - **Ab wann**: *Ab heute* lässt die älteren Fotos weg, *Alle vorhandenen* lädt auch sie hoch. Das kann mehrere Stunden dauern. Schneller geht es mit **Jetzt hochladen**, wenn die App dabei geöffnet bleibt.
 - **Nur im WLAN** gilt für das Hochladen im Hintergrund. **Jetzt hochladen** nutzt das Netz, das gerade da ist.
-- **In wessen Bibliothek**: Steht hier dein Name, holt dein Computer die Fotos in deine Bibliothek (siehe [Woher Fotos kommen](photo-libraries)).
+- **In wessen Bibliothek**: Steht hier dein Name, holt dein Computer die Fotos in deine Bibliothek, und du kannst deine Alben auf diesem Gerät ändern (siehe [Woher Fotos kommen](photo-libraries)).
 - Bei mehreren Playern wählt **An welchen Player** einen aus.
 
 Die App lädt kurz nach dem Fotografieren hoch, wenn der Player erreichbar ist. Unterwegs wartet sie und versucht es später wieder. Wann genau Apps im Hintergrund arbeiten dürfen, entscheidet Android. Ist der Energiesparmodus an, können ein paar Stunden vergehen.

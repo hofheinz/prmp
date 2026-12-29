@@ -12,9 +12,18 @@ The **tutorials** show each way step by step: **Tutorials** in the menu (⋮) of
 - **From the player to the TV and this app**: everything that has been copied can be shown, at any time.
 
 ## What you can do in this app
-- **Albums of …** come from somebody’s library. You can look at them and show them on the TV. They are changed on the computer they come from. The change is here a moment later.
-- **For everyone** has the player’s own albums. Everyone can make and change them here, with photos of several people in them.
+- **My albums** are those of your library. You can make, change and delete them here as well as on your computer.
+- **For everyone** has the player’s own albums. Everyone can make and change them, with photos of several people in them.
+- **Albums of …** belong to others. You can look at them and show them on the TV.
 - In **Folders**, the copies are in the folder **Libraries**, one for each person.
+
+## Your albums on this device
+The app has to know which library is yours. Choose your name under **Into whose library** in **Upload from this device** (menu ⋮ of the Photos tab); uploading itself can stay off. Or open one of your albums and tap **This is my library**. Do this only on your own phone or tablet. On one that several people use, make albums for everyone.
+
+- **+** then asks whether the new album is to be yours or for everyone. An album of yours can have only photos of your library, and those this device has uploaded.
+- What you change here is on the TV at once. Your computer takes it over as soon as it is on and at home. Until then, **How photos get here** says for how many albums that is still to come.
+- If you change an album here and also on the computer before it has taken over the change, nothing is lost. There are then two albums: the one from the computer, and one with the name of this device behind its title. Delete the one you do not need.
+- The photos themselves, and the folders they are in, are changed only on the computer.
 
 ## Setting up your library
 - Install prmp Photos on your computer. It is for Linux with the KDE desktop and comes with each release of prmp: see **github.com/hofheinz/prmp**, document **docs/DESKTOP.md**.

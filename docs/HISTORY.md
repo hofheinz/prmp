@@ -117,6 +117,7 @@ other document. A new version's record goes before the last chapter.
 - [1.3.0](#130-a-photo-library-on-everyones-own-computer) A photo library on everyone's own computer
 - [1.3.1](#131-the-sidebar-stays-where-it-is) The sidebar stays where it is
 - [1.4.0](#140-photos-from-phones-and-tutorials) Photos from phones, and tutorials
+- [1.5.0](#150-ones-own-albums-in-the-app-too) One's own albums, in the app too
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -6190,6 +6191,47 @@ app's screen was looked at; it is now sent before anything else.
 
 *Not tried*: real phones, their hotspots and hotel networks; Plasma with ufw switched on
 (the profile and the command were tried without it).
+
+## 1.5.0 One's own albums, in the app too
+
+*Why*: the third and last step of the way of the photos agreed in 1.3.0. The albums of a
+library could be changed on its computer only. On the sofa one has the phone in hand, and
+the computer is asleep.
+
+*Changed* (DESIGN §8.23):
+
+- **The app can make, change and delete albums of one's own library.** It has to know
+  whose device it is. That is the choice there was already for uploads ("Into whose
+  library"); it can also be made in one of the albums ("This is my library"), and does not
+  need the uploads to be on. "My albums" are then the first in the tab, and a new album is
+  one's own or for everyone.
+- **The laptop takes the changes over** and then has them in its own files. If an album
+  was changed on both sides since they last met, there are two afterwards.
+- **An album of a library has only photos of that library.** The app offers one's own
+  albums only for such photos.
+- **Buttons for the slideshow on the computer**: previous, pause, next, random order and
+  end, when the pointer moves. Until now only keys ended it, and the line that says so is
+  gone after a few seconds.
+- The interface: `changeable` with each album, `library` for a new one, `changed` and
+  `yours` with the libraries, `/photos/libraries/{name}/albums`. An app or a laptop of 1.4
+  goes on working: the app shows the albums as before, and what the laptop does not know
+  is refused instead of overwritten.
+
+*Considered*:
+
+- **A list of the changes made in the app** (photo 3 goes to place 1), to be repeated on the
+  laptop. Two such lists can be put together even if both sides changed the album, but the
+  result can be one that nobody wanted, and each change needs a rule for every other. Two
+  versions of a file and a person who looks at them need none.
+- **The later one wins**: no question and no second album, but an evening's work can be
+  gone without a word.
+- **Albums that live on the player only**, with the laptop as a mere window to them: then
+  they would not be there on a trip, nor in the backup of the library.
+- **Asking each device for its owner's name at the first start**: most devices in a
+  household never touch an album, and the question means nothing to someone who has just
+  begun.
+
+*Not tried*: with real phones, and with a laptop that was away for days.
 
 ## The configuration file's format, version by version
 

@@ -97,7 +97,9 @@ below. Apps branch on `error`; `message` is English and may change.
 | `not_in_wikidata`, `no_picture` | 404 | A download found nothing |
 | `empty_queue`, `tv_in_use`, `last_admin`, `busy`, `recording`, `ambiguous`, `no_source`, `no_address` | 409 | Conflicts: nothing to play; the TV shows another input; the last admin device; a scan or guide update already running, or a recording that needs the tuner; a recording still running; several artists of that name; no guide address; the player has no address in the network that a device could pair with |
 | `old_app` | 410 | Everything under `/api/v1`, the interface until 0.8.58: the app is too old |
+| `library_album`, `not_in_library` | 409 | The album belongs to somebody else's photo library; a photo is not of the library the album belongs to |
 | `version_conflict` | 412 | `If-Match` names an older version of a playlist or photo album |
+| `album_changed` | 423 | The file of an album was changed on the player, and its computer has not seen that yet |
 | `too_large` | 413 | The body is larger than allowed |
 | `rate_limited` | 429 | Too many failures from this address |
 | `internal` | 500 | A fault in the player (see its log) |
@@ -516,10 +518,14 @@ turned or cropped here: `rotate` and `crop` are set aside, and given as 0 and
 null), or `missing` (not in the library; `width`, `height`, `taken` and
 `version` are null).
 
-A summary of an album is `{id, library, title, version, modified, photos,
-missing, changed, folder, new, cover}`: `library` is the name of the copied
-library it belongs to, or null for one of the player's own; one with a
-`library` is changed by its owner only (else 409 `library_album`). `photos`
+A summary of an album is `{id, library, changeable, title, version, modified,
+photos, missing, changed, folder, new, cover}`: `library` is the name of the
+copied library it belongs to, or null for one of the player's own. One with a
+`library` is changed by its owner's devices only: the computer the copy comes
+from, and each device whose [uploads belong to it](#copies-of-libraries);
+`changeable` says whether the device that asks may (else 409 `library_album`).
+Such an album has only photos of that library, and those that wait for it in the
+folder for uploads (else 409 `not_in_library`). `photos`
 counts all of them, `missing` and `changed` those in that state; `folder` is
 the folder it was made from (or null), `new` how many photos of that folder
 it does not know; `cover` is the first photo of it that is there, or null.
@@ -536,7 +542,7 @@ Changing an album takes `If-Match` with its `version`, as
 | `GET /photos/new` | — | `{photos: [photo], days}`: those taken in during the last `days`, wherever they are now, each with `came` (Unix seconds): what came together latest first, and in it the photos taken last |
 | `GET /photos/image` | `file`, `size` (240, 480, 1080, 2160 or 3840: the longer edge), `rotate`, `crop` (four numbers with commas), `version` (a client's own mark for its cache) | A JPEG picture; 404 `not_found`, 422 `unreadable` |
 | `GET /photos/albums` | — | `{albums: [summary]}`: the player's own by title, then those of each copied library |
-| `POST /photos/albums` | `{title, files?, folder?}`: with these photos, or all of a folder and the folders in it | Summary. Event `photos` |
+| `POST /photos/albums` | `{title, files?, folder?, library?}`: with these photos, or all of a folder and the folders in it; in this copied library, or for everyone | Summary. Event `photos` |
 | `GET /photos/albums/{id}` | — | `{album: summary, photos: [photo], new: [photo]}` |
 | `PUT /photos/albums/{id}` | Any of `title`, `skip_new: true` (the photos new in its folder are not wanted); `If-Match` | Summary |
 | `DELETE /photos/albums/{id}` | `If-Match` | `{"ok": true}`. The photos stay |
@@ -562,13 +568,22 @@ change it (else 409 `library_taken`); any paired device may read it.
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /photos/libraries` | — | `{libraries: [{name, device, complete, folder, photos, albums}], free}`: `device` is the one that keeps it up to date, `complete` when it was last the same as its library (Unix seconds; 0: not yet), `folder` its path in the player's library, `free` the bytes free on the disk |
+| `GET /photos/libraries` | — | `{libraries: [{name, device, complete, folder, photos, albums, changed, yours}], free}`: `device` is the one that keeps it up to date, `complete` when it was last the same as its library (Unix seconds; 0: not yet), `folder` its path in the player's library, `changed` how many of its albums were changed here and not yet seen by that computer, `yours`: the device that asks may change its albums; `free` the bytes free on the disk |
 | `PUT /photos/libraries/{name}` | `{id, take_over?}` | `{name, device, complete, folder}`. Begins a copy or goes on with one. The copy this `id` has under another name gets this one. `take_over`: also one with another `id`: the same person has a new computer |
 | `DELETE /photos/libraries/{name}` | `id` | `{"ok": true}`. Ends the copy; its files go to the trash |
 | `GET /photos/libraries/{name}/files` | — | `{files: [[path, bytes, modified]]}`, `modified` in Unix seconds |
 | `PUT /photos/libraries/{name}/files` | `{id, moves?: [{from, to, fingerprint}], remove?: [file], forget?: [folder], complete?}` | `{refused: [{file, why}]}`: with those something was not possible. A file is moved if it has this fingerprint and nothing is at its new place. `remove`: into the trash, where it stays for 30 days. `forget`: folders deleted for good, also from the trash. `complete`: the copy is the same as the library now |
 | `GET /photos/libraries/{name}/file` | `file` | The file as it is |
-| `PUT /photos/libraries/{name}/file` | `id`, `file`, `sha256`, `modified` (Unix seconds); body: the file | `{"ok": true}`. What was at its place goes to the trash. 400 if the body has another SHA-256, 413 `too_large`, 422 `unreadable` for what belongs to no library, 507 `disk_full` |
+| `PUT /photos/libraries/{name}/file` | `id`, `file`, `sha256`, `modified` (Unix seconds); body: the file | `{"ok": true}`. What was at its place goes to the trash. 400 if the body has another SHA-256, 413 `too_large`, 422 `unreadable` for what belongs to no library, 507 `disk_full`, 423 `album_changed` for an album that was changed here and that the computer has not seen |
+
+**Albums that were changed here.** The player keeps what the owner's computer
+had last of such an album until that has seen the change. Until then a request to
+replace or remove the file is refused.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /photos/libraries/{name}/albums` | — | `{albums: [{album, before, now, modified, device}]}`: `album` is the name of the file without `.toml`, `before` its text as the computer had it last (null: it is new), `now` its text now (null: it was deleted), `modified` when it was changed (Unix seconds) and `device` who changed it last |
+| `PUT /photos/libraries/{name}/albums` | `{id, album, now}` | `{"ok": true}`. The computer has seen this text (null: that the album was deleted), whatever it made of it. If the album was changed again meanwhile, that is still to be seen |
 
 **What phones upload** waits in the folder for uploads until its owner's
 computer has it. Each device has a folder there, and is a *sender*, that
@@ -612,7 +627,7 @@ when the service begins anew.
 | `DELETE /library/receive` | — | `{"ok": true}`. Closes it; the next one has another key |
 
 `copy` is `{state, files, bytes, file, sent, last, folder, question, error,
-problems: [{file, why}]}`. `state`: `off` (no library, no player, or not to be
+problems: [{file, why}], both: [{title, other}]}`. `state`: `off` (no library, no player, or not to be
 copied), `away` (the player does not answer), `comparing`, `copying`, `fetching`
 (files come back), `receiving` (what phones left on the player comes into the
 library), `waiting` (for the answer to `question`), `failed` (`error`: `{code,
@@ -620,6 +635,8 @@ message}`; tried again after ten minutes), `done`. `files` and `bytes` are still
 go, `file` is on its way with `sent` bytes gone, `last` when the copy was last
 complete (Unix seconds; 0: never), `folder` its path in the player's library. `question` is `{kind: "gone", files, of}` (so many files of the library
 are gone at once) or `{kind: "taken", name}` (another computer's copy has this name).
+`both` lists the albums that were changed here and on the player since the service
+began: `title` is the album here, `other` the one with the player's version.
 
 Its events, on `GET /events`: `status` first and whenever a client was too slow,
 `photos` as from the player, `library` (its settings changed: ask again),

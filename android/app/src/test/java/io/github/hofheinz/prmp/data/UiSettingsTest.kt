@@ -2,6 +2,7 @@ package io.github.hofheinz.prmp.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Settings stored by older app versions are brought up to date. */
@@ -103,6 +104,7 @@ class UiSettingsTest {
         migrate(p)
         assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW"), p.map)
         assertFalse(UiPrefs().photosExplained)
+        assertTrue(UiPrefs().askWhose)
     }
 
     @Test

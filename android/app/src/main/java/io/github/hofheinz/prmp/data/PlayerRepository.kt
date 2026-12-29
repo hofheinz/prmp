@@ -11,6 +11,7 @@ import io.github.hofheinz.prmp.api.InfoSettings
 import io.github.hofheinz.prmp.api.OnlineItem
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PhotoScan
+import io.github.hofheinz.prmp.api.PhotoLibrary
 import io.github.hofheinz.prmp.api.PhotosInfo
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
@@ -77,12 +78,13 @@ private val ERRORS = mapOf(
     "disk_full" to R.string.error_disk_full,
     "unreadable" to R.string.error_photo_unreadable,
     "library_album" to R.string.error_library_album,
+    "not_in_library" to R.string.error_not_in_library,
 )
 
 /** Which of the two is too old for the other ([PlayerRepository.outdated]). */
 enum class Outdated { PLAYER, APP }
 
-/** What changed of the photos: [what] library, albums or settings (null: possibly all); [album]: which one, null: any. */
+/** What changed of the photos: [what] library, albums, senders or settings (null: possibly all); [album]: which one, null: any. */
 data class PhotosChange(val what: String? = null, val album: String? = null)
 
 /** State of the event WebSocket to the player ([PlayerRepository.connection]). */
@@ -331,6 +333,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /** The slideshow's settings, and what the photo library has. */
     val photos: Loader<PhotosInfo> = keep { photos() }
+
+    /** The copies of the photo libraries on people's computers; gone: the player takes none. */
+    val photoLibraries: Loader<List<PhotoLibrary>> = keep { photoLibraries() }
 
     private var users = 0
     private var connectJob: Job? = null
@@ -643,6 +648,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 }
                 _photosChanged.tryEmit(PhotosChange(what.takeIf { it != "scan" }, obj["album"]?.jsonPrimitive?.contentOrNull))
                 if (photos.used) photos.load()
+                if (photoLibraries.used && what != "settings") photoLibraries.load()
             }
             "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }

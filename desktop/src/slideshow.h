@@ -10,6 +10,7 @@
 #include <QVariantAnimation>
 #include <QWidget>
 
+class QToolButton;
 class Player;
 class Thumbs;
 
@@ -39,6 +40,11 @@ private:
     /// Go on to the photo wanted, as soon as it is there.
     void come();
     void pause();
+    /// In random order, or as they are in the album; from the one shown on.
+    void shuffle(bool on);
+    /// The pointer and the buttons, for a while.
+    void showControls();
+    void placeControls();
     void draw(QPainter &p, const Photo &photo, const QPixmap &picture, double opacity);
     void stayAwake(bool on);
 
@@ -61,6 +67,8 @@ private:
     QTimer m_turn;
     QTimer m_quiet;
     QTimer m_hint;
+    QWidget *m_controls;
+    QToolButton *m_pause;
     bool m_paused = false;
     uint m_awake = 0;
 };

@@ -153,6 +153,7 @@ private:
     void fromPhone();
     /// Whether photos of a phone that wait on the player are the user's.
     void updateSenders();
+    void updateBoth();
     /// The tutorials beside the photos; `id`: right one of them.
     void teach(const QString &id = {});
     /// Show where something is, for a tutorial: a part of the sidebar (see
@@ -186,6 +187,8 @@ private:
     KMessageWidget *m_question;
     /// Whose photos those of a phone are.
     KMessageWidget *m_whose;
+    /// Of which album there are two versions now.
+    KMessageWidget *m_both;
     /// The one asked about.
     QString m_sender;
     KMessageWidget *m_fresh;

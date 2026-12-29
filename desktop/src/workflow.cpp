@@ -194,7 +194,7 @@ QList<QWidget *> daily()
         point(u"folder-image"_s,
               i18nc("@info",
                     "<b>Arrange them, if you like</b><ul><li>Folders: drag photos onto a folder at the left, and they move there. A right click makes new folders, renames them, or moves them to the trash. You can do the same in the file manager or another photo program: prmp Photos notices.</li>"
-                    "<li>Albums: drag photos onto “My albums” at the left. An album is a list of photos in the order you choose, with captions and crops. The photos stay in their folders, unchanged, and one photo can be in several albums.</li></ul>")),
+                    "<li>Albums: drag photos onto “My albums” at the left. An album is a list of photos in the order you choose, with captions and crops. The photos stay in their folders, unchanged, and one photo can be in several albums. In the prmp app on your phone you can change your albums, too. This computer takes that over as soon as it is on.</li></ul>")),
         point(u"video-television"_s,
               i18nc("@info",
                     "<b>Show them</b><ul><li>On the TV: open an album or a folder and press “Show on the TV”. What the player does not have yet is copied first.</li>"

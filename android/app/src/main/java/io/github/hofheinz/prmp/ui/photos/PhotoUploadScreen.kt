@@ -113,9 +113,10 @@ fun PhotoUploadScreen(onBack: () -> Unit) {
             if (s.on) {
                 PermissionHint(permission)
                 Progress(s, state, permission.access)
-                Whose(s)
-                Which(s, permission.access)
             }
+            // (Also decides which albums can be changed here.)
+            Whose(s)
+            if (s.on) Which(s, permission.access)
         }
     }
 }

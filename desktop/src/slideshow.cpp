@@ -8,9 +8,12 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QPointingDevice>
 #include <QRandomGenerator>
+#include <QToolButton>
 #include <QWheelEvent>
 
 #include <numeric>
@@ -20,8 +23,31 @@ using namespace Qt::StringLiterals;
 namespace
 {
 constexpr int Fade = 1000;
-/// The pointer goes away after this long.
-constexpr int Quiet = 2000;
+/// The pointer and the buttons go away after this long.
+constexpr int Quiet = 3000;
+
+/// The buttons over the photos, on a ground of their own.
+class Controls : public QWidget
+{
+public:
+    using QWidget::QWidget;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        auto c = palette().color(QPalette::Window);
+        c.setAlpha(230);
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        p.drawRoundedRect(rect(), 8, 8);
+    }
+    // A click beside the buttons is not one on the photo.
+    void mousePressEvent(QMouseEvent *) override
+    {
+    }
+};
 
 QDBusMessage screenSaver(const QString &method)
 {
@@ -44,12 +70,8 @@ Slideshow::Slideshow(const QString &title, const QList<Photo> &photos, int first
     setCursor(Qt::BlankCursor);
     std::iota(m_order.begin(), m_order.end(), 0);
     m_now = std::clamp<int>(first, 0, photos.size() - 1);
-    if (settings.shuffle) {
-        std::shuffle(m_order.begin(), m_order.end(), *QRandomGenerator::global());
-        m_order.swapItemsAt(0, m_order.indexOf(m_now));
-        m_now = 0;
-    }
     m_next = m_now;
+    shuffle(settings.shuffle);
     m_fade.setDuration(Fade);
     m_fade.setStartValue(0.0);
     m_fade.setEndValue(1.0);
@@ -64,8 +86,49 @@ Slideshow::Slideshow(const QString &title, const QList<Photo> &photos, int first
     m_quiet.setSingleShot(true);
     m_quiet.setInterval(Quiet);
     connect(&m_quiet, &QTimer::timeout, this, [this] {
+        if (m_controls->underMouse()) {
+            m_quiet.start();
+            return;
+        }
         setCursor(Qt::BlankCursor);
+        m_controls->hide();
+        update();
     });
+    m_controls = new Controls(this);
+    m_controls->hide();
+    auto *row = new QHBoxLayout(m_controls);
+    const auto button = [this, row](const QString &icon, const QString &text, const std::function<void()> &does) {
+        auto *b = new QToolButton;
+        b->setIcon(QIcon::fromTheme(icon));
+        b->setIconSize({32, 32});
+        b->setText(text);
+        b->setToolTip(text);
+        b->setAccessibleName(text);
+        b->setAutoRaise(true);
+        // The keys are the slideshow's.
+        b->setFocusPolicy(Qt::NoFocus);
+        connect(b, &QToolButton::clicked, this, does);
+        row->addWidget(b);
+        return b;
+    };
+    button(u"media-skip-backward"_s, i18nc("@info:tooltip photo", "Previous"), [this] {
+        step(-1);
+    });
+    m_pause = button(u"media-playback-pause"_s, i18nc("@info:tooltip slideshow", "Pause"), [this] {
+        pause();
+    });
+    button(u"media-skip-forward"_s, i18nc("@info:tooltip photo", "Next"), [this] {
+        step(1);
+    });
+    auto *random = button(u"media-playlist-shuffle"_s, i18nc("@info:tooltip", "Random order"), [] {});
+    random->setCheckable(true);
+    random->setChecked(settings.shuffle);
+    connect(random, &QToolButton::toggled, this, &Slideshow::shuffle);
+    row->addSpacing(24);
+    auto *end = button(u"window-close"_s, i18nc("@action:button", "End Slideshow"), [this] {
+        close();
+    });
+    end->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_hint.setSingleShot(true);
     m_hint.start(4000);
     connect(&m_hint, &QTimer::timeout, this, qOverload<>(&QWidget::update));
@@ -103,6 +166,20 @@ void Slideshow::step(int by)
     m_fade.stop();
     m_before = {};
     show(by);
+}
+
+void Slideshow::shuffle(bool on)
+{
+    const int now = m_order[m_now];
+    const int next = m_next < 0 ? -1 : m_order[m_next];
+    std::iota(m_order.begin(), m_order.end(), 0);
+    if (on) {
+        std::shuffle(m_order.begin(), m_order.end(), *QRandomGenerator::global());
+        // All others come after it.
+        m_order.swapItemsAt(0, m_order.indexOf(now));
+    }
+    m_now = m_order.indexOf(now);
+    m_next = next < 0 ? -1 : m_order.indexOf(next);
 }
 
 void Slideshow::come()
@@ -173,7 +250,7 @@ void Slideshow::draw(QPainter &p, const Photo &photo, const QPixmap &picture, do
         const auto r = m.boundingRect(QRect(0, 0, width() * 4 / 5, height() / 3), Qt::AlignHCenter | Qt::TextWordWrap, photo.caption);
         QRect box(0, 0, r.width() + m.height(), r.height() + m.height() / 2);
         box.moveCenter({width() / 2, 0});
-        box.moveBottom(height() - m.height());
+        box.moveBottom(m_controls->isVisible() ? m_controls->y() - m.height() / 2 : height() - m.height());
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(0, 0, 0, 140));
         p.drawRoundedRect(box, 8, 8);
@@ -198,7 +275,7 @@ void Slideshow::paintEvent(QPaintEvent *)
     }
     QStringList text;
     if (m_hint.isActive()) {
-        text.append(i18nc("@info over a slideshow", "Left and right arrow: photo before and after · Space: pause · Esc: end"));
+        text.append(i18nc("@info over a slideshow", "Left and right arrow: photo before and after · Space: pause · Esc: end · Move the pointer for buttons"));
     }
     if (m_paused) {
         text.append(i18nc("@info over a slideshow: paused, photo %1 of %2", "Paused: %1 of %2", m_now + 1, m_order.size()));
@@ -229,7 +306,29 @@ void Slideshow::pause()
         m_turn.start(1000);
     }
     stayAwake(!m_paused);
+    const auto text = m_paused ? i18nc("@info:tooltip slideshow", "Continue") : i18nc("@info:tooltip slideshow", "Pause");
+    m_pause->setIcon(QIcon::fromTheme(m_paused ? u"media-playback-start"_s : u"media-playback-pause"_s));
+    m_pause->setText(text);
+    m_pause->setToolTip(text);
+    m_pause->setAccessibleName(text);
     update();
+}
+
+void Slideshow::showControls()
+{
+    setCursor(Qt::ArrowCursor);
+    m_quiet.start();
+    if (!m_controls->isVisible()) {
+        m_controls->show();
+        placeControls();
+        update();
+    }
+}
+
+void Slideshow::placeControls()
+{
+    m_controls->adjustSize();
+    m_controls->move((width() - m_controls->width()) / 2, height() - m_controls->height() - 24);
 }
 
 void Slideshow::keyPressEvent(QKeyEvent *e)
@@ -263,6 +362,12 @@ void Slideshow::keyPressEvent(QKeyEvent *e)
 
 void Slideshow::mousePressEvent(QMouseEvent *e)
 {
+    // A finger has no pointer that could move: the first touch is for the
+    // buttons.
+    if (e->pointingDevice()->type() == QInputDevice::DeviceType::TouchScreen && !m_controls->isVisible()) {
+        showControls();
+        return;
+    }
     if (e->button() == Qt::LeftButton || e->button() == Qt::ForwardButton) {
         step(1);
     } else if (e->button() == Qt::RightButton || e->button() == Qt::BackButton) {
@@ -272,8 +377,7 @@ void Slideshow::mousePressEvent(QMouseEvent *e)
 
 void Slideshow::mouseMoveEvent(QMouseEvent *)
 {
-    setCursor(Qt::ArrowCursor);
-    m_quiet.start();
+    showControls();
 }
 
 void Slideshow::wheelEvent(QWheelEvent *e)
@@ -286,6 +390,7 @@ void Slideshow::wheelEvent(QWheelEvent *e)
 void Slideshow::resizeEvent(QResizeEvent *e)
 {
     QWidget::resizeEvent(e);
+    placeControls();
     m_whole = false;
     if (!m_picture.isNull()) {
         m_thumbs->get(m_shown, pixels());

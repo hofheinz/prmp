@@ -1732,8 +1732,9 @@ only the player has, `player_photos.rs` the slideshow.
   length, and one more question to Android's media store in the app. Neither the
   album files nor the uploads would change: an album that names a file prmp does not
   know keeps the entry and leaves it out of the show.
-- **In the app**, an album of somebody's library can be looked at and shown, not
-  changed (`PhotoAlbum.ours`). As the way of the photos is not to be guessed from what
+- **In the app**, the albums of one's own library can be changed like those for everyone,
+  those of others only looked at and shown (`PhotoAlbum.ours`; §8.23 has the rules). As
+  the way of the photos is not to be guessed from what
   one sees, the Photos tab explains it: a card until it was read once, and a page with
   a drawing (`PhotoGuide.kt`) and the state of each copy.
 - **Not built**: those videos; faces, places, stars and search; writing
@@ -1813,10 +1814,12 @@ On a trip   phone ──► laptop: library                  (copied once back h
 Anywhere    memory card ──► laptop: library
 ```
 
-- **Each library has one owner: the person's laptop.** Folders are changed there and
-  nowhere else, so two versions never have to be reconciled, which is what makes
-  syncing hard. The player holds a copy, always there for the TV and the app; phones
-  only deliver. (One laptop for each person: a second would be a second owner.)
+- **Each library has one owner: the person's laptop.** Photos and folders are changed
+  there and nowhere else, so two versions of them never have to be reconciled, which is
+  what makes syncing hard. The player holds a copy, always there for the TV and the app;
+  phones only deliver. (One laptop for each person: a second would be a second owner.)
+  Only albums can be changed at both ends, see below: small text files, of which two
+  versions can be kept.
 - **The library is ordinary folders**, by default the user's folder for pictures. prmp
   Photos, Dolphin, digiKam and others can all order it. Albums are the same small files
   as ever ([`PHOTO-ALBUMS.md`](PHOTO-ALBUMS.md)), in the folder `Albums` of the
@@ -1839,9 +1842,9 @@ Anywhere    memory card ──► laptop: library
   on the player for good, not kept in its trash.
 - **On the player** the copies are in `[photos] libraries` (`Libraries/anna/…`), a folder
   of the photo library that prmpd may write to, as it may to the one for uploads. The
-  device that made a copy is the only one that may change it. The albums of a copy are
-  read from its `Albums` folder and appear beside the player's own ones as
-  `anna:Summer 2026`. The player never writes to them.
+  device that made a copy is the only one that may change it, but for its albums. They
+  are read from its `Albums` folder and appear beside the player's own ones as
+  `anna:Summer 2026`.
 - **Albums with photos of several people** are the player's own albums, as they always
   were: every photo it has can be in them. They can be changed at home only.
 
@@ -1897,6 +1900,35 @@ on the phone, and a photo that comes both ways is there once.
 - **New**: what came in the last 30 days, from cards and phones, latest first. The
   service knows it from the list of files it has taken in, wherever they were moved since.
 
+**Albums of a library are changed on the laptop and in the app.**
+
+- **Who may**: the laptop, and each device whose uploads belong to the library (its
+  `senders`). So one statement, "this phone is Anna's", covers both, and a tablet that
+  everyone uses belongs to nobody and changes albums for everyone only. The app asks in
+  an album of a library, until someone has answered. This keeps people from changing
+  others' albums by mistake; it does not stop them, as any paired device may make the
+  statement.
+- **An album of a library has photos of that library only**, or some that wait for it in
+  the inbox; those are found by their fingerprint when they have moved. Otherwise the
+  laptop would have albums with photos it does not have.
+- **The player keeps what the laptop had.** Before the first change it puts the text of
+  the album file as it was into `Libraries/anna/.prmp-changed/<album>.json`. What was
+  changed is always told from that text and the file as it is now, never from a list of
+  changes that could go astray. As long as the note is there, the player refuses to
+  replace or remove the album file, whoever asks: a laptop with an older program can
+  destroy nothing.
+- **The laptop reconciles.** With each comparison it asks for these albums, and has three
+  texts: before, there, here. Changed on one side only: that version counts, also if it
+  was deleted. Deleted on one side and changed on the other: the changed one counts.
+  Changed on both: the laptop's stays, and the other becomes an album of its own,
+  "Summer (phone)", as only a person can say which order of photos is the better one.
+  Then it says which text it has seen; if the album has been changed again meanwhile,
+  that is the next change. The comparison does not mind where a photo is, as both sides
+  move photos.
+- It happens after photos have moved and come in, and not while a question is open. prmp
+  Photos hears of a change at once and has the laptop's service look; without a window
+  the service asks every two minutes.
+
 **Explanations.** The way of a photo has several parts on two or three devices, and
 nobody has it in mind from the start. So each program explains it in three depths, in
 the reader's words: a drawing of the way (*How prmp Photos Works*, *How photos get
@@ -1905,12 +1937,7 @@ five steps. It stays beside what it speaks of (a panel in prmp Photos, which can
 at the button it means; a bar at the bottom in the app, which leads back), and remembers
 its step. It says what to do and lets the user do it; it presses nothing itself.
 
-**Planned**:
-
-1. *A phone on a USB cable* as a place to copy from, like a memory card.
-2. *Personal albums can be changed in the app.* Album files are then the only thing
-   that changes on both sides; if one was changed on both since the last time, both
-   versions are kept.
+**Planned**: a phone on a USB cable as a place to copy from, like a memory card.
 
 ## 9. Versions
 

@@ -2224,6 +2224,7 @@ data class PhotosInfo(
     val settings: SlideshowSettings = SlideshowSettings(),
     val photos: Int = 0,
     val loose: Int = 0,
+    val uploads: String? = null,
     val unreadable: List<UnreadablePhoto> = emptyList(),
     @SerialName("unreadable_albums") val unreadableAlbums: List<UnreadablePhoto> = emptyList(),
     val scan: PhotoScan = PhotoScan(),
@@ -2251,12 +2252,14 @@ data class PhotoList(val photos: List<Photo> = emptyList())
  * [changed] those of them that are ([Photo.state]); [folder] is the folder
  * it was made from, and [new] how many photos there it does not know yet;
  * [cover] is its first photo that is there. One of a [library] belongs to
- * the person whose library that is: it is changed on their computer only.
+ * the person whose library that is: only their devices may change it, of
+ * which this is one if it is [changeable] (null: the player does not say).
  */
 @Serializable
 data class PhotoAlbum(
     val id: String,
     val library: String? = null,
+    val changeable: Boolean? = null,
     val title: String = "",
     val version: Long = 0,
     val photos: Int = 0,
@@ -2278,10 +2281,21 @@ data class PhotoAlbumDetail(val album: PhotoAlbum, val photos: List<Photo> = emp
 /**
  * The player's copy of the photo library somebody has on their computer:
  * [name] is mostly theirs, [device] the computer's; [complete] says when the
- * copy last had all of the library (Unix seconds, 0: not yet).
+ * copy last had all of the library (Unix seconds, 0: not yet). It is the
+ * [folder] on the player; [changed] of its [albums] were changed there, and
+ * the computer does not know that yet. [yours]: this device may change them.
  */
 @Serializable
-data class PhotoLibrary(val name: String, val device: String = "", val complete: Long = 0, val photos: Int = 0, val albums: Int = 0)
+data class PhotoLibrary(
+    val name: String,
+    val device: String = "",
+    val complete: Long = 0,
+    val folder: String = "",
+    val photos: Int = 0,
+    val albums: Int = 0,
+    val changed: Int = 0,
+    val yours: Boolean = false,
+)
 
 /** All copies of photo libraries (`GET /photos/libraries`). */
 @Serializable

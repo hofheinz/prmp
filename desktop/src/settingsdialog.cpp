@@ -83,10 +83,10 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
         auto *hint = plain(player->state() != Player::Ready ? i18nc("@info", "This can be set when the player can be reached.")
                                : senders.isEmpty()          ? i18nc("@info", "No device has sent photos to the player yet. The prmp app does so, with “Upload from this device”.")
                                : !own->isOnPlayer()         ? i18nc("@info", "This needs the copy of your library on the player.")
-                                                            : i18nc("@info", "What the devices ticked send to the player comes into your library."));
+                                                            : i18nc("@info", "What the devices ticked send to the player comes into your library. In the app on them you can also change your albums."));
         hint->setForegroundRole(QPalette::PlaceholderText);
         who->addWidget(hint);
-        form->addRow(i18nc("@label devices", "Photos from phones:"), who);
+        form->addRow(i18nc("@label phones and tablets", "Your devices:"), who);
     }
 
     // Those of the own library are those of the player, too, wherever this

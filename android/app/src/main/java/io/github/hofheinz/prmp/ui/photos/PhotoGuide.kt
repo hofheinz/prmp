@@ -1,6 +1,5 @@
 package io.github.hofheinz.prmp.ui.photos
 
-import android.app.Application
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,15 +38,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PhotoLibrary
 import io.github.hofheinz.prmp.app
-import io.github.hofheinz.prmp.data.Loader
 import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.components.AppBar
@@ -57,17 +53,6 @@ import io.github.hofheinz.prmp.ui.components.SectionTitle
 import io.github.hofheinz.prmp.ui.components.SettingRow
 import io.github.hofheinz.prmp.ui.dateTime
 import io.github.hofheinz.prmp.ui.plural
-
-/** The copies of photo libraries on the player, loaded again when one changes. */
-class PhotoLibrariesViewModel(application: Application) : AndroidViewModel(application) {
-    private val repo = application.app.repository
-    val libraries = Loader(repo, viewModelScope) { photoLibraries() }
-
-    init {
-        libraries.load()
-        repo.whenPhotosChange(viewModelScope, { it.what != "settings" }) { libraries.load() }
-    }
-}
 
 /** The words that lead to [PhotoGuideScreen], at the top of the albums; [onRead]: they need not be shown again. */
 @Composable
@@ -93,7 +78,6 @@ internal fun GuideCard(onRead: () -> Unit) {
 /** How photos get here: everyone's computer has their library, the player the copies. */
 @Composable
 fun PhotoGuideScreen(onBack: () -> Unit) {
-    val vm: PhotoLibrariesViewModel = viewModel()
     val repo = LocalContext.current.app.repository
     val nav = LocalNavigator.current
     val snap by repo.status.collectAsStateWithLifecycle()
@@ -105,8 +89,9 @@ fun PhotoGuideScreen(onBack: () -> Unit) {
                 Text(stringResource(R.string.tutorials))
             }
             SectionTitle(stringResource(R.string.photo_guide_here), line = true)
-            Point(stringResource(R.string.photo_guide_theirs))
+            Point(stringResource(R.string.photo_guide_mine))
             Point(stringResource(R.string.photo_guide_everyone))
+            Point(stringResource(R.string.photo_guide_theirs))
             SectionTitle(stringResource(R.string.photo_guide_phone), line = true)
             Point(stringResource(R.string.photo_guide_phone_text))
             FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -118,7 +103,7 @@ fun PhotoGuideScreen(onBack: () -> Unit) {
                 Point(stringResource(text), "${i + 1}.")
             }
             SectionTitle(stringResource(R.string.photo_libraries), line = true)
-            Libraries(vm)
+            Libraries()
         }
     }
 }
@@ -187,9 +172,11 @@ internal fun Point(text: String, mark: String = "•") {
 
 /** Whose libraries the player has copies of, and how complete they are. */
 @Composable
-private fun Libraries(vm: PhotoLibrariesViewModel) {
-    val state by vm.libraries.state.collectAsStateWithLifecycle()
-    LoadBox(state, vm.libraries::retry) { all ->
+private fun Libraries() {
+    val libraries = LocalContext.current.app.repository.photoLibraries
+    val state by libraries.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { libraries.load() }
+    LoadBox(state, libraries::retry) { all ->
         Column {
             if (all.isEmpty()) Hint(stringResource(R.string.photo_libraries_none))
             for (l in all) SettingRow(l.name, l.about())
@@ -197,9 +184,11 @@ private fun Libraries(vm: PhotoLibrariesViewModel) {
     }
 }
 
-/** "1234 photos, 5 albums", and from which computer and when. */
+/** "1234 photos, 5 albums", from which computer and when, and what that has yet to hear of. */
 @Composable
-private fun PhotoLibrary.about(): String = listOf(
+private fun PhotoLibrary.about(): String = listOfNotNull(
     listOf(plural(R.plurals.count_photos, photos), plural(R.plurals.count_albums, albums)).joinToString(", "),
     if (complete > 0) stringResource(R.string.photo_library_complete, device, dateTime(complete)) else stringResource(R.string.photo_library_begun, device),
+    if (changed > 0) plural(R.plurals.photo_library_changed, changed) else null,
+    if (yours) stringResource(R.string.photo_library_yours) else null,
 ).joinToString("\n")

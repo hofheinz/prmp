@@ -255,6 +255,86 @@ async fn photos_from_a_phone() {
     assert_eq!(files(&inbox), ["Phone/2026-07/a.jpg"]);
 }
 
+/// Albums of the library are changed on the player (in the app), here, or on
+/// both sides.
+#[tokio::test(flavor = "multi_thread")]
+async fn albums_changed_on_both_sides() {
+    let d = tempfile::tempdir().unwrap();
+    let p = player(d.path()).await;
+    let (s, lib) = computer(&d.path().join("laptop"), &p.pairing);
+    let copy = p.dir.join("Libraries/anna");
+    for (i, f) in ["a", "b", "c"].into_iter().enumerate() {
+        std::fs::create_dir_all(lib.join("Sea")).unwrap();
+        std::fs::write(lib.join(format!("Sea/{f}.jpg")), jpeg(20 + i as u32, 10)).unwrap();
+    }
+    let album = "format = 1\n\n[[photos]]\nfile = \"Sea/a.jpg\"\n\n[[photos]]\nfile = \"Sea/b.jpg\"\n";
+    for name in ["One", "Two", "Three", "Four"] {
+        put(&lib, &format!("Albums/{name}.toml"), album, 1000);
+    }
+    settle(&s).await;
+    let ph = s.photos.clone().unwrap();
+    let same = |f: &str| {
+        let of = |root: &Path| std::fs::read(root.join(f)).ok();
+        of(&lib) == of(&copy)
+    };
+    assert!(!s.has_mail().await && same("Albums/One.toml"));
+
+    // In the app: one changed, one deleted, one new; and one here.
+    p.photos.edit_album("anna:One", "Phone", None, |a| a.arrange(&[1, 0])).unwrap();
+    p.photos.delete_album("anna:Two", "Phone", None).unwrap();
+    let file = "Libraries/anna/Sea/c.jpg".to_string();
+    let entry = prmp_photos::album::Entry { file, ..Default::default() };
+    p.photos.scan();
+    let c = p.photos.copies().unwrap();
+    ph.edit_album("Three", "", None, |a| a.rename("Third")).unwrap();
+    assert!(s.has_mail().await);
+    let t = settle(&s).await;
+    assert!(t.problems.is_empty() && t.both.is_empty() && t.files == 0, "{t:?}");
+    assert_eq!(c.changed("anna").unwrap(), []);
+    let here = |id: &str| ph.album(id).map(|a| a.album.photos.iter().map(|e| e.file.clone()).collect::<Vec<_>>());
+    assert_eq!(here("One").unwrap(), ["Sea/b.jpg", "Sea/a.jpg"]);
+    assert!(here("Two").is_err() && !copy.join("Albums/Two.toml").exists());
+    assert_eq!(p.photos.album("anna:Three").unwrap().title(), "Third");
+    assert!(["One", "Three", "Four"].iter().all(|n| same(&format!("Albums/{n}.toml"))));
+
+    // On both sides: here it stays, and the other version is there, too.
+    p.photos.edit_album("anna:One", "Phone", None, |a| a.add(None, vec![entry.clone()])).unwrap();
+    ph.edit_album("One", "", None, |a| a.arrange(&[0])).unwrap();
+    // Deleted on one side, changed on the other: the change counts.
+    p.photos.delete_album("anna:Three", "Phone", None).unwrap();
+    ph.edit_album("Three", "", None, |a| a.rename("The third")).unwrap();
+    p.photos.edit_album("anna:Four", "Phone", None, |a| a.rename("The fourth")).unwrap();
+    ph.delete_album("Four", "", None).unwrap();
+    let t = settle(&s).await;
+    assert_eq!(t.both, [Both { title: "One".into(), other: "One (Phone)".into() }]);
+    let mut all: Vec<_> = ph.all_albums().0.iter().map(|a| a.title().to_string()).collect();
+    all.sort();
+    assert_eq!(all, ["One", "One (Phone)", "The fourth", "The third"]);
+    assert_eq!((here("One").unwrap().len(), here("One (Phone)").unwrap().len()), (1, 3));
+    assert_eq!(here("One (Phone)").unwrap()[2], "Sea/c.jpg");
+    assert_eq!(files(&lib), files(&copy));
+    assert!(files(&lib).iter().all(|f| same(f)));
+    assert_eq!(c.changed("anna").unwrap(), []);
+
+    // While the library seems to be empty, nothing is taken over.
+    for f in ["Albums", "Sea"] {
+        std::fs::rename(lib.join(f), d.path().join(f)).unwrap();
+    }
+    p.photos.edit_album("anna:One", "Phone", None, |a| a.rename("Again")).unwrap();
+    assert!(settle(&s).await.question.is_some());
+    assert!(!lib.join("Albums").exists() && c.changed("anna").unwrap().len() == 1);
+    for f in ["Albums", "Sea"] {
+        std::fs::rename(d.path().join(f), lib.join(f)).unwrap();
+    }
+    assert!(settle(&s).await.question.is_none());
+    assert_eq!(ph.album("One").unwrap().title(), "Again");
+    // The copy ends: what was changed there comes first.
+    p.photos.edit_album("anna:One", "Phone", None, |a| a.rename("At last")).unwrap();
+    s.change(|s| s.copying = false).unwrap();
+    settle(&s).await;
+    assert_eq!(ph.album("One").unwrap().title(), "At last");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_computer_and_another_player() {
     let d = tempfile::tempdir().unwrap();

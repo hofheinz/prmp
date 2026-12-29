@@ -751,6 +751,29 @@ void Window::fromPhone()
     m_tutorials->did(u"code"_s);
 }
 
+void Window::updateBoth()
+{
+    // One message for the last of them, as long as both are there; the others
+    // are in the album list, too.
+    const auto &all = m_own->copy().both;
+    const auto there = [this](const QString &title) {
+        return std::ranges::any_of(m_own->photos()->albums(), [&title](const Album &a) {
+            return a.title == title;
+        });
+    };
+    if (all.isEmpty() || !there(all.last().first) || !there(all.last().second)) {
+        m_both->animatedHide();
+        return;
+    }
+    const auto [title, other] = all.last();
+    const auto text = i18nc("@info %1, %2: albums", "The album “%1” was changed here and in the app. Both versions are kept: “%1” is as you left it here, “%2” is as it was in the app. Delete the one you do not need.", title, other);
+    if (text == m_both->text()) {
+        return;
+    }
+    m_both->setText(text);
+    m_both->animatedShow();
+}
+
 void Window::updateSenders()
 {
     const auto strangers = Settings::strangers();
@@ -781,7 +804,7 @@ void Window::updateSenders()
     connect(yes, &QAction::triggered, this, [this, sender = m_sender] {
         m_own->setSender(sender, true, this, [this, sender](const Answer &a) {
             if (a.ok()) {
-                say(i18nc("@info %1: a device", "The photos from “%1” come into your library now. You find them at the left under “New”.", sender), true);
+                say(i18nc("@info %1: a device", "The photos from “%1” come into your library now. You find them at the left under “New”. In the app on this device you can also change your albums.", sender), true);
             } else {
                 check(a);
             }

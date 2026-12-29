@@ -102,6 +102,7 @@ Window::Window(Player *player, Own *own, Cards *cards)
     m_question->setCloseButtonVisible(false);
     m_whose = message(KMessageWidget::Information);
     m_whose->setCloseButtonVisible(false);
+    m_both = message(KMessageWidget::Information);
     m_message = message(KMessageWidget::Information);
     m_fresh = message(KMessageWidget::Information);
     m_fresh->setCloseButtonVisible(false);
@@ -193,6 +194,7 @@ Window::Window(Player *player, Own *own, Cards *cards)
             updateActions();
             updateNotices();
             updateStatus();
+            updateBoth();
         });
         connect(p, &Player::overviewChanged, this, [this] {
             updateConnection();
@@ -211,6 +213,7 @@ Window::Window(Player *player, Own *own, Cards *cards)
     connect(own, &Own::copyChanged, this, [this] {
         updateQuestion();
         updateSenders();
+        updateBoth();
     });
     connect(player, &Player::sendersChanged, this, &Window::updateSenders);
     connect(own, &Own::failed, this, [this](const QString &why) {

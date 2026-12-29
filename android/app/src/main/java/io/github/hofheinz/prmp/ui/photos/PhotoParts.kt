@@ -31,7 +31,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,16 +53,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Photo
 import io.github.hofheinz.prmp.api.PhotoAlbum
+import io.github.hofheinz.prmp.api.PhotoLibrary
+import io.github.hofheinz.prmp.api.PhotosInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.PhotosChange
 import io.github.hofheinz.prmp.data.PlayerRepository
+import io.github.hofheinz.prmp.ui.components.ChoiceRow
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import io.github.hofheinz.prmp.ui.components.Menu
+import io.github.hofheinz.prmp.ui.components.NameDialog
 import io.github.hofheinz.prmp.ui.components.rememberMenu
 import io.github.hofheinz.prmp.ui.dateTime
 import io.github.hofheinz.prmp.ui.plural
@@ -254,6 +264,54 @@ internal fun PlayerRepository.whenPhotosChange(scope: CoroutineScope, which: (Ph
             load()
             delay(1000)
         }
+    }
+}
+
+/** The [library] of whoever uses this device; [uploads]: the folder in which photos of phones wait for the computers. */
+internal data class MyLibrary(val library: PhotoLibrary, val uploads: String?) {
+    /** Whether an album of the library can have [files]: photos of it, or on their way to it. (Whose those are, the player knows.) */
+    fun canHave(files: List<String>): Boolean = files.all { f ->
+        f.startsWith("${library.folder}/") || (uploads != null && f.startsWith("$uploads/"))
+    }
+
+    companion object {
+        fun of(libraries: List<PhotoLibrary>?, photos: PhotosInfo?): MyLibrary? =
+            libraries?.firstOrNull { it.yours }?.let { MyLibrary(it, photos?.uploads) }
+    }
+}
+
+/** The library whose albums can be changed on this device; null: nobody has said whose device it is, or there is none. */
+@Composable
+internal fun myLibrary(): MyLibrary? {
+    val repo = LocalContext.current.app.repository
+    val libraries by repo.photoLibraries.state.collectAsStateWithLifecycle()
+    val photos by repo.photos.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { repo.askMyLibrary() }
+    return remember(libraries, photos) { MyLibrary.of(libraries.value, photos.value) }
+}
+
+/** [myLibrary], asked for if that was not done before. */
+internal suspend fun PlayerRepository.askMyLibrary(): MyLibrary? {
+    if (photos.state.value.value == null) photos.refresh()
+    if (photoLibraries.state.value.value == null) photoLibraries.refresh()
+    return MyLibrary.of(photoLibraries.state.value.value, photos.state.value.value)
+}
+
+/** Whether a new album is in one's own library or for [everyone]. */
+@Composable
+internal fun ForWhom(everyone: Boolean, onPick: (Boolean) -> Unit) {
+    Column {
+        ChoiceRow(stringResource(R.string.photos_album_mine), !everyone, detail = stringResource(R.string.photos_album_mine_text)) { onPick(false) }
+        ChoiceRow(stringResource(R.string.photos_for_everyone), everyone, detail = stringResource(R.string.photos_for_everyone_text)) { onPick(true) }
+    }
+}
+
+/** Asks for the name of a new album, and with a library of one's own ([mine]) whether it is in that: then [onOk] has its name. */
+@Composable
+internal fun NewAlbumDialog(title: String, mine: MyLibrary?, initial: String = "", onDismiss: () -> Unit, onOk: (title: String, library: String?) -> Unit) {
+    var everyone by rememberSaveable { mutableStateOf(false) }
+    NameDialog(title, initial, onDismiss = onDismiss, extra = { if (mine != null) ForWhom(everyone) { everyone = it } }) {
+        onOk(it, mine?.library?.name.takeIf { !everyone })
     }
 }
 
