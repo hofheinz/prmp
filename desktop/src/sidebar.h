@@ -1,4 +1,5 @@
-// The places at the left: albums, folders of the library, memory cards.
+// The places at the left: albums and folders of the user's own library and of
+// the player's, memory cards.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include <QTreeView>
 
 class Cards;
+class Own;
 class Player;
 class Thumbs;
 
@@ -18,7 +20,7 @@ class PlacesModel : public QStandardItemModel
 
 public:
     enum Role {
-        /// A Place::Kind; -1: a memory card, -2: a heading.
+        /// A Place::Kind, or one of those below.
         KindRole = Qt::UserRole + 1,
         IdRole,
         CountRole,
@@ -27,11 +29,17 @@ public:
         CoverRole,
         FoldersRole,
         FetchedRole,
+        /// Whether it is in the user's own library.
+        OwnRole,
+        /// The folder is not copied to the player.
+        HereOnlyRole,
     };
     static constexpr int Card = -1;
     static constexpr int Heading = -2;
+    /// Where the user's own library is set up.
+    static constexpr int SetUp = -3;
 
-    PlacesModel(Player *player, QObject *parent);
+    PlacesModel(Player *player, Own *own, QObject *parent);
 
     bool hasChildren(const QModelIndex &parent = {}) const override;
     bool canFetchMore(const QModelIndex &parent) const override;
@@ -39,8 +47,13 @@ public:
     /// Fetch a folder's folders again, and those in them that are there.
     void refresh(QStandardItem *folder);
 
+Q_SIGNALS:
+    /// The folders in a folder came.
+    void filled();
+
 private:
     Player *m_player;
+    Own *m_own;
 };
 
 class Sidebar : public QTreeView
@@ -48,7 +61,7 @@ class Sidebar : public QTreeView
     Q_OBJECT
 
 public:
-    Sidebar(Player *player, Thumbs *thumbs, Cards *cards, QWidget *parent = nullptr);
+    Sidebar(Player *player, Own *own, Thumbs *thumbs, Cards *cards, QWidget *parent = nullptr);
 
     /// Mark a place as the one shown.
     void show(const Place &place);
@@ -57,8 +70,10 @@ Q_SIGNALS:
     void chosen(const Place &place);
     void cardChosen(const QString &udi);
     void cardMenuWanted(const QString &udi, const QPoint &at);
-    /// Photos were dropped on an album, or (empty) where a new one is wanted.
-    void dropped(const QString &album, const QStringList &files, const QStringList &folders);
+    void setUpWanted();
+    /// Photos were dropped on an album, or on Place::Albums for a new one, or
+    /// on a folder of the user's own library. `from`: whose they are.
+    void dropped(const Place &to, Side from, const QStringList &files, const QStringList &folders);
     void menuWanted(const Place &place, const QPoint &at);
 
 protected:
@@ -70,22 +85,42 @@ protected:
     void currentChanged(const QModelIndex &now, const QModelIndex &before) override;
 
 private:
-    void fillAlbums();
+    /// The albums and the folders of one library.
+    struct Part {
+        Player *of;
+        QStandardItem *albums;
+        QStandardItem *photos;
+        QStandardItem *loose;
+        QStandardItem *folders;
+    };
+    Part part(Player *of);
+    const Part &partOf(Side side) const
+    {
+        return side == Side::Own ? m_mine : m_theirs;
+    }
+    void fillAlbums(const Part &part);
+    void fillNumbers(const Part &part);
     void fillCards();
-    void fillNumbers();
-    /// The item photos can be dropped on at `at`: an album, or a heading or
-    /// empty place for a new one.
-    std::optional<QString> target(const QPoint &at) const;
+    /// Which parts there are, and what they are called.
+    void arrange();
+    void markHereOnly(QStandardItem *folder);
+    /// Where photos can be dropped at `at`.
+    std::optional<Place> target(const QPoint &at) const;
 
     Player *m_player;
+    Own *m_own;
     Cards *m_cards;
     PlacesModel *m_model;
-    QStandardItem *m_albums;
-    QStandardItem *m_loose;
-    QStandardItem *m_library;
+    Part m_mine;
+    QStandardItem *m_setUp;
+    Part m_theirs;
     QStandardItem *m_drives;
     Place m_place;
+    /// The folder shown is further down than is known here yet.
+    bool m_deeper = false;
     /// Filled by the program: no choice of the user.
     bool m_filling = false;
     QPersistentModelIndex m_over;
+    /// Whose photos are being dragged.
+    Side m_dragged = Side::Player;
 };

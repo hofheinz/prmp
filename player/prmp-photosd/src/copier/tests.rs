@@ -1,0 +1,233 @@
+//! Copying to a player's interface over TLS.
+
+use super::*;
+use crate::home::tests::home;
+use crate::remote::Pairing;
+use axum::extract::Request;
+use axum::middleware::{self, Next};
+use prmp_serve::photos::{Arrivals, Setup, UPLOADS, api::Who};
+use std::path::Path;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+/// A player as far as photos go: its library with copies of others.
+struct Player {
+    dir: PathBuf,
+    photos: Arc<Photos>,
+    pairing: Pairing,
+}
+
+struct Tls(TcpListener, tokio_rustls::TlsAcceptor);
+
+impl axum::serve::Listener for Tls {
+    type Io = tokio_rustls::server::TlsStream<TcpStream>;
+    type Addr = std::net::SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            let (tcp, addr) = self.0.accept().await.unwrap();
+            if let Ok(s) = self.1.accept(tcp).await {
+                return (s, addr);
+            }
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        self.0.local_addr()
+    }
+}
+
+async fn player(dir: &Path) -> Player {
+    let library = dir.join("player");
+    std::fs::create_dir_all(&library).unwrap();
+    let steps: Vec<&str> = std::iter::once(prmp_serve::db::VALUES).chain(UPLOADS).collect();
+    let photos = Arc::new(
+        Photos::open(Setup {
+            library: library.clone(),
+            albums: dir.join("albums"),
+            cache: dir.join("player-cache"),
+            arrivals: Arrivals::Refused,
+            copies: Some("Libraries".into()),
+            db: Arc::new(Db::open(&dir.join("player.db"), &steps).unwrap()),
+            events: tokio::sync::broadcast::channel(16).0,
+        })
+        .unwrap(),
+    );
+    let who = middleware::from_fn(|mut r: Request, next: Next| async {
+        let device = match r.headers()["authorization"].to_str().unwrap() {
+            "Bearer old" => "Old laptop",
+            _ => "Laptop",
+        };
+        r.extensions_mut().insert(Who(device.into()));
+        next.run(r).await
+    });
+    let api = prmp_serve::photos::api::routes().with_state(photos.clone()).layer(who);
+    let app = axum::Router::new().nest("/api/v2", api);
+    let cert = rcgen::generate_simple_self_signed(["prmp".to_string()]).unwrap();
+    let der = cert.cert.der().clone();
+    let fingerprint = system::sha256_hex(&der);
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![der], key)
+        .unwrap();
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let tls = Tls(tcp, tokio_rustls::TlsAcceptor::from(Arc::new(config)));
+    tokio::spawn(async move { axum::serve(tls, app).await });
+    let pairing = Pairing { host: "127.0.0.1".into(), port, fingerprint, token: "new".into() };
+    Player { dir: library, photos, pairing }
+}
+
+/// The service of a computer with a library.
+fn computer(dir: &Path, p: &Pairing) -> (Arc<Service>, PathBuf) {
+    let home = home(dir);
+    std::fs::create_dir_all(&home.user).unwrap();
+    let library = home.user.join("Pictures");
+    let first = Service::open(home.clone(), "anna").unwrap();
+    first.set_library(&library, |_| ()).unwrap();
+    first.change(|s| s.player = Some(p.clone())).unwrap();
+    (Service::open(home, "anna").unwrap(), library)
+}
+
+fn put(root: &Path, file: &str, text: &str, modified: u64) {
+    let path = root.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    let time = std::time::UNIX_EPOCH + Duration::from_secs(modified);
+    std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+}
+
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let data = vec![90; (width * height * 3) as usize];
+    prmp_photos::picture::Rgb { width, height, data }.jpeg(90).unwrap()
+}
+
+fn files(root: &Path) -> Vec<String> {
+    let mut v: Vec<_> = library::files(root, &|_| true).unwrap().into_iter().map(|f| f.file).collect();
+    v.sort();
+    v
+}
+
+async fn settle(s: &Service) -> Status {
+    for _ in 0..10 {
+        match s.round().await.unwrap() {
+            End::Done | End::Off => return s.copier.status(),
+            End::Asks(q) => return Status { question: Some(q), ..s.copier.status() },
+            End::Again => {}
+        }
+    }
+    panic!("it does not come to an end");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_library_and_its_copy() {
+    let d = tempfile::tempdir().unwrap();
+    let p = player(d.path()).await;
+    let (s, lib) = computer(&d.path().join("laptop"), &p.pairing);
+    let copy = p.dir.join("Libraries/anna");
+    put(&lib, "2026/2026-07/a & b.jpg", "photo a", 1000);
+    put(&lib, "2026/2026-07/c.jpg", "photo c", 2000);
+    put(&lib, "2026/2026-07/c.mp4", "film c", 2000);
+    put(&lib, "Screenshots/x.png", "secret", 2000);
+    put(&lib, "notes.txt", "no photo", 2000);
+    put(&lib, "Albums/Summer.toml", "format = 1\ntitle = \"Summer\"\n", 3000);
+    let t = settle(&s).await;
+    assert!(t.last > 0 && t.problems.is_empty() && t.question.is_none() && t.files == 0, "{t:?}");
+    let all = ["2026/2026-07/a & b.jpg", "2026/2026-07/c.jpg", "2026/2026-07/c.mp4", "Albums/Summer.toml"];
+    assert_eq!(files(&copy), all);
+    assert_eq!(p.photos.copies().unwrap().list()[0].device.as_deref(), Some("Laptop"));
+    let same = library::files(&copy, &|f| f.ends_with("c.jpg")).unwrap();
+    assert_eq!((same[0].bytes, same[0].modified), (7, 2000));
+
+    // Moved, changed, gone, and one kept here from now on.
+    std::fs::rename(lib.join("2026/2026-07"), lib.join("2026/Sea")).unwrap();
+    put(&lib, "2026/Sea/c.jpg", "photo c, better", 4000);
+    std::fs::remove_file(lib.join("Albums/Summer.toml")).unwrap();
+    put(&lib, "Private/d.jpg", "photo d", 5000);
+    settle(&s).await;
+    assert_eq!(files(&copy), ["2026/Sea/a & b.jpg", "2026/Sea/c.jpg", "2026/Sea/c.mp4", "Private/d.jpg"]);
+    s.change(|s| s.here_only.push("Private".into())).unwrap();
+    settle(&s).await;
+    assert_eq!(files(&copy), ["2026/Sea/a & b.jpg", "2026/Sea/c.jpg", "2026/Sea/c.mp4"]);
+    assert!(lib.join("Private/d.jpg").exists());
+
+    // The library seems to be empty: nothing goes without a question.
+    for f in ["2026", "Private", "Screenshots"] {
+        std::fs::rename(lib.join(f), d.path().join(f)).unwrap();
+    }
+    let t = settle(&s).await;
+    assert_eq!(t.question, Some(Question::Gone { files: 3, of: 3 }));
+    assert_eq!(files(&copy).len(), 3);
+    // They come back, with their times.
+    s.order(Order::Restore).unwrap();
+    let t = settle(&s).await;
+    assert!(t.question.is_none() && !s.settings().restore, "{t:?}");
+    assert_eq!(files(&lib), ["2026/Sea/a & b.jpg", "2026/Sea/c.jpg", "2026/Sea/c.mp4", "notes.txt"]);
+    assert_eq!(library::files(&lib, &|f| f.ends_with("c.jpg")).unwrap()[0].modified, 4000);
+    // Or they are to go.
+    std::fs::rename(lib.join("2026"), d.path().join("2026 again")).unwrap();
+    assert!(settle(&s).await.question.is_some());
+    s.order(Order::Remove).unwrap();
+    assert!(settle(&s).await.question.is_none());
+    assert_eq!(files(&copy), [""; 0]);
+
+    // A folder that is not there is no empty one.
+    std::fs::rename(&lib, d.path().join("away")).unwrap();
+    assert!(matches!(s.round().await, Err(Trouble::Library(_))));
+    std::fs::rename(d.path().join("away"), &lib).unwrap();
+    // No copy any more.
+    s.change(|s| s.copying = false).unwrap();
+    assert_eq!(settle(&s).await, Status::default());
+    assert!(p.photos.copies().unwrap().list().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_computer_and_another_player() {
+    let d = tempfile::tempdir().unwrap();
+    let p = player(d.path()).await;
+    let (old, lib) = computer(&d.path().join("old"), &Pairing { token: "old".into(), ..p.pairing.clone() });
+    put(&lib, "2025/a.jpg", "photo a", 1000);
+    settle(&old).await;
+    // Someone else is called the same, or it is the same person.
+    let (new, lib) = computer(&d.path().join("new"), &p.pairing);
+    put(&lib, "2026/b.jpg", "photo b", 2000);
+    assert_eq!(settle(&new).await.question, Some(Question::Taken { name: "anna".into() }));
+    new.order(Order::TakeOver).unwrap();
+    assert_eq!(settle(&new).await.question, None);
+    assert_eq!(files(&lib), ["2025/a.jpg", "2026/b.jpg"]);
+    assert_eq!(files(&p.dir.join("Libraries/anna")), ["2025/a.jpg", "2026/b.jpg"]);
+    // The old one does not write into it any more, but may have its own.
+    assert!(matches!(old.round().await, Ok(End::Asks(Question::Taken { .. }))));
+    old.change(|s| s.name = "anna 2".into()).unwrap();
+    assert_eq!(settle(&old).await.question, None);
+    assert_eq!(files(&p.dir.join("Libraries")), ["anna 2/2025/a.jpg", "anna/2025/a.jpg", "anna/2026/b.jpg"]);
+
+    // What is shown on the TV: a photo that is not there yet goes first.
+    let ph = new.photos.clone().unwrap();
+    for i in 0..8 {
+        let photo = jpeg(16 + i, 16);
+        std::fs::write(lib.join(format!("2026/{i}.jpg")), photo).unwrap();
+    }
+    ph.scan();
+    while ph.all().all().len() < 8 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let part = Part { folder: Some("2026".into()), album: None };
+    let s1 = new.show(&part).unwrap();
+    assert_eq!(s1.source, Some(json!({"folder": "Libraries/anna/2026"})));
+    assert_eq!((s1.photos, s1.there, s1.ready), (8, 0, false));
+    settle(&new).await;
+    let s2 = new.show(&part).unwrap();
+    assert_eq!((s2.there, s2.ready), (8, true));
+
+    // Another player at this address, and none at all.
+    new.change(|s| s.player.as_mut().unwrap().fingerprint = "ab".repeat(32)).unwrap();
+    assert!(matches!(new.round().await, Err(Trouble::Stranger)));
+    new.change(|s| s.player.as_mut().unwrap().port = 1).unwrap();
+    assert!(matches!(new.round().await, Err(Trouble::Away(_))));
+}

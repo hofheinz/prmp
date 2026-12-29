@@ -1,0 +1,691 @@
+//! The copies of other people's libraries that a player keeps (DESIGN
+//! §8.23): each a folder in the player's library (`Libraries/anna/…`), made and
+//! kept up to date by `prmp-photosd` on their computer.
+//!
+//! - **One owner**: whoever made a copy has a secret ID for it, kept in the
+//!   copy's hidden file `.prmp-library.json`. Nobody else may change it. All devices
+//!   may read it: the photos are there to be seen by everyone.
+//! - **The owner decides what is to be done, this module does it**: it lists
+//!   what is there, takes files, moves and removes them. It never changes a
+//!   copy by itself.
+//! - **Trash**: what is removed or replaced goes to `.trash/<library>/<date>/`
+//!   beside the copies, for [`TRASH_DAYS`].
+//! - **Albums**: the files in the copy's folder [`ALBUMS`] name photos by
+//!   their paths in the owner's library. Here they are read as albums of this
+//!   library: with the ID `anna:Summer 2026` and the paths of the copy.
+
+use super::{Upload, UploadError, plain_name};
+use crate::system;
+use prmp_photos::album::{Albums, Stored};
+use prmp_photos::library::{self, Found, is_plain};
+use prmp_photos::{Error, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// The folder of a library that holds its owner's albums.
+pub const ALBUMS: &str = "Albums";
+/// Who a copy belongs to: a hidden file in its folder.
+const NOTE: &str = ".prmp-library.json";
+/// The version of that file.
+const FORMAT: u32 = 1;
+/// The folder for what was removed, among those of the copies.
+const TRASH: &str = ".trash";
+/// It is kept so long.
+pub const TRASH_DAYS: i64 = 30;
+
+/// Whether a file of a library belongs to its copy: photos, the raw files
+/// and films beside them, and albums. Never a hidden one.
+pub fn belongs(file: &str) -> bool {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    is_plain(file)
+        && !file.split('/').any(|p| p.starts_with('.'))
+        && (prmp_photos::is_photo(name) || prmp_photos::is_companion(name) || is_album(file))
+}
+
+/// Whether the file at `path` has this very name, not one that a disk without
+/// upper and lower case takes for the same.
+fn is_named_so(path: &Path) -> bool {
+    let entries = path.parent().map(fs::read_dir).into_iter().flatten().flatten().flatten();
+    entries.map(|e| e.file_name()).any(|n| Some(n.as_os_str()) == path.file_name())
+}
+
+/// Whether a file of a library is one of its albums.
+pub fn is_album(file: &str) -> bool {
+    file.strip_prefix(ALBUMS)
+        .and_then(|f| f.strip_prefix('/'))
+        .is_some_and(|f| f.ends_with(".toml") && !f.contains('/'))
+}
+
+/// Who a copy belongs to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Note {
+    format: u32,
+    /// The owner's secret.
+    id: String,
+    /// The device that keeps it up to date.
+    device: String,
+    /// When it was begun, and when it was last found or made the same as the
+    /// library (Unix time; 0: not yet).
+    since: i64,
+    #[serde(default)]
+    complete: i64,
+}
+
+/// A copy, as the interface lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Copy {
+    /// The name of the library: that of its owner.
+    pub name: String,
+    /// The device that keeps it up to date; none: nobody does.
+    pub device: Option<String>,
+    /// When it was last the same as the library (Unix time; 0: not yet).
+    pub complete: i64,
+}
+
+/// A file of a copy that moved in the library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Move {
+    /// Where it is in the copy.
+    pub from: String,
+    /// Where it belongs now.
+    pub to: String,
+    /// What it must be ([`prmp_photos::library::Photo::fingerprint`]).
+    pub fingerprint: String,
+}
+
+/// What the owner wants done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Changes {
+    /// The owner's secret.
+    pub id: String,
+    /// Files to move; first.
+    pub moves: Vec<Move>,
+    /// Files to put into the trash.
+    pub remove: Vec<String>,
+    /// Folders to delete for good, also from the trash: they stay on the
+    /// owner's computer only.
+    pub forget: Vec<String>,
+    /// The copy is the same as the library now.
+    pub complete: bool,
+}
+
+/// A file with which something was not possible, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refused {
+    /// Its path in the library.
+    pub file: String,
+    /// For people.
+    pub why: String,
+}
+
+/// Why a copy is not begun or changed.
+#[derive(Debug, thiserror::Error)]
+pub enum CopyError {
+    /// The copy belongs to someone else.
+    #[error("the library {name:?} on the player belongs to {device}")]
+    Taken {
+        /// Its name.
+        name: String,
+        /// The device that keeps it up to date.
+        device: String,
+    },
+    /// Anything else.
+    #[error(transparent)]
+    Other(#[from] Error),
+}
+
+impl From<std::io::Error> for CopyError {
+    fn from(e: std::io::Error) -> Self {
+        CopyError::Other(e.into())
+    }
+}
+
+type Write = fn(&Path, &[u8]) -> std::io::Result<()>;
+
+/// The copies in a folder of the library.
+pub struct Copies {
+    /// Their folder within the library.
+    folder: String,
+    dir: PathBuf,
+    write: Write,
+    albums: Mutex<BTreeMap<String, Arc<Albums>>>,
+    /// Held while something is changed.
+    changing: Mutex<()>,
+}
+
+impl Copies {
+    pub(super) fn open(library: &Path, folder: &str, write: Write) -> Copies {
+        let c = Copies {
+            folder: folder.to_string(),
+            dir: library.join(folder),
+            write,
+            albums: Mutex::default(),
+            changing: Mutex::default(),
+        };
+        for name in c.names() {
+            Upload::clear(&c.dir.join(name));
+        }
+        c
+    }
+
+    /// Their folder within the library.
+    pub fn folder(&self) -> &str {
+        &self.folder
+    }
+
+    /// Whether a photo of the library belongs to one of them.
+    pub fn has(&self, file: &str) -> bool {
+        library::within(file, &self.folder)
+    }
+
+    fn names(&self) -> Vec<String> {
+        let entries = fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        let dirs = entries.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+        let mut names: Vec<_> = dirs.filter_map(|e| e.file_name().into_string().ok()).collect();
+        names.retain(|n| !n.starts_with('.'));
+        names.sort_by(|a, b| prmp_photos::natural(a, b));
+        names
+    }
+
+    /// The folder of a copy, if there is one with that name.
+    fn dir_of(&self, name: &str) -> Result<PathBuf> {
+        let plain = is_plain(name) && !name.contains('/') && !name.starts_with('.');
+        let dir = self.dir.join(name);
+        if plain && dir.is_dir() { Ok(dir) } else { Err(Error::NotFound) }
+    }
+
+    fn note(&self, dir: &Path) -> Option<Note> {
+        serde_json::from_slice(&fs::read(dir.join(NOTE)).ok()?).ok()
+    }
+
+    /// The folder of a copy that belongs to `id`.
+    fn own(&self, name: &str, id: &str) -> std::result::Result<(PathBuf, Note), CopyError> {
+        let dir = self.dir_of(name)?;
+        match self.note(&dir) {
+            Some(n) if n.id == id => Ok((dir, n)),
+            Some(n) => Err(CopyError::Taken { name: name.into(), device: n.device }),
+            None => Err(Error::NotFound.into()),
+        }
+    }
+
+    /// All of them, by name.
+    pub fn list(&self) -> Vec<Copy> {
+        let one = |name: String| {
+            let note = self.note(&self.dir.join(&name));
+            let complete = note.as_ref().map_or(0, |n| n.complete);
+            Copy { name, device: note.map(|n| n.device), complete }
+        };
+        self.names().into_iter().map(one).collect()
+    }
+
+    /// Begin a copy, or go on with one. The one `id` had under another name
+    /// gets this name. `take_over`: also one that belongs to someone else (the
+    /// same person with a new computer).
+    pub fn claim(&self, name: &str, id: &str, device: &str, take_over: bool) -> std::result::Result<Copy, CopyError> {
+        if name.is_empty() || plain_name(name) != name {
+            return Err(Error::Album("the name of a library cannot be that of a folder".into()).into());
+        }
+        if id.len() < 16 {
+            return Err(Error::Album("the ID of a library has at least 16 characters".into()).into());
+        }
+        let _one = self.changing.lock().unwrap();
+        let dir = self.dir.join(name);
+        let before = self.note(&dir);
+        if let Some(n) = before.as_ref().filter(|n| n.id != id && !take_over) {
+            return Err(CopyError::Taken { name: name.into(), device: n.device.clone() });
+        }
+        if !dir.exists()
+            && let Some(old) =
+                self.names().into_iter().find(|n| self.note(&self.dir.join(n)).is_some_and(|n| n.id == id))
+        {
+            fs::rename(self.dir.join(&old), &dir)?;
+            let trash = self.dir.join(TRASH);
+            let _ = fs::rename(trash.join(&old), trash.join(name));
+            tracing::info!("photos: the library {old:?} is called {name:?} now");
+        }
+        fs::create_dir_all(&dir)?;
+        let now = self.note(&dir).filter(|n| n.id == id);
+        let (since, complete) = now.as_ref().map_or((system::now(), 0), |n| (n.since, n.complete));
+        if now.as_ref().is_none_or(|n| n.device != device) {
+            tracing::info!("photos: the library {name:?} is copied from {device:?}");
+            self.keep(&dir, &Note { format: FORMAT, id: id.into(), device: device.into(), since, complete })?;
+        }
+        Ok(Copy { name: name.into(), device: Some(device.into()), complete })
+    }
+
+    fn keep(&self, dir: &Path, n: &Note) -> Result<()> {
+        Ok((self.write)(&dir.join(NOTE), &serde_json::to_vec(n).unwrap_or_default())?)
+    }
+
+    /// The files of a copy.
+    pub fn files(&self, name: &str) -> Result<Vec<Found>> {
+        library::files(&self.dir_of(name)?, &belongs)
+    }
+
+    /// Where a file of a copy is on the disk.
+    pub fn path(&self, name: &str, file: &str) -> Result<PathBuf> {
+        if belongs(file) { Ok(self.dir_of(name)?.join(file)) } else { Err(Error::NotFound) }
+    }
+
+    /// Its path within the player's library.
+    pub fn here(&self, name: &str, file: &str) -> String {
+        format!("{}/{name}/{file}", self.folder)
+    }
+
+    /// Begin to take a file for a copy.
+    pub(super) fn upload(
+        &self,
+        name: &str,
+        id: &str,
+        file: &str,
+        bytes: Option<u64>,
+    ) -> std::result::Result<Upload, FileError> {
+        let (dir, _) = self.own(name, id)?;
+        if !belongs(file) {
+            return Err(FileError::Upload(Error::Album(format!("{file:?} is not a file of a library")).into()));
+        }
+        Ok(Upload::begin(&dir, bytes)?)
+    }
+
+    /// Put a file that arrived in its place. What was there goes to the trash.
+    pub(super) fn place(
+        &self,
+        u: Upload,
+        name: &str,
+        id: &str,
+        file: &str,
+        sha256: &str,
+        modified: i64,
+    ) -> std::result::Result<(), FileError> {
+        u.check(sha256)?;
+        u.set_time(modified).map_err(UploadError::from)?;
+        let _one = self.changing.lock().unwrap();
+        let (dir, _) = self.own(name, id)?;
+        let to = dir.join(file);
+        let there = fs::symlink_metadata(&to).is_ok();
+        if there && !is_named_so(&to) {
+            // Each would replace the other, again and again.
+            return Err(FileError::Upload(
+                Error::Album("a file with this name in other letters is there (the disk makes no difference)".into())
+                    .into(),
+            ));
+        }
+        let put = || -> std::io::Result<()> {
+            fs::create_dir_all(to.parent().unwrap_or(&dir))?;
+            if there && !is_album(file) {
+                self.discard(name, &dir, file)?;
+            }
+            u.put(&to)
+        };
+        Ok(put().map_err(UploadError::from)?)
+    }
+
+    /// Do what the owner wants done; what was not possible is given back.
+    pub fn change(&self, name: &str, c: &Changes) -> std::result::Result<Vec<Refused>, CopyError> {
+        let _one = self.changing.lock().unwrap();
+        let (dir, mut note) = self.own(name, &c.id)?;
+        let mut refused = Vec::new();
+        let mut done = |file: &str, r: std::result::Result<(), String>| {
+            if let Err(why) = r {
+                refused.push(Refused { file: file.to_string(), why });
+            }
+        };
+        for m in &c.moves {
+            done(&m.to, self.relocate(&dir, m));
+        }
+        let (mut removed, mut forgotten) = (0, 0);
+        for f in c.remove.iter().filter(|f| belongs(f)) {
+            let r = self.discard(name, &dir, f);
+            removed += usize::from(r.is_ok());
+            done(f, ignore_missing(r));
+        }
+        for f in c.forget.iter().filter(|f| is_plain(f) && !f.split('/').any(|p| p.starts_with('.')) && *f != ALBUMS) {
+            let r = fs::remove_dir_all(dir.join(f));
+            forgotten += usize::from(r.is_ok());
+            tidy_up(&dir, f);
+            done(f, ignore_missing(r));
+            for day in self.trash_days(name) {
+                let _ = fs::remove_dir_all(day.join(f));
+                tidy_up(&day, f);
+            }
+        }
+        if !c.moves.is_empty() || removed + forgotten > 0 {
+            tracing::info!(
+                "photos: the library {name:?}: {} moved, {removed} to the trash, {forgotten} folders deleted, {} refused",
+                c.moves.len(),
+                refused.len()
+            );
+        }
+        if c.complete {
+            note.complete = system::now();
+            self.keep(&dir, &note)?;
+        }
+        Ok(refused)
+    }
+
+    fn relocate(&self, dir: &Path, m: &Move) -> std::result::Result<(), String> {
+        if !belongs(&m.from) || !belongs(&m.to) {
+            return Err("not a file of a library".into());
+        }
+        let (from, to) = (dir.join(&m.from), dir.join(&m.to));
+        let there = library::fingerprint_of(&from).map_err(|e| e.to_string())?;
+        if there != m.fingerprint {
+            return Err("another file is there".into());
+        }
+        if fs::symlink_metadata(&to).is_ok() {
+            return Err("there is a file already".into());
+        }
+        let done = fs::create_dir_all(to.parent().unwrap_or(dir)).and_then(|()| fs::rename(&from, &to));
+        done.map_err(|e| e.to_string())?;
+        tidy_up(dir, &m.from);
+        Ok(())
+    }
+
+    /// Put a file of a copy into the trash.
+    fn discard(&self, name: &str, dir: &Path, file: &str) -> std::io::Result<()> {
+        fs::symlink_metadata(dir.join(file))?;
+        let day = self.dir.join(TRASH).join(name).join(system::local_date(system::now()));
+        let (stem, end) = file.rsplit_once('.').unwrap_or((file, ""));
+        let names = std::iter::once(file.to_string()).chain((2..).map(|n| format!("{stem} ({n}).{end}")));
+        let mut free = names.map(|n| day.join(n)).skip_while(|p| fs::symlink_metadata(p).is_ok());
+        let to = free.next().expect("there is always another number");
+        fs::create_dir_all(to.parent().unwrap_or(&day))?;
+        fs::rename(dir.join(file), to)?;
+        tidy_up(dir, file);
+        Ok(())
+    }
+
+    /// End a copy: all of it goes to the trash.
+    pub fn end(&self, name: &str, id: &str) -> std::result::Result<(), CopyError> {
+        let _one = self.changing.lock().unwrap();
+        let (dir, _) = self.own(name, id)?;
+        for f in library::files(&dir, &belongs)? {
+            self.discard(name, &dir, &f.file)?;
+        }
+        fs::remove_file(dir.join(NOTE))?;
+        // Stays if anything else is in it.
+        let _ = fs::remove_dir(&dir);
+        self.albums.lock().unwrap().remove(name);
+        tracing::info!("photos: the library {name:?} is no longer copied; its files are in the trash");
+        Ok(())
+    }
+
+    fn trash_days(&self, name: &str) -> Vec<PathBuf> {
+        let days = fs::read_dir(self.dir.join(TRASH).join(name)).into_iter().flatten().flatten();
+        days.map(|e| e.path()).filter(|p| p.is_dir()).collect()
+    }
+
+    /// What was in the trash for its time is deleted.
+    pub(super) fn empty_trash(&self) {
+        let _one = self.changing.lock().unwrap();
+        let until = system::local_date(system::now() - TRASH_DAYS * 86_400);
+        let is_date = |n: &str| n.len() == 10 && n.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+        let names = fs::read_dir(self.dir.join(TRASH)).into_iter().flatten().flatten();
+        for name in names.filter_map(|e| e.file_name().into_string().ok()) {
+            for day in self.trash_days(&name) {
+                let old = day.file_name().and_then(|n| n.to_str()).is_some_and(|n| is_date(n) && n < until.as_str());
+                if old {
+                    match fs::remove_dir_all(&day) {
+                        Ok(()) => tracing::info!("photos: deleted from the trash: {}", day.display()),
+                        Err(e) => tracing::warn!("photos: {}: {e}", day.display()),
+                    }
+                }
+            }
+            let _ = fs::remove_dir(self.dir.join(TRASH).join(&name));
+        }
+    }
+
+    // ---- albums ----
+
+    fn albums_in(&self, name: &str) -> Arc<Albums> {
+        let mut all = self.albums.lock().unwrap();
+        let new = || Arc::new(Albums::new(&self.dir.join(name).join(ALBUMS), self.write));
+        all.entry(name.to_string()).or_insert_with(new).clone()
+    }
+
+    /// An album of the copy `name` as one of this library.
+    fn as_here(&self, name: &str, mut a: Stored) -> Stored {
+        let here = |f: &str| self.here(name, f).trim_end_matches('/').to_string();
+        if a.album.title.is_empty() {
+            a.album.title = a.id.clone();
+        }
+        a.id = format!("{name}:{}", a.id);
+        a.album.folder = a.album.folder.as_deref().map(here);
+        a.album.left_out.iter_mut().for_each(|f| *f = here(f));
+        a.album.photos.iter_mut().for_each(|e| e.file = here(&e.file));
+        a
+    }
+
+    /// The albums of all copies, by library and title; and the files that
+    /// cannot be read.
+    pub(super) fn albums(&self) -> (Vec<Stored>, Vec<(String, String)>) {
+        let (mut good, mut bad) = (Vec::new(), Vec::new());
+        for name in self.names() {
+            let (g, b) = self.albums_in(&name).list();
+            good.extend(g.into_iter().map(|a| self.as_here(&name, a)));
+            bad.extend(b.into_iter().map(|(id, e)| (format!("{name}:{id}"), e)));
+        }
+        (good, bad)
+    }
+
+    /// The library that has the album `id`; none: it is none of a copy.
+    pub fn album_of(&self, id: &str) -> Option<String> {
+        let (name, _) = id.split_once(':')?;
+        self.dir_of(name).ok().map(|_| name.to_string())
+    }
+
+    /// An album of a copy.
+    pub(super) fn album(&self, id: &str) -> Result<Stored> {
+        let (name, own) = id.split_once(':').ok_or(Error::NotFound)?;
+        self.dir_of(name)?;
+        Ok(self.as_here(name, self.albums_in(name).get(own)?))
+    }
+}
+
+/// Why a file for a copy is not taken.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum FileError {
+    #[error(transparent)]
+    Copy(#[from] CopyError),
+    #[error(transparent)]
+    Upload(#[from] UploadError),
+}
+
+/// What is to go and is not there is gone.
+fn ignore_missing(r: std::io::Result<()>) -> std::result::Result<(), String> {
+    match r {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// Remove the folders of `file` within `dir` that are empty now.
+fn tidy_up(dir: &Path, file: &str) {
+    let mut folder = file;
+    while let Some((up, _)) = folder.rsplit_once('/') {
+        if fs::remove_dir(dir.join(up)).is_err() {
+            break;
+        }
+        folder = up;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0123456789abcdef";
+
+    fn write(p: &Path, d: &[u8]) -> std::io::Result<()> {
+        crate::files::write(p, d, crate::files::Keep::Again)
+    }
+
+    fn put(c: &Copies, name: &str, file: &str, data: &[u8], t: i64) {
+        let mut u = c.upload(name, ID, file, None).unwrap();
+        u.write(data).unwrap();
+        c.place(u, name, ID, file, &system::sha256_hex(data), t).unwrap();
+    }
+
+    fn names(c: &Copies, name: &str) -> Vec<String> {
+        let mut f: Vec<_> = c.files(name).unwrap().into_iter().map(|f| f.file).collect();
+        f.sort();
+        f
+    }
+
+    #[test]
+    fn what_belongs_to_a_copy() {
+        for f in ["2026/a.JPG", "2026/2026-07/b.nef", "film.mp4", "Albums/Summer 2026.toml", "Albums/c.jpg"] {
+            assert!(belongs(f), "{f}");
+        }
+        for f in [
+            "a.txt",
+            ".a.jpg",
+            ".trash/a.jpg",
+            "../a.jpg",
+            "a//b.jpg",
+            "/a.jpg",
+            "x/Albums/a.toml",
+            "Albums/x/a.toml",
+            "",
+        ] {
+            assert!(!belongs(f), "{f}");
+        }
+    }
+
+    #[test]
+    fn owners() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Copies::open(d.path(), "Libraries", write);
+        assert!(c.list().is_empty() && c.files("anna").is_err());
+        let first = c.claim("anna", ID, "Laptop", false).unwrap();
+        assert_eq!((first.device.as_deref(), first.complete), (Some("Laptop"), 0));
+        c.claim("anna", ID, "Laptop", false).unwrap();
+        put(&c, "anna", "a.jpg", b"one", 100);
+        // Someone else, or the same person with a new computer.
+        let other = "another computer";
+        assert!(
+            matches!(c.claim("anna", other, "New", false), Err(CopyError::Taken { device, .. }) if device == "Laptop")
+        );
+        assert!(c.change("anna", &Changes { id: other.into(), ..Default::default() }).is_err());
+        c.claim("anna", other, "New", true).unwrap();
+        assert!(matches!(c.upload("anna", ID, "b.jpg", None), Err(FileError::Copy(CopyError::Taken { .. }))));
+        assert_eq!(names(&c, "anna"), ["a.jpg"]);
+        // Another name for it; names that are no folders.
+        c.claim("Anna B", other, "New", false).unwrap();
+        assert_eq!(c.list().iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Anna B"]);
+        for bad in ["", "..", ".x", "a/b", "a:b"] {
+            assert!(c.claim(bad, ID, "Laptop", false).is_err(), "{bad}");
+        }
+        c.end("Anna B", other).unwrap();
+        assert!(c.list().is_empty());
+        let day = system::local_date(system::now());
+        assert!(d.path().join(format!("Libraries/.trash/Anna B/{day}/a.jpg")).is_file());
+    }
+
+    #[test]
+    fn files_come_move_and_go() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Copies::open(d.path(), "Libraries", write);
+        c.claim("anna", ID, "Laptop", false).unwrap();
+        let day = d.path().join("Libraries/.trash/anna").join(system::local_date(system::now()));
+        put(&c, "anna", "2026/a.jpg", b"one", 100);
+        put(&c, "anna", "2026/b.jpg", b"two", 200);
+        put(&c, "anna", "Private/c.jpg", b"three", 300);
+        let f = c.files("anna").unwrap().into_iter().find(|f| f.file == "2026/b.jpg").unwrap();
+        assert_eq!((f.bytes, f.modified), (3, 200));
+        // One that did not arrive whole; one that is none.
+        let mut u = c.upload("anna", ID, "x.jpg", None).unwrap();
+        u.write(b"on").unwrap();
+        let r = c.place(u, "anna", ID, "x.jpg", &system::sha256_hex(b"one"), 1);
+        assert!(matches!(r, Err(FileError::Upload(UploadError::Damaged))));
+        assert!(c.upload("anna", ID, "../x.jpg", None).is_err() && c.upload("anna", ID, "x.exe", None).is_err());
+        // Another version: the old one is in the trash.
+        put(&c, "anna", "2026/a.jpg", b"one, better", 150);
+        assert_eq!(fs::read(day.join("2026/a.jpg")).unwrap(), b"one");
+        // Moved, if it is that file and nothing is in the way.
+        let print = library::fingerprint_of(&d.path().join("Libraries/anna/2026/b.jpg")).unwrap();
+        let m = |from: &str, to: &str, f: &str| Move { from: from.into(), to: to.into(), fingerprint: f.into() };
+        let moves = vec![
+            m("2026/b.jpg", "Sea/b.jpg", &print),
+            m("2026/a.jpg", "Sea/a.jpg", &print),
+            m("Sea/b.jpg", "2026/a.jpg", &print),
+            m("no.jpg", "x.jpg", &print),
+            m("Sea/b.jpg", "../b.jpg", &print),
+        ];
+        let refused = c.change("anna", &Changes { id: ID.into(), moves, ..Default::default() }).unwrap();
+        assert_eq!(
+            refused.iter().map(|r| r.file.as_str()).collect::<Vec<_>>(),
+            ["Sea/a.jpg", "2026/a.jpg", "x.jpg", "../b.jpg"]
+        );
+        assert_eq!(names(&c, "anna"), ["2026/a.jpg", "Private/c.jpg", "Sea/b.jpg"]);
+        // Removed: into the trash beside the older version. Forgotten: gone.
+        let all = Changes {
+            id: ID.into(),
+            remove: vec!["2026/a.jpg".into(), "not there.jpg".into(), "../../etc/x.jpg".into()],
+            forget: vec!["Private".into(), "not there".into(), "..".into()],
+            complete: true,
+            ..Default::default()
+        };
+        assert_eq!(c.change("anna", &all).unwrap(), []);
+        assert_eq!(names(&c, "anna"), ["Sea/b.jpg"]);
+        assert!(!d.path().join("Libraries/anna/2026").exists() && !d.path().join("Libraries/anna/Private").exists());
+        assert!(day.join("2026/a (2).jpg").is_file());
+        // What is in the trash of a folder goes with it.
+        c.change("anna", &Changes { id: ID.into(), forget: vec!["2026".into()], ..Default::default() }).unwrap();
+        assert!(!day.exists() || !day.join("2026").exists());
+        assert!(c.list()[0].complete > 0);
+    }
+
+    #[test]
+    fn trash_goes_after_its_time() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Copies::open(d.path(), "Libraries", write);
+        let trash = d.path().join("Libraries/.trash");
+        let day = |ago: i64| system::local_date(system::now() - ago * 86_400);
+        for p in [
+            format!("anna/{}/a.jpg", day(40)),
+            format!("anna/{}/b.jpg", day(3)),
+            "ben/2020-01-01/c.jpg".into(),
+            "ben/keep/d.jpg".into(),
+        ] {
+            write(&trash.join(p), b"x").unwrap();
+        }
+        c.empty_trash();
+        assert!(!trash.join("anna").join(day(40)).exists() && trash.join("anna").join(day(3)).join("b.jpg").exists());
+        assert!(!trash.join("ben/2020-01-01").exists() && trash.join("ben/keep/d.jpg").exists());
+    }
+
+    #[test]
+    fn albums_with_the_paths_of_the_copy() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Copies::open(d.path(), "Libraries", write);
+        c.claim("anna", ID, "Laptop", false).unwrap();
+        let album = "format = 1\nfolder = \"Sea\"\nleft_out = [\"Sea/b.jpg\"]\n\n[[photos]]\nfile = \"Sea/a.jpg\"\n";
+        put(&c, "anna", "Albums/Summer.toml", album.as_bytes(), 100);
+        put(&c, "anna", "Albums/All.toml", b"format = 1\ntitle = \"Everything\"\nfolder = \"\"\n", 100);
+        put(&c, "anna", "Albums/Bad.toml", b"no", 100);
+        let (all, bad) = c.albums();
+        assert_eq!(
+            all.iter().map(|a| (a.id.as_str(), a.title())).collect::<Vec<_>>(),
+            [("anna:All", "Everything"), ("anna:Summer", "Summer")]
+        );
+        assert_eq!(all[0].album.folder.as_deref(), Some("Libraries/anna"));
+        assert_eq!(bad[0].0, "anna:Bad");
+        let a = c.album("anna:Summer").unwrap().album;
+        assert_eq!(
+            (a.photos[0].file.as_str(), a.left_out[0].as_str()),
+            ("Libraries/anna/Sea/a.jpg", "Libraries/anna/Sea/b.jpg")
+        );
+        assert_eq!(
+            (c.album_of("anna:Summer").as_deref(), c.album_of("ben:x"), c.album_of("Summer")),
+            (Some("anna"), None, None)
+        );
+        assert!(c.album("ben:x").is_err() && c.album("anna:../x").is_err() && c.album(".trash:x").is_err());
+        assert!(c.has("Libraries/anna/Sea/a.jpg") && !c.has("Uploads/a.jpg"));
+    }
+}

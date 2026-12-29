@@ -183,6 +183,8 @@ The workspace `player/`:
 | `prmp-dvb` | Tables of a DVB signal (channels, guide) and a SAT>IP client |
 | `prmp-info` | Information pages: reading the sources, and drawing (canvas, fonts, icons), which the TV guide and the photos use too |
 | `prmp-photos` | Photos: the library's index, album files, reading and turning pictures |
+| `prmp-serve` | Serving photos over the network, for prmpd and `prmp-photosd` alike: the photos' routes, scans, uploads, copies of libraries; databases, files and hashes for both |
+| `prmp-photosd` | On people's computers, not on the player: the service with their photo library, and its copy on the player (§8.23) |
 
 ### 3.1 prmpd's modules
 
@@ -201,9 +203,9 @@ also say why.
 | Live TV | `tv.rs` (channels), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `ard_guide.rs`, `dvb_guide.rs`, `guide_images.rs`, `guide_kind.rs`; `screen_guide.rs`, `player_guide.rs` (the list guide), `guide_page/`, `player_guide_page.rs` (the illustrated one), `guide_common.rs`; `recordings.rs`; `teletext.rs`, `player_teletext.rs` |
 | Radio, online videos, web | `radio.rs`, `online.rs`, `mediathek.rs`, `web.rs` |
 | Information pages | `info.rs`, `player_info.rs` |
-| Photos | `photos.rs`, `player_photos.rs` |
+| Photos | `photos.rs` (what is prmpd's own of them; the rest is in the crate `prmp-serve`), `player_photos.rs` |
 | Lights | `lights.rs`, `lights/routines.rs` |
-| Shared by all | `state.rs` (`state.db`), `db.rs` (databases and their versions), `files.rs`, `metadata.rs` (the metadata folder), `net.rs` (every request to the internet), `job.rs`, `clock.rs`, `util.rs` |
+| Shared by all | `state.rs` (`state.db`), `metadata.rs` (the metadata folder), `net.rs` (every request to the internet), `job.rs`, `clock.rs`, `util.rs` |
 
 ### 3.2 Libraries and licences
 
@@ -254,6 +256,7 @@ as a user (`places.rs`).
 | Photo albums | the metadata folder's `albums/`, or `[photos] albums` ([`PHOTO-ALBUMS.md`](PHOTO-ALBUMS.md)) | `format` in each file |
 | Which photos came as uploads; how slideshows look | `state.db` | its migration steps |
 | Photo index, small pictures | `cache_dir/photos.db`, `cache_dir/photos/` | a cache, rebuilt by a scan |
+| Copies of the libraries on people's computers, and what was deleted from them | `Libraries/<name>/`, `Libraries/.trash/` in the photo library | none: plain files; `format` in the note `.prmp-library.json` of each copy |
 | Fetched data: the TV guide, posters, details, lyrics, pictures | the metadata folder (`[metadata] path`), `cache_dir/guide-images/` | plain files, fetched again |
 | Key and certificate | `state_dir/tls/` | none; without it, every device must be paired again |
 | The browser's profile | `state_dir/web/`, `cache_dir/web/` | the browser's own |
@@ -261,12 +264,12 @@ as a user (`places.rs`).
 **The metadata folder** holds what was fetched online, by the player or by an
 app: details and posters, lyrics, MusicBrainz pages, pictures of artists, the
 TV guide. The photo albums are there too. Plain files, in an order
-`metadata.rs` describes, apart from the libraries, which prmp never writes to;
-only uploaded photos go into a folder of the photo library kept for them. So
-every device sees them, and they can be backed up and survive a new
-installation.
+`metadata.rs` describes, apart from the libraries, which prmp never writes to,
+but for two folders of the photo library: one for uploaded photos and one for the
+copies of people's own libraries. So every device sees them, and they can be backed
+up and survive a new installation.
 
-The app's stored data: §6; the desktop program's: §8.22.
+The app's stored data: §6; the desktop program's and its service's: §8.22, §8.23.
 
 ## 4. The interface
 
@@ -382,7 +385,7 @@ streams and web pages).
     admin socket's folder, and the devices for sound, display, CEC, the Zigbee
     stick and hardware decoding;
   - read only: the libraries, the system's folders; in the photo library, the
-    folder for uploads can be written to;
+    folders for uploads and for copies of libraries can be written to;
   - TCP: connections only to the ports the switched-on parts list, listening
     only on its own.
 - **The browser** runs in narrower limits of its own, set between `fork` and
@@ -473,7 +476,8 @@ place; not for channels, which one switches through. The parts:
 
 ```
 prmp/
-├── player/          Rust workspace (prmpd, prmpctl, prmp-bluetooth, crates)
+├── player/          Rust workspace (prmpd, prmpctl, prmp-bluetooth, crates; also
+│                    prmp-photosd, the desktop program's service)
 ├── android/         the app (Gradle)
 ├── desktop/         prmp Photos, the desktop program (CMake), and its Arch package
 ├── docs/            HANDOVER.md (start here), DESIGN.md, HISTORY.md, API.md,
@@ -1661,11 +1665,13 @@ Photos from a folder of the player's computer: browsed in the app or the desktop
 program (§8.22), put together in albums, shown on the TV as a slideshow, and brought
 there from the phone or a memory card. The
 crate `prmp-photos` holds the index, the album files and the reading of pictures;
-it knows neither network nor screen. `prmpd/src/photos.rs` is the part's service,
-`player_photos.rs` the slideshow.
+it knows neither network nor screen. The crate `prmp-serve` makes a service of it,
+the same in prmpd and on people's computers (§8.23). `prmpd/src/photos.rs` adds what
+only the player has, `player_photos.rs` the slideshow.
 
 - **The library is never changed; an album is a playlist.** `[photos] path` is a
-  folder with folders in it, in any order the user likes. An album is a small
+  folder with folders in it, in any order the user likes; prmpd writes only into the
+  two folders in it that are meant for that, uploads and copies. An album is a small
   text file apart from it, with the paths of its photos in their order and, for
   each, a caption, a turn and a crop. So a photo can be in many albums, each time
   cut differently, and costs nothing; an original is never written again; other
@@ -1705,8 +1711,8 @@ it knows neither network nor screen. `prmpd/src/photos.rs` is the part's service
   hashes (`photo_uploads` in `state.db`), so a photo deleted or moved on the player
   does not come again, unless the sender says `again`. It never writes over a file: a
   second one of the same name becomes `… (2).jpg`. A sender may name another folder
-  within `Uploads`, with or without one for each month in it (the desktop program does:
-  its user's name, by month), and send the raw files and films that belong to photos
+  within `Uploads`, with or without one for each month in it (the desktop program does,
+  when its user has no library of their own: their name, by month), and send the raw files and films that belong to photos
   (`is_companion`): they are kept beside them, and otherwise left alone.
 - **Which files are there already** is answered for the size and the hash of the
   first 64 KiB (`POST /photos/uploads/known`), the same fingerprint as in an album. A
@@ -1727,35 +1733,57 @@ it knows neither network nor screen. `prmpd/src/photos.rs` is the part's service
   length, and one more question to Android's media store in the app. Neither the
   album files nor the uploads would change: an album that names a file prmp does not
   know keeps the entry and leaves it out of the show.
+- **In the app**, an album of somebody's library can be looked at and shown, not
+  changed (`PhotoAlbum.ours`). As the way of the photos is not to be guessed from what
+  one sees, the Photos tab explains it: a card until it was read once, and a page with
+  a drawing (`PhotoGuide.kt`) and the state of each copy.
 - **Not built**: those videos; faces, places, stars and search; writing
   an album out as a folder of finished pictures.
 
 ### 8.22 prmp Photos, the desktop program
 
-A program for the photo library, in `desktop/`: C++20 with Qt 6 Widgets and KDE
+A program for photos, in `desktop/`: C++20 with Qt 6 Widgets and KDE
 Frameworks 6, as Gwenview and Dolphin are made. Using it: [`DESKTOP.md`](DESKTOP.md).
 
-- **A device like the phone.** It is paired with the player and uses the same
-  interface over the network (`Player`: requests, events, the list of albums); it
-  reads neither the library's folder nor the album files. So it works on any computer
-  of the network, needs no share, and what it changes shows at once in the app, and
-  the other way round. The certificate is pinned; the pairing is in
-  `~/.config/prmp-photosrc` (mode 0600, `Version` in it).
+- **Two sides, one interface.** The user's own library is on this computer, looked
+  after by `prmp-photosd` (§8.23); the player has its copy, those of others and the
+  albums for everyone. Both answer the same requests, so one class (`Player`) speaks
+  with either, and everything that shows or changes photos and albums is given the
+  side it works on (`Side`). Each side can be missing: without a player the program
+  has the own library, without a library of one's own it manages the player's, like the
+  app. The player's certificate is pinned; the pairing is in `~/.config/prmp-photosrc`
+  (mode 0600, `Version` in it), and the service gets it from the program.
+- **Explaining itself.** The way from card to TV is new to most people, and half of it
+  happens unseen. So the first start is an assistant (`SetupDialog`) that begins with
+  a drawing of that way, then asks for folder, name, code, and which folders are for
+  others too (before the first photo is copied); the same explanation
+  with the daily steps is in the menu (`Workflow`, F1); the status bar says at any time
+  how the copy is doing (`CopyStatus`), in words that say what happens next; and
+  wherever something cannot be shown or done, the message says why and what to do.
 - **One window**: albums, folders and cards in a sidebar (`Sidebar`), photos as tiles
-  (`PhotoView`, a list view with a model over what the player sent) or one of them
+  (`PhotoView`, a list view with a model over what the side sent) or one of them
   large with its caption and crop (`PhotoPage`). Pictures are fetched for what is seen,
   and the last ones kept in memory (`Thumbs`). Several thousand photos in a folder are
   no trouble.
+- **Folders and files** of the own library are moved, renamed and put into the trash by
+  the program itself (`Files`, KIO), not by the service: with the desktop's progress,
+  its trash and its undo, as in Dolphin. A photo and what belongs to it (raw file, film,
+  sidecar of the same name) go together. The service sees the change, finds the photos
+  again for the albums, and the copy follows.
 - **Changing an album** sends the album's version along; if someone was faster, the
-  player refuses, and the program shows the album as it is now. **Undo** puts back what
-  the last change took away: the program remembers the entries as they were, and sends
-  them again on the condition that the album still is what the change made of it.
+  other side refuses, and the program shows the album as it is now. **Undo** puts back
+  what the last change took away: the program remembers the entries as they were, and
+  sends them again on the condition that the album still is what the change made of it.
 - **Copying from a card** (`ImportDialog`, `CopyJob`): the program reads size,
-  beginning and date of every photo on it, asks the player which it knows, and sends
+  beginning and date of every photo on it, asks the library which it knows, and sends
   the chosen ones, three at a time, so that small files do not wait for each other's
   answers. The card is opened for reading only. The copying is a KDE job, so Plasma
   shows it with its other jobs. If it breaks off, copying again goes on where it was,
   since what arrived is known.
+- **A slideshow** on this computer (`Slideshow`) is a window as large as the screen, with
+  time, fade, captions and order as set for the library; it keeps the screen on. On the
+  TV it is the player's; if photos of it are not there yet, the service copies these
+  first, and the program starts the show as soon as the first ones have arrived.
 - **In Plasma**: a Solid action (`prmp-photos-copy.desktop`) puts an entry into the
   *Disks & Devices* window for every storage with a file system, as the system's own
   entries do, and a service menu (`prmp-photos-folder.desktop`) one into Dolphin.
@@ -1765,12 +1793,87 @@ Frameworks 6, as Gwenview and Dolphin are made. Using it: [`DESKTOP.md`](DESKTOP
 - **Texts** are English in the source and German in `po/de/`, in the words of the app
   (gettext through KI18n). Which photos are turned or cropped how is worked out in
   `crop.cpp`, by the same rules as in the app and the player; each has tests for them.
-- **As a package for Arch Linux** (`desktop/arch/PKGBUILD`), which CachyOS takes too.
+- **As a package for Arch Linux** (`desktop/arch/PKGBUILD`), which CachyOS takes too:
+  the program, its service and the service's systemd unit.
   Qt 6 and KDE Frameworks 6 keep their binary interfaces stable, so a rolling
   distribution's updates do not break it. A Flatpak or an AppImage would run anywhere,
   but cannot put entries into Plasma's *Disks & Devices* and Dolphin's menu, and
   would bring a second copy of Qt. A release holds pacman's index beside the package
   (`prmp.db`), so it is a repository, and the program is updated with the system.
+
+### 8.23 A library on each computer, and its copy on the player
+
+Several people share a player. Each has a laptop with prmp Photos, and photos come
+from phones and cameras. The aims: everyone can order their photos anywhere, also away
+from home; new photos arrive with as little effort as possible; the TV shows photos and
+albums whether a laptop is on or not.
+
+```
+At home     phone ──► player: inbox ──► laptop: library ──► player: copy ──► TV, app
+On a trip   phone ──► laptop: library                  (copied once back home)
+Anywhere    memory card ──► laptop: library
+```
+
+- **Each library has one owner: the person's laptop.** Folders are changed there and
+  nowhere else, so two versions never have to be reconciled, which is what makes
+  syncing hard. The player holds a copy, always there for the TV and the app; phones
+  only deliver. (One laptop for each person: a second would be a second owner.)
+- **The library is ordinary folders**, by default the user's folder for pictures. prmp
+  Photos, Dolphin, digiKam and others can all order it. Albums are the same small files
+  as ever ([`PHOTO-ALBUMS.md`](PHOTO-ALBUMS.md)), in the folder `Albums` of the
+  library, so that they move and are backed up with it.
+- **`prmp-photosd`, a service on the laptop**, does what must go on without a window:
+  it knows the library, takes in new photos and keeps the copy. It is the same code as
+  in the player (the crate `prmp-serve`: scans, small pictures, albums, taking files
+  in) and speaks the same interface, on this computer only: a port of 127.0.0.1 and a
+  token, both written to a file in the user's runtime folder that only the user can
+  read. So prmp Photos works with the laptop's library and with the player's by one and
+  the same code. systemd starts it with the session.
+- **The copy** is compared by path, size and time of change, as rsync does. The laptop
+  decides what is to be done, the player does it: files that moved are moved there (size,
+  time and fingerprint must agree), files that are gone go, new and changed ones are
+  sent with their SHA-256. Album files first, then the photos of an album that is to be
+  shown now, then the latest. It runs when something changed and when the player is
+  reached again; nothing is kept about the other side that could be wrong.
+- **What belongs to the copy**: photos, the raw files and films beside them, and albums.
+  Folders can be kept on the laptop only; what was copied of them before is then deleted
+  on the player for good, not kept in its trash.
+- **On the player** the copies are in `[photos] libraries` (`Libraries/anna/…`), a folder
+  of the photo library that prmpd may write to, as it may to the one for uploads. The
+  device that made a copy is the only one that may change it. The albums of a copy are
+  read from its `Albums` folder and appear beside the player's own ones as
+  `anna:Summer 2026`. The player never writes to them.
+- **Albums with photos of several people** are the player's own albums, as they always
+  were: every photo it has can be in them. They can be changed at home only.
+
+**Safeguards**, since files are deleted by a program here:
+
+- What goes from the copy, or is replaced by another version, is kept for 30 days in
+  `Libraries/.trash/anna/<date>/`.
+- If the library's folder is not there, or empty although it was not before (a disk that
+  is not mounted), nothing is done at all.
+- If more than 20 files and more than a tenth of the copy would go, nothing goes until
+  the user has said so: delete them on the player too, or bring them back from there.
+- The player writes a file beside its place, compares the hash, and only then gives it
+  its name. The copy keeps the time of change of the original.
+- A new laptop asks before it takes over a copy that another one made, and can fetch
+  the library from it.
+- It is a copy, no backup: what is deleted and not missed for 30 days is gone.
+
+**Planned**, in this order:
+
+1. *Photos from phones reach the laptop.* The folder for uploads becomes an inbox for
+   each person: the laptop fetches what is in it into its library, and when a photo is
+   back as part of the copy, the inbox's is deleted. On a trip, prmp Photos shows a QR
+   code with the laptop's address, and the phone sends what the laptop lacks directly;
+   the service listens on the network only while that window is open. The phone delivers
+   to both, laptop and player, and each asks only for what it lacks: so photos from a
+   trip can be shown on the TV before the laptop has been switched on. A phone on a USB
+   cable appears like a memory card. New photos go into folders by month, and a view
+   lists what is new, so nobody has to sort them.
+2. *Personal albums can be changed in the app.* Album files are then the only thing
+   that changes on both sides; if one was changed on both since the last time, both
+   versions are kept.
 
 ## 9. Versions
 
@@ -1802,7 +1905,7 @@ no tab and no settings for it.
 | Online videos | `[online_video]` | `online.rs`, `mediathek.rs`, `player_online.rs` | `online` | §8.12 | `online` | Online videos |
 | Web pages | `[web]` | `web.rs`, `player_web.rs` | `web` | §8.13 | `web` | Web pages on the TV |
 | Information pages | `[info_pages]`, `[downloads]` | `info.rs`, `player_info.rs`; `prmp-info` | `pages` | §8.14 | `info-pages` | Information pages |
-| Photos | `[photos]` | `photos.rs`, `player_photos.rs`; `prmp-photos` | `photos`; `desktop/` | §8.21, §8.22 | `photos` | Photos; DESKTOP.md |
+| Photos | `[photos]` | `photos.rs`, `player_photos.rs`; `prmp-photos`, `prmp-serve`; `prmp-photosd` | `photos`; `desktop/` | §8.21–§8.23 | `photos`, `photo-libraries` | Photos; DESKTOP.md |
 | TV power, CEC, volume | `[cec]`, `[display]`, `[audio]` | `power.rs`, `player_tvpower.rs`, `player_volume.rs`; `prmp-cec`, `prmp-display` | `settings` | §2.2, §2.3, §8.15 | `settings`, `troubleshooting` | Switching the TV off and on, Other TVs |
 | Remote controls | `[input]`, `[cec]` | `input.rs`, `keys.rs`, `actions.rs`, `player_keys.rs`, `player_remote.rs`; `prmp-bluetooth` | `settings` | §8.16 | `remote-keys` | A remote control of the player's own |
 | Lights, Zigbee | `[lights]` | `lights.rs`, `lights/`; `prmp-lights`, `prmp-zigbee` | `lights`, `widget` | §8.17–§8.19 | `lights`, `lights-…` | Lights |
@@ -1828,6 +1931,9 @@ hears it:
   channel changes? (HISTORY 0.8.23)
 - Photos (§8.21): how smoothly one passes into the next in 4K, and real phones'
   HEIC files (10 bits, HDR), which were tried with made-up ones only.
+- Photo libraries on computers (§8.23): how long the first copy of a real collection
+  takes over Wi-Fi, a laptop that sleeps in the middle of it, and whether "more than
+  a tenth" is the right measure for asking before files go from the copy.
 - The ordinary sound before the audio description on every channel (§8.7).
   (HISTORY 0.8.26)
 

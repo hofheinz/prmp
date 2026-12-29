@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::artist_images::{ArtistError, file_title, single_mbid};
-use prmp_library::{CoverError, CoverImage, Library};
+use prmp_library::{CoverImage, Library};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -153,13 +153,6 @@ async fn by_mbid(State(app): State<AppState>, Path(mbid): Path<String>) -> ApiRe
 }
 
 // ---- covers and pictures of artists ----
-
-impl From<CoverError> for ApiError {
-    fn from(_: CoverError) -> Self {
-        // Also a picture that cannot be read: as if there were none.
-        Self::not_found()
-    }
-}
 
 impl From<ArtistError> for ApiError {
     fn from(e: ArtistError) -> Self {

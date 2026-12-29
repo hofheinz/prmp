@@ -116,6 +116,7 @@ import io.github.hofheinz.prmp.ui.settings.NowLayoutScreen
 import io.github.hofheinz.prmp.ui.photos.PhotoAlbumRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoEditRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoFolderRoute
+import io.github.hofheinz.prmp.ui.photos.PhotoGuideRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoUploadRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoViewRoute
@@ -507,6 +508,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                     composable<PhotoViewRoute> { io.github.hofheinz.prmp.ui.photos.PhotoViewScreen(onBack = back) }
                     composable<PhotoEditRoute> { io.github.hofheinz.prmp.ui.photos.PhotoEditScreen(onBack = back) }
                     composable<SlideshowSettingsRoute> { io.github.hofheinz.prmp.ui.photos.SlideshowSettingsScreen(onBack = back) }
+                    composable<PhotoGuideRoute> { io.github.hofheinz.prmp.ui.photos.PhotoGuideScreen(onBack = back) }
                     composable<PhotoUploadRoute> { io.github.hofheinz.prmp.ui.photos.PhotoUploadScreen(onBack = back) }
                     composable<VideoTabRoute> {
                         io.github.hofheinz.prmp.ui.videos.VideosScreen(

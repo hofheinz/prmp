@@ -107,7 +107,7 @@ pub struct Photos {
 }
 
 /// Whether `file` is in `folder` or a folder within it.
-fn within(file: &str, folder: &str) -> bool {
+pub fn within(file: &str, folder: &str) -> bool {
     folder.is_empty() || file.strip_prefix(folder).is_some_and(|r| r.starts_with('/'))
 }
 
@@ -264,8 +264,7 @@ impl Library {
     /// Where a photo of the library is on the disk; `None`: a path that
     /// leads out of it.
     pub fn path(&self, file: &str) -> Option<PathBuf> {
-        let plain = !file.is_empty() && file.split('/').all(|p| !p.is_empty() && p != "." && p != "..");
-        (plain && !file.contains('\0')).then(|| self.root.join(file))
+        is_plain(file).then(|| self.root.join(file))
     }
 
     fn rows(&self) -> Result<HashMap<String, Row>> {
@@ -311,7 +310,8 @@ impl Library {
         fs::read_dir(&self.root)?;
         let mut rows = self.rows()?;
         let mut files = Vec::new();
-        find(&self.root, "", 0, &mut files);
+        let failed = &mut |dir: &Path, e| tracing::warn!("photos: {}: {e}", dir.display());
+        find(&self.root, "", 0, &head::is_photo, failed, &mut files);
         let mut stats = Stats::default();
         let mut done: Vec<(String, Row)> = Vec::new();
         let mut kept = HashMap::new();
@@ -402,6 +402,11 @@ impl Library {
     }
 }
 
+/// Whether a path stays within the folder it is meant for.
+pub fn is_plain(path: &str) -> bool {
+    !path.is_empty() && !path.contains('\0') && path.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
+}
+
 /// When the photo in a file says it was taken, if it does. An error: it is no
 /// photo.
 pub fn date_of(path: &Path) -> Result<Option<String>> {
@@ -427,23 +432,47 @@ fn fingerprint(bytes: i64, start: &[u8]) -> String {
     format!("{bytes}-{hex}")
 }
 
-/// A file with the name of a photo.
-struct Found {
-    file: String,
-    bytes: i64,
-    modified: i64,
+/// A file in a library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// Its path within the library.
+    pub file: String,
+    /// Its size.
+    pub bytes: i64,
+    /// When it was changed last (Unix time).
+    pub modified: i64,
+}
+
+/// The files below `root` that `take` wants by their path: photos or others.
+/// Hidden ones are left out, as in the library. A folder that cannot be read
+/// is an error: its files must not seem to be gone.
+pub fn files(root: &Path, take: &dyn Fn(&str) -> bool) -> Result<Vec<Found>> {
+    let mut out = Vec::new();
+    let mut failed = None;
+    find(root, "", 0, take, &mut |dir, e| failed = failed.take().or(Some((dir.to_path_buf(), e))), &mut out);
+    match failed {
+        None => Ok(out),
+        Some((dir, e)) => Err(std::io::Error::new(e.kind(), format!("{}: {e}", dir.display())).into()),
+    }
 }
 
 fn modified(md: &fs::Metadata) -> i64 {
     md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Find the photos in `dir`, whose path within the library is `folder`.
-/// What cannot be read is left out, with a note in the log.
-fn find(dir: &Path, folder: &str, deep: usize, out: &mut Vec<Found>) {
+/// Find the files `take` wants in `dir`, whose path within the library is
+/// `folder`. `failed` hears of folders that cannot be read.
+fn find(
+    dir: &Path,
+    folder: &str,
+    deep: usize,
+    take: &dyn Fn(&str) -> bool,
+    failed: &mut dyn FnMut(&Path, std::io::Error),
+    out: &mut Vec<Found>,
+) {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
-        Err(e) => return tracing::warn!("photos: {}: {e}", dir.display()),
+        Err(e) => return failed(dir, e),
     };
     for e in entries.flatten() {
         let name = e.file_name();
@@ -459,9 +488,9 @@ fn find(dir: &Path, folder: &str, deep: usize, out: &mut Vec<Found>) {
         let file = if folder.is_empty() { name.to_string() } else { format!("{folder}/{name}") };
         if md.is_dir() {
             if deep < DEEP {
-                find(&e.path(), &file, deep + 1, out);
+                find(&e.path(), &file, deep + 1, take, failed, out);
             }
-        } else if md.is_file() && head::is_photo(name) {
+        } else if md.is_file() && take(&file) {
             out.push(Found { file, bytes: md.len() as i64, modified: modified(&md) });
         }
     }

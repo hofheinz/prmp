@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 32;
+pub const CONFIG_VERSION: u32 = 33;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -75,8 +75,9 @@ impl Default for InfoPagesConfig {
     }
 }
 
-/// Photos: a folder of them, only read, the albums made of them, and where
-/// phones upload new ones (since config version 32; see [`crate::photos`]).
+/// Photos: a folder of them, only read, the albums made of them, where phones
+/// upload new ones, and where the copies of people's libraries are (since
+/// config version 32; see [`crate::photos`]).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct PhotosConfig {
@@ -90,20 +91,47 @@ pub struct PhotosConfig {
     /// Folder within `path` for uploaded photos; `""`: none can be
     /// uploaded.
     pub uploads: String,
+    /// Folder within `path` for the copies of the libraries people have on
+    /// their computers; `""`: none are taken.
+    pub libraries: String,
+}
+
+/// A folder within the photo library as a path with `/` between its parts;
+/// `None`: none is named.
+fn folder_in_library(name: &str) -> Option<String> {
+    let parts: Vec<&str> = name.trim().split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 impl PhotosConfig {
-    /// The folder for uploads as a path within the library, `/` between its
-    /// parts; `None` if nothing can be uploaded.
+    /// The folder for uploads; `None` if nothing can be uploaded.
     pub fn uploads_in_library(&self) -> Option<String> {
-        let parts: Vec<&str> = self.uploads.trim().split('/').filter(|p| !p.is_empty() && *p != ".").collect();
-        (!parts.is_empty()).then(|| parts.join("/"))
+        folder_in_library(&self.uploads)
+    }
+
+    /// The folder for the copies of libraries; `None`: none are taken.
+    pub fn libraries_in_library(&self) -> Option<String> {
+        folder_in_library(&self.libraries)
+    }
+
+    /// The folders within the library that prmpd writes to.
+    pub fn written(&self) -> Vec<PathBuf> {
+        [self.uploads_in_library(), self.libraries_in_library()]
+            .into_iter()
+            .flatten()
+            .map(|f| self.path.join(f))
+            .collect()
     }
 }
-
 impl Default for PhotosConfig {
     fn default() -> Self {
-        PhotosConfig { enabled: false, path: PathBuf::new(), albums: None, uploads: "Uploads".into() }
+        PhotosConfig {
+            enabled: false,
+            path: PathBuf::new(),
+            albums: None,
+            uploads: "Uploads".into(),
+            libraries: "Libraries".into(),
+        }
     }
 }
 
@@ -1329,6 +1357,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                     t.insert("info_pages".into(), v);
                 }
             }
+            // 32 → 33: [photos] libraries is new (optional, "Libraries").
+            32 => {}
             // 31 → 32: [photos] is new.
             31 => {
                 if !t.contains_key("photos")
@@ -1502,6 +1532,10 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             28 => add_section(&mut out, "info_pages", INFO_PAGES_SECTION),
             29 => out = v30_input_text(&out),
             31 => add_section(&mut out, "photos", PHOTOS_SECTION),
+            32 => {
+                out = photos_comments_33(&out);
+                out = add_to_section(&out, "photos", LIBRARIES_COMMENT);
+            }
             30 => {
                 out = out.replace("on_tv_standby", "tv_standby");
                 for (old, new) in V31_COMMENTS {
@@ -1876,6 +1910,34 @@ pub const TV_ON_IDLE_COMMENT: &str = "\
 # screen), \"live_tv\" (live TV on the channel watched last, or the first one
 # of the list) or \"radio\" (the station played last, or the first favourite).
 # tv_on_idle = \"blank\"
+";
+
+/// 32 → 33: prmpd writes to one more folder …
+const UPLOADS_COMMENT_32: &str = "\
+# The folder in path for new photos the app uploads from a phone: the
+# only one prmpd writes to. Nothing in it is changed or removed. \"\":
+# phones cannot upload.";
+const UPLOADS_COMMENT_33: &str = "\
+# The folder in path for new photos the app uploads from a phone. Nothing
+# in it is changed or removed. \"\": phones cannot upload.";
+const READ_COMMENT_32: &str = "\
+# with ffmpeg). They are only read; albums are lists of photos in files
+# of their own (docs/PHOTO-ALBUMS.md).";
+const READ_COMMENT_33: &str = "\
+# with ffmpeg). They are only read, but for the two folders below; albums
+# are lists of photos in files of their own (docs/PHOTO-ALBUMS.md).";
+
+fn photos_comments_33(text: &str) -> String {
+    text.replace(READ_COMMENT_32, READ_COMMENT_33).replace(UPLOADS_COMMENT_32, UPLOADS_COMMENT_33)
+}
+
+/// … `[photos] libraries`, documented (commented out).
+pub const LIBRARIES_COMMENT: &str = "\
+# The folder in path for the copies of the photo libraries people keep on
+# their computers with prmp Photos (docs/DESKTOP.md). What is deleted there
+# is kept here for 30 days, in its hidden folder .trash. prmpd writes to
+# no other folder in path than these two. \"\": no copies are taken.
+# libraries = \"Libraries\"
 ";
 
 /// 27 → 28: `[audio] volume_on_tv`, documented (commented out).
@@ -2531,9 +2593,19 @@ impl Config {
         );
         // Not up out of the library, and not where a scan would not find it.
         anyhow::ensure!(
-            self.photos.uploads_in_library().is_none_or(|u| u.split('/').all(|p| !p.starts_with('.'))),
-            "[photos] uploads must be a folder in path, not hidden, such as \"Uploads\""
+            [self.photos.uploads_in_library(), self.photos.libraries_in_library()]
+                .iter()
+                .flatten()
+                .all(|u| u.split('/').all(|p| !p.starts_with('.'))),
+            "[photos] uploads and libraries must be folders in path, not hidden, such as \"Uploads\""
         );
+        if let (Some(u), Some(l)) = (self.photos.uploads_in_library(), self.photos.libraries_in_library()) {
+            let inside = |a: &str, b: &str| std::path::Path::new(a).starts_with(b);
+            anyhow::ensure!(
+                !inside(&u, &l) && !inside(&l, &u),
+                "[photos] uploads and libraries must be two folders, neither of them within the other"
+            );
+        }
         anyhow::ensure!(
             !self.lights.enabled || self.lights.builtin() || self.lights.mqtt(),
             "[lights] enabled = true needs zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT)"
@@ -3000,7 +3072,6 @@ mod tests {
         assert!(!cfg.photos.enabled && cfg.photos.albums.is_none());
         assert_eq!(cfg.photo_albums_dir(), cfg.metadata_dir().join("albums"));
         assert_eq!(cfg.photos.uploads_in_library().as_deref(), Some("Uploads"));
-        assert!(include_str!("../../../deploy/prmp.toml.example").contains(PHOTOS_SECTION.trim_start()));
 
         let photos = |s: &str| {
             Config::parse(&format!("version = 32\n[photos]\n{s}\n")).and_then(|(c, _)| c.validate().map(|_| c.photos))
@@ -3010,6 +3081,32 @@ mod tests {
         assert_eq!(on.uploads_in_library().as_deref(), Some("New/Phone"));
         assert_eq!(photos("uploads = \" \"").unwrap().uploads_in_library(), None);
         assert!(photos("uploads = \"../x\"").is_err() && photos("uploads = \".new\"").is_err());
+    }
+
+    #[test]
+    fn migration_32_to_33_adds_the_libraries() {
+        let old = format!("version = 32\n{PHOTOS_SECTION}\n[downloads]\nenabled = true\n");
+        let new = migrate_text_to(&old, 32, 33);
+        let section = photos_comments_33(PHOTOS_SECTION) + LIBRARIES_COMMENT;
+        assert!(section.contains(READ_COMMENT_33) && section.contains(UPLOADS_COMMENT_33));
+        assert_eq!(new, format!("version = 33\n{section}\n[downloads]\nenabled = true\n"));
+        assert_eq!(migrate_text_to(&new, 32, 33), new);
+        let example = include_str!("../../../deploy/prmp.toml.example");
+        assert!(example.contains(&section.trim_start().replace("# libraries =", "libraries =")));
+        assert_eq!(Config::parse(&new).unwrap().0.photos.libraries_in_library().as_deref(), Some("Libraries"));
+        // Without the section, nothing is said about it.
+        assert_eq!(migrate_text_to("version = 32\n", 32, 33), "version = 33\n");
+
+        let photos = |s: &str| {
+            Config::parse(&format!("version = 33\n[photos]\npath = \"/p\"\n{s}\n"))
+                .and_then(|(c, _)| c.validate().map(|_| c.photos))
+        };
+        let written = |s: &str| photos(s).unwrap().written();
+        assert_eq!(written(""), [PathBuf::from("/p/Uploads"), "/p/Libraries".into()]);
+        assert_eq!(written("libraries = \"\""), [PathBuf::from("/p/Uploads")]);
+        for bad in ["libraries = \".x\"", "libraries = \"Uploads\"", "libraries = \"Uploads/of people\""] {
+            assert!(photos(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -3284,13 +3381,14 @@ mod tests {
 
     #[test]
     fn migration_12_to_13_adds_the_switches() {
+        let photos = photos_comments_33(PHOTOS_SECTION) + LIBRARIES_COMMENT;
         // Videos and lights were on by having a path / a device.
         let old = "version = 12\n\n[music]\n# mine\npath = \"/m\"\n\n[video]\npath = \"/v\"\n\n[lights]\nzigbee_device = \"auto\"\n";
         let new = migrate_text(old, 12);
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}{PHOTOS_SECTION}"
+                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}{photos}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -3307,7 +3405,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}{PHOTOS_SECTION}"
+                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}{photos}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();

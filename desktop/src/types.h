@@ -4,11 +4,16 @@
 
 #include "crop.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
 
 #include <optional>
+
+/// Whose library something is in: that of the player, or the user's own on
+/// this computer.
+enum class Side { Player, Own };
 
 /// A photo of the library, or of an album.
 struct Photo {
@@ -34,8 +39,9 @@ struct Photo {
     Crop crop;
     QString caption;
     State state = Ok;
+    Side side = Side::Player;
 
-    static Photo of(const QJsonObject &o);
+    static Photo of(const QJsonObject &o, Side side);
 
     QString name() const;
     QString folder() const;
@@ -53,6 +59,9 @@ struct Photo {
 
 struct Album {
     QString id;
+    /// Whose it is, for one of a library copied to the player; empty: it is
+    /// everybody's.
+    QString library;
     QString title;
     /// A change holds only for the version it was made for.
     qint64 version = 0;
@@ -65,7 +74,12 @@ struct Album {
     int fresh = 0;
     std::optional<Photo> cover;
 
-    static Album of(const QJsonObject &o);
+    /// With its owner: “anna: Summer”.
+    QString fullTitle() const
+    {
+        return library.isEmpty() ? title : library + QLatin1StringView(": ") + title;
+    }
+    static Album of(const QJsonObject &o, Side side = Side::Player);
 };
 
 struct Folder {
@@ -77,7 +91,8 @@ struct Folder {
     int folders = 0;
     std::optional<Photo> cover;
 
-    static Folder of(const QJsonObject &o);
+    static Folder of(const QJsonObject &o, Side side);
+    static QList<Folder> all(const QJsonArray &a, Side side);
 };
 
 /// How slideshows go, for every device.
@@ -113,6 +128,7 @@ struct Place {
     Kind kind = None;
     /// The album's ID or the folder's path; empty: all of the library.
     QString id;
+    Side side = Side::Player;
 
     bool operator==(const Place &) const = default;
     /// Whether a slideshow of it can be shown.
@@ -120,8 +136,12 @@ struct Place {
     {
         return kind == AnAlbum || kind == AFolder;
     }
+    bool own() const
+    {
+        return side == Side::Own;
+    }
 };
 
-QList<Photo> photosOf(const QJsonValue &v);
+QList<Photo> photosOf(const QJsonValue &v, Side side);
 /// "12 July 2026, 12:39", as the session's language has it; empty if not known.
 QString dateText(const QString &taken);

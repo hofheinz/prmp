@@ -287,7 +287,7 @@ impl ArtistImages {
     // ---- previews to choose from ----
 
     fn preview_base(&self, file: &str) -> PathBuf {
-        self.previews.join(&crate::auth::sha256_hex(file.as_bytes())[..20])
+        self.previews.join(&crate::system::sha256_hex(file.as_bytes())[..20])
     }
 
     pub fn preview(&self, file: &str) -> Option<PathBuf> {

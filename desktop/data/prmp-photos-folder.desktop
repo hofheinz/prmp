@@ -4,7 +4,7 @@ MimeType=inode/directory;image/*;
 Actions=copy;
 
 [Desktop Action copy]
-Name=Copy Photos into prmp’s Library
-Name[de]=Fotos in die Bibliothek von prmp kopieren
+Name=Copy Photos with prmp Photos
+Name[de]=Fotos mit prmp Fotos kopieren
 Exec=prmp-photos %F
 Icon=io.github.hofheinz.prmp.photos

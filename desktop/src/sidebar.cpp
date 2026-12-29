@@ -1,6 +1,7 @@
 #include "sidebar.h"
 
 #include "cards.h"
+#include "own.h"
 #include "photomodel.h"
 #include "photoview.h"
 #include "player.h"
@@ -42,6 +43,11 @@ QStandardItem *entry(int kind, const QString &text, const QString &icon = {})
 int kind(const QModelIndex &i)
 {
     return i.isValid() ? i.data(M::KindRole).toInt() : M::Heading;
+}
+
+Place placeOf(const QModelIndex &i)
+{
+    return {Place::Kind(kind(i)), i.data(M::IdRole).toString(), i.data(M::OwnRole).toBool() ? Side::Own : Side::Player};
 }
 
 /// Name at the left, number at the right, an album with its first photo.
@@ -106,6 +112,11 @@ public:
             p->drawText(r, Qt::AlignRight | Qt::AlignVCenter, t);
             r.setRight(r.right() - o.fontMetrics.horizontalAdvance(t) - 8);
         }
+        if (i.data(M::HereOnlyRole).toBool()) {
+            constexpr int Mark = 16;
+            QIcon::fromTheme(u"network-disconnect"_s).paint(p, QRect(r.right() - Mark, r.center().y() - Mark / 2 + 1, Mark, Mark));
+            r.setRight(r.right() - Mark - 6);
+        }
         if (const int fresh = i.data(M::FreshRole).toInt(); fresh > 0) {
             const auto t = i18ncp("photos in a folder that an album does not have", "%1 new", "%1 new", fresh);
             const int h = o.fontMetrics.height();
@@ -131,9 +142,10 @@ private:
 
 // ---- the folders ----
 
-PlacesModel::PlacesModel(Player *player, QObject *parent)
+PlacesModel::PlacesModel(Player *player, Own *own, QObject *parent)
     : QStandardItemModel(parent)
     , m_player(player)
+    , m_own(own)
 {
 }
 
@@ -159,34 +171,39 @@ void PlacesModel::refresh(QStandardItem *folder)
     folder->setData(true, FetchedRole);
     const QPersistentModelIndex at = folder->index();
     const QString path = folder->data(IdRole).toString();
-    m_player->get(u"/photos/folder"_s, {{u"folder"_s, path}}, this, [this, at](const Answer &a) {
+    const bool own = folder->data(OwnRole).toBool();
+    (own ? m_own->photos() : m_player)->get(u"/photos/folder"_s, {{u"folder"_s, path}}, this, [this, at, own](const Answer &a) {
         auto *folder = at.isValid() ? itemFromIndex(at) : nullptr;
         if (!folder) {
             return;
         }
-        if (!a.ok()) {
+        // (A folder without photos is not known to the service.)
+        if (!a.ok() && !(own && a.status == 404 && m_own->hasFolder(folder->data(IdRole).toString()))) {
             // Opened again, it is tried again.
             folder->setData(false, FetchedRole);
             return;
         }
-        const auto all = a.json[u"folders"].toArray();
+        const auto known = a.json[u"folders"].toArray();
+        const auto all = own ? m_own->foldersIn(folder->data(IdRole).toString(), known) : Folder::all(known, Side::Player);
         QHash<QString, QStandardItem *> there;
         for (int n = folder->rowCount() - 1; n >= 0; --n) {
             there.insert(folder->child(n)->data(IdRole).toString(), folder->child(n));
         }
         // Those that stay keep what is open in them.
         for (int n = 0; n < all.size(); ++n) {
-            const auto f = Folder::of(all[n].toObject());
+            const auto &f = all[n];
             auto *i = there.take(f.path);
             if (!i) {
                 i = entry(Place::AFolder, f.name, u"folder-pictures"_s);
                 i->setData(f.path, IdRole);
+                i->setData(own, OwnRole);
                 folder->insertRow(n, i);
             } else if (i->row() != n) {
                 folder->insertRow(n, folder->takeRow(i->row()));
             }
             i->setData(f.photos, CountRole);
             i->setData(f.folders, FoldersRole);
+            i->setData(own && m_own->isHereOnly(f.path), HereOnlyRole);
             if (i->data(FetchedRole).toBool()) {
                 refresh(i);
             }
@@ -194,29 +211,43 @@ void PlacesModel::refresh(QStandardItem *folder)
         for (auto *gone : std::as_const(there)) {
             folder->removeRow(gone->row());
         }
+        Q_EMIT filled();
     });
 }
 
 // ---- the tree ----
 
-Sidebar::Sidebar(Player *player, Thumbs *thumbs, Cards *cards, QWidget *parent)
-    : QTreeView(parent)
-    , m_player(player)
-    , m_cards(cards)
-    , m_model(new PlacesModel(player, this))
-    , m_albums(entry(M::Heading, i18nc("@title:group", "Albums")))
-    , m_loose(entry(Place::Loose, i18nc("@item photos", "In no album"), u"view-list-icons"_s))
-    , m_library(entry(Place::AFolder, i18nc("@item", "Photo library"), u"folder-pictures"_s))
-    , m_drives(entry(M::Heading, i18nc("@title:group", "Cards and drives")))
+Sidebar::Part Sidebar::part(Player *of)
 {
-    auto *library = entry(M::Heading, i18nc("@title:group", "Photo library"));
-    m_library->setText(i18nc("@item of the photo library", "Folders"));
-    m_library->setData(QString(), M::IdRole);
-    for (auto *i : {m_albums, library, m_drives}) {
+    const bool own = of->side() == Side::Own;
+    Part p{of, entry(M::Heading, {}), entry(M::Heading, {}), entry(Place::Loose, i18nc("@item photos", "In no album"), u"view-list-icons"_s), entry(Place::AFolder, i18nc("@item of the photo library", "Folders"), u"folder-pictures"_s)};
+    p.folders->setData(QString(), M::IdRole);
+    for (auto *i : {p.albums, p.photos}) {
         m_model->appendRow(i);
     }
-    library->appendRow(m_loose);
-    library->appendRow(m_library);
+    for (auto *i : {p.loose, p.folders}) {
+        p.photos->appendRow(i);
+    }
+    for (auto *i : {p.albums, p.photos, p.loose, p.folders}) {
+        i->setData(own, M::OwnRole);
+    }
+    return p;
+}
+
+Sidebar::Sidebar(Player *player, Own *own, Thumbs *thumbs, Cards *cards, QWidget *parent)
+    : QTreeView(parent)
+    , m_player(player)
+    , m_own(own)
+    , m_cards(cards)
+    , m_model(new PlacesModel(player, own, this))
+    , m_mine(part(own->photos()))
+    , m_setUp(entry(M::SetUp, i18nc("@item", "Set Up Your Library…"), u"folder-new"_s))
+    , m_theirs(part(player))
+    , m_drives(entry(M::Heading, i18nc("@title:group", "Cards and drives")))
+{
+    m_mine.photos->appendRow(m_setUp);
+    m_setUp->setToolTip(i18nc("@info:tooltip", "For your own photos on this computer, which the player at home gets a copy of"));
+    m_model->appendRow(m_drives);
     setModel(m_model);
     setItemDelegate(new Rows(thumbs, this));
     setHeaderHidden(true);
@@ -229,16 +260,35 @@ Sidebar::Sidebar(Player *player, Thumbs *thumbs, Cards *cards, QWidget *parent)
     setContextMenuPolicy(Qt::CustomContextMenu);
     setFrameShape(NoFrame);
     setMouseTracking(true);
-    for (auto *i : {m_albums, library, m_drives}) {
+    for (auto *i : {m_mine.albums, m_mine.photos, m_theirs.albums, m_theirs.photos, m_drives}) {
         expand(i->index());
     }
 
-    connect(player, &Player::albumsChanged, this, &Sidebar::fillAlbums);
-    connect(player, &Player::overviewChanged, this, &Sidebar::fillNumbers);
-    connect(player, &Player::libraryChanged, this, [this] {
-        m_model->refresh(m_library);
-        // The first folders are seen at once.
-        expand(m_library->index());
+    for (const auto *p : {&m_mine, &m_theirs}) {
+        connect(p->of, &Player::albumsChanged, this, [this, p] {
+            fillAlbums(*p);
+        });
+        connect(p->of, &Player::overviewChanged, this, [this, p] {
+            fillNumbers(*p);
+        });
+        connect(p->of, &Player::libraryChanged, this, [this, p] {
+            m_model->refresh(p->folders);
+            // The first folders are seen at once.
+            expand(p->folders->index());
+        });
+        fillNumbers(*p);
+    }
+    connect(m_model, &PlacesModel::filled, this, [this] {
+        if (m_deeper) {
+            show(m_place);
+        }
+    });
+    connect(player, &Player::stateChanged, this, &Sidebar::arrange);
+    connect(own, &Own::changed, this, [this] {
+        arrange();
+        // Which of the player's albums are the copies of one's own.
+        fillAlbums(m_theirs);
+        markHereOnly(m_mine.folders);
     });
     connect(cards, &Cards::changed, this, &Sidebar::fillCards);
     connect(thumbs, &Thumbs::changed, viewport(), qOverload<>(&QWidget::update));
@@ -247,55 +297,105 @@ Sidebar::Sidebar(Player *player, Thumbs *thumbs, Cards *cards, QWidget *parent)
         if (kind(i) == M::Card) {
             Q_EMIT cardChosen(i.data(M::IdRole).toString());
             show(m_place);
+        } else if (kind(i) == M::SetUp) {
+            Q_EMIT setUpWanted();
+            show(m_place);
         }
     });
     connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
         const auto i = indexAt(at);
         const int k = kind(i);
+        const auto to = viewport()->mapToGlobal(at);
         if (k > Place::None) {
-            Q_EMIT menuWanted({Place::Kind(k), i.data(M::IdRole).toString()}, viewport()->mapToGlobal(at));
-        } else if (k == M::Heading && (!i.isValid() || i == m_albums->index())) {
-            Q_EMIT menuWanted({Place::Albums, {}}, viewport()->mapToGlobal(at));
+            Q_EMIT menuWanted(placeOf(i), to);
+        } else if (i == m_mine.albums->index() || i == m_theirs.albums->index()) {
+            Q_EMIT menuWanted({Place::Albums, {}, placeOf(i).side}, to);
+        } else if (!i.isValid()) {
+            Q_EMIT menuWanted({Place::Albums, {}, m_own->isSetUp() ? Side::Own : Side::Player}, to);
         } else if (k == M::Card) {
-            Q_EMIT cardMenuWanted(i.data(M::IdRole).toString(), viewport()->mapToGlobal(at));
+            Q_EMIT cardMenuWanted(i.data(M::IdRole).toString(), to);
             show(m_place);
         }
     });
-    fillAlbums();
-    fillNumbers();
+    arrange();
+    fillAlbums(m_mine);
+    fillAlbums(m_theirs);
     fillCards();
 }
 
-void Sidebar::fillAlbums()
+void Sidebar::arrange()
+{
+    const bool mine = m_own->isSetUp();
+    const bool theirs = m_player->pairing().valid();
+    const auto hide = [this](const QStandardItem *i, bool on) {
+        setRowHidden(i->row(), i->parent() ? i->parent()->index() : QModelIndex(), on);
+    };
+    m_mine.albums->setText(i18nc("@title:group", "My albums"));
+    m_mine.photos->setText(i18nc("@title:group", "My photos"));
+    m_theirs.albums->setText(mine ? i18nc("@title:group", "Albums on the player") : i18nc("@title:group", "Albums"));
+    if (m_player->state() == Player::Away) {
+        // What was there last stays in sight.
+        m_theirs.photos->setText(i18nc("@title:group", "Player (not reachable)"));
+    } else {
+        m_theirs.photos->setText(mine ? i18nc("@title:group", "Photos on the player") : i18nc("@title:group", "Photo library"));
+    }
+    hide(m_mine.albums, !mine);
+    hide(m_mine.loose, !mine);
+    hide(m_mine.folders, !mine);
+    hide(m_setUp, mine);
+    hide(m_mine.photos, !m_own->known());
+    hide(m_theirs.albums, !theirs);
+    hide(m_theirs.photos, !theirs);
+}
+
+void Sidebar::fillAlbums(const Part &part)
 {
     m_filling = true;
-    const auto &all = m_player->albums();
-    m_albums->setRowCount(all.size());
+    auto all = part.of->albums();
+    if (part.of == m_player && m_own->isSetUp()) {
+        // One's own are above, as they are here.
+        all.removeIf([this](const Album &a) {
+            return a.library == m_own->name();
+        });
+    }
+    part.albums->setRowCount(all.size());
     for (int n = 0; n < all.size(); ++n) {
-        auto *i = m_albums->child(n);
+        auto *i = part.albums->child(n);
         if (!i) {
             i = entry(Place::AnAlbum, {}, u"folder-image"_s);
-            m_albums->setChild(n, i);
+            part.albums->setChild(n, i);
         }
         const auto &a = all[n];
-        i->setText(a.title);
+        i->setText(a.fullTitle());
         i->setData(a.id, M::IdRole);
+        i->setData(part.of->side() == Side::Own, M::OwnRole);
         i->setData(a.photos, M::CountRole);
         i->setData(a.fresh, M::FreshRole);
         i->setData(a.cover ? QVariant::fromValue(*a.cover) : QVariant(), M::CoverRole);
-        i->setToolTip(a.title);
+        i->setToolTip(a.library.isEmpty() ? a.title : i18nc("@info:tooltip %1: an album, %2: a person", "%1, an album of %2", a.title, a.library));
     }
-    expand(m_albums->index());
+    expand(part.albums->index());
     m_filling = false;
     show(m_place);
 }
 
-void Sidebar::fillNumbers()
+void Sidebar::fillNumbers(const Part &part)
 {
-    m_loose->setData(m_player->loose(), M::CountRole);
-    m_library->setData(m_player->photos(), M::CountRole);
+    part.loose->setData(part.of->loose(), M::CountRole);
+    part.folders->setData(part.of->photos(), M::CountRole);
     // Whether it has folders is seen when they come.
-    m_library->setData(1, M::FoldersRole);
+    part.folders->setData(1, M::FoldersRole);
+}
+
+void Sidebar::markHereOnly(QStandardItem *folder)
+{
+    for (int n = 0; n < folder->rowCount(); ++n) {
+        auto *i = folder->child(n);
+        const bool on = m_own->isHereOnly(i->data(M::IdRole).toString());
+        i->setData(on, M::HereOnlyRole);
+        i->setToolTip(on ? i18nc("@info:tooltip a folder", "Only on this computer") : QString());
+        markHereOnly(i);
+    }
 }
 
 void Sidebar::fillCards()
@@ -320,18 +420,20 @@ void Sidebar::show(const Place &place)
 {
     m_place = place;
     m_filling = true;
+    m_deeper = false;
     QModelIndex at;
+    const auto &part = partOf(place.side);
     if (place.kind == Place::Loose) {
-        at = m_loose->index();
+        at = part.loose->index();
     } else if (place.kind == Place::AnAlbum) {
-        for (int n = 0; n < m_albums->rowCount(); ++n) {
-            if (m_albums->child(n)->data(M::IdRole).toString() == place.id) {
-                at = m_albums->child(n)->index();
+        for (int n = 0; n < part.albums->rowCount(); ++n) {
+            if (part.albums->child(n)->data(M::IdRole).toString() == place.id) {
+                at = part.albums->child(n)->index();
             }
         }
     } else if (place.kind == Place::AFolder) {
         // As far down as the folders are known here.
-        auto *i = m_library;
+        auto *i = part.folders;
         for (int n = 0; i && n < i->rowCount(); ++n) {
             const auto id = i->child(n)->data(M::IdRole).toString();
             if (place.id == id || place.id.startsWith(id + u'/')) {
@@ -340,6 +442,10 @@ void Sidebar::show(const Place &place)
             }
         }
         at = i->index();
+        m_deeper = i->data(M::IdRole).toString() != place.id && m_model->canFetchMore(at);
+        if (m_deeper) {
+            m_model->fetchMore(at);
+        }
     }
     if (at.isValid()) {
         setCurrentIndex(at);
@@ -355,7 +461,7 @@ void Sidebar::currentChanged(const QModelIndex &now, const QModelIndex &before)
     QTreeView::currentChanged(now, before);
     const int k = kind(now);
     if (!m_filling && k > Place::None) {
-        const Place p{Place::Kind(k), now.data(M::IdRole).toString()};
+        const auto p = placeOf(now);
         if (p != m_place) {
             m_place = p;
             Q_EMIT chosen(p);
@@ -365,18 +471,40 @@ void Sidebar::currentChanged(const QModelIndex &now, const QModelIndex &before)
 
 // ---- dropping ----
 
-std::optional<QString> Sidebar::target(const QPoint &at) const
+std::optional<Place> Sidebar::target(const QPoint &at) const
 {
     const auto i = indexAt(at);
-    if (kind(i) == Place::AnAlbum) {
-        return i.data(M::IdRole).toString();
+    auto to = placeOf(i);
+    const bool own = m_dragged == Side::Own;
+    if (i == m_mine.albums->index() || i == m_theirs.albums->index()) {
+        to.kind = Place::Albums;
     }
-    return i == m_albums->index() ? std::optional(QString()) : std::nullopt;
+    switch (to.kind) {
+    case Place::AnAlbum: {
+        // Someone's own album is theirs to change.
+        const auto *a = partOf(to.side).of->album(to.id);
+        if (!a || !a->library.isEmpty()) {
+            return {};
+        }
+        [[fallthrough]];
+    }
+    case Place::Albums:
+        // One's own photos may go into an album on the player, too: as they
+        // are there. Not the other way round.
+        return own || !to.own() ? std::optional(to) : std::nullopt;
+    case Place::AFolder:
+        // Into it, on this computer.
+        return own && to.own() ? std::optional(to) : std::nullopt;
+    default:
+        return {};
+    }
 }
 
 void Sidebar::dragEnterEvent(QDragEnterEvent *e)
 {
     if (e->mimeData()->hasFormat(PhotoModel::Mime)) {
+        const bool own = QJsonDocument::fromJson(e->mimeData()->data(PhotoModel::Mime))[u"own"].toBool();
+        m_dragged = own ? Side::Own : Side::Player;
         e->acceptProposedAction();
     } else {
         // Files are for the window.
@@ -420,7 +548,7 @@ void Sidebar::dropEvent(QDropEvent *e)
     // Copied, so that nothing is taken away where they come from.
     e->setDropAction(Qt::CopyAction);
     e->accept();
-    Q_EMIT dropped(*t, o[u"files"].toVariant().toStringList(), o[u"folders"].toVariant().toStringList());
+    Q_EMIT dropped(*t, m_dragged, o[u"files"].toVariant().toStringList(), o[u"folders"].toVariant().toStringList());
 }
 
 void Sidebar::drawRow(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const

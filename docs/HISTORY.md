@@ -114,6 +114,7 @@ other document. A new version's record goes before the last chapter.
 - [1.1.1](#111-sound-that-comes-back-larger-buttons-for-the-slideshow) Sound that comes back, larger buttons for the slideshow
 - [1.2.0](#120-prmp-photos-for-the-desktop) prmp Photos for the desktop
 - [1.2.1](#121-a-soundbar-that-sleeps-and-no-stop-after-a-channel-has-come) A soundbar that sleeps, and no stop after a channel has come
+- [1.3.0](#130-a-photo-library-on-everyones-own-computer) A photo library on everyone's own computer
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -6075,6 +6076,63 @@ went on. It had been taken for the TV finding its soundbar.
 *Not tried*: a real soundbar. The test is a made-up TV and soundbar behind the kernel's
 CEC interface: one that sleeps, one that ignores the first request, one that stays on.
 
+## 1.3.0 A photo library on everyone's own computer
+
+*Why*: with 1.2 all photos were on the player. The folder for uploads grew without
+end, and nobody sorted it; and the photos could not be looked at or arranged away from
+home, where most of them are taken. Several people live with one player, each with a
+laptop, some with cameras. What was wanted: a library on each laptop, copying from a
+card without thinking, slideshows on the TV whether the laptop is on or not, and
+everything but the TV also on a trip.
+
+*Changed*:
+
+- **prmp Photos has a library of one's own**: an ordinary folder on the computer, set up
+  by an assistant when the program starts for the first time. Copying from a card,
+  folders, albums and slideshows work without the player. DESIGN §8.22, use:
+  DESKTOP.md.
+- **`prmp-photosd`**, a service that comes with it, looks after that folder and keeps
+  its copy on the player: DESIGN §8.23. It is the player's own code for photos, moved
+  into the crate `prmp-serve`, with the same interface.
+- **The player takes copies of libraries** (`[photos] libraries`, configuration format
+  33) and reads the albums in them. What is deleted stays in a trash for 30 days.
+- **Folders in prmp Photos**: new, rename, move by dragging, to the trash, with undo.
+- **Folders can stay on the computer only.** The assistant asks which, before the first
+  photo is copied; later it is in a folder's menu.
+- **A slideshow on the computer**, in full screen.
+- **The way of the photos is explained**: in the assistant, in the program's menu (F1),
+  in the app on a page of its own (menu of the Photos tab) and in its help. The status
+  bar of prmp Photos always says how the copy is doing.
+- **In the app**, albums are grouped by whose they are; those from somebody's library
+  can be looked at and shown there, not changed.
+
+*Considered*:
+
+- Each laptop as it is, with the TV fetching from it: no slideshow while it sleeps.
+- One library for all on the player, laptops with copies: nothing can be arranged on a
+  trip without changes from two sides, and those have to be reconciled.
+- Syncthing or rsync for the copy: a second thing to set up on every machine, which
+  knows nothing of albums, of photos needed first, of a disk that is not plugged in, nor
+  of who may see what.
+- A share (NFS, SMB) for the laptops: the player would have to serve files as well, and
+  the photos would not be there on a trip.
+- Albums with photos of several people that follow into each library: they stay the
+  player's own albums, as they were. Everything else would have needed rules nobody
+  could keep in mind.
+- Moving and trashing files in the service: then the desktop's undo, trash and
+  progress would not know of it.
+
+*Tried* with a made-up desktop and a player on one machine: setting up, copying from a
+card, moving, renaming and deleting folders, all of it seen in the copy; folders left
+out in the assistant, of which nothing reached the player; the player away and back; a
+folder of photos that had vanished (nothing was deleted, and "bring them back" brought
+back every file with its date); a folder taken out of the copy.
+
+The package was built and installed in a clean Arch system.
+
+*Not tried*: a real collection with tens of thousands of photos, Wi-Fi, a laptop that
+sleeps in the middle of copying, a real Plasma desktop.
+
 ## The configuration file's format, version by version
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -6108,7 +6166,7 @@ CEC interface: one that sleeps, one that ignores the first request, one that sta
   `[audio] volume_on_tv` (0.8.33); 29 `[info_pages]` (0.8.40);
   30 `[input] number_wait`, `long_press` and `keys` with actions (0.8.47);
   31 `[cec] on_tv_standby` became `tv_standby` (0.8.59); 32 `[photos]`
-  (1.1.0).
+  (1.1.0); 33 `[photos] libraries` (1.3.0).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

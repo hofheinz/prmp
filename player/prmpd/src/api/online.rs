@@ -125,7 +125,7 @@ async fn picture(State(app): State<AppState>, Query(q): Query<PictureQ>) -> Resp
         // A page or picture that did not load: none for now (asked again
         // next time).
         Err(e) => {
-            tracing::debug!("mediathek: no picture: {}", e.2);
+            tracing::debug!("mediathek: no picture: {}", e.message());
             ApiError::not_found().into_response()
         }
     }

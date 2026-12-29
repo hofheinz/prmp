@@ -1,24 +1,28 @@
-//! Photos (`[photos]`): the library, its albums, and what phones upload.
-//! Finding and reading photos and the album files are the crate
+//! A photo library as a service: the library, its albums, and files taken
+//! into it. Finding and reading photos and the album files are the crate
 //! `prmp-photos`; this module keeps the settings, runs the scans, makes the
-//! small pictures for the apps and takes uploads.
-//! [`crate::player::photos_ctl`] shows slideshows on the TV.
+//! small pictures for the apps and takes new files.
 //!
-//! - **The library** (`[photos] path`) is only read. The one exception is
-//!   the folder for uploads (`[photos] uploads`), where new files are added
-//!   and nothing is ever changed or removed.
-//! - **Albums** are files in a folder of their own (`[photos] albums`,
-//!   `docs/PHOTO-ALBUMS.md`), watched like the library: other programs may
-//!   write them.
+//! There are two of them: `prmpd` serves the photos of the player, and
+//! `prmp-photosd` the library of whoever uses the computer ([`Setup`] says how
+//! they differ).
+//!
+//! - **The library** is only read, but for the folder new files go to
+//!   ([`Arrivals`]), where files are added and nothing is ever changed or
+//!   removed, and the copies of other libraries ([`copies`]).
+//! - **Albums** are files in a folder of their own (`docs/PHOTO-ALBUMS.md`),
+//!   watched like the library: other programs may write them.
 //! - **Kept**: the index of the library (`photos.db`) and the small
 //!   pictures (`photos/`) in the cache; the settings and what was shown last
-//!   in `state.db` under `photos`; which files were uploaded in its table
-//!   `photo_uploads`.
+//!   in the service's database under `photos`; which files were uploaded in
+//!   its table `photo_uploads` ([`UPLOADS`]).
 
-use crate::clock::now;
-use crate::config::Config;
-use crate::player::Player;
-use crate::state::StateDb;
+pub mod api;
+pub mod copies;
+
+use crate::db::Db;
+use crate::system;
+use copies::Copies;
 use prmp_photos::album::{Albums, State, Stored};
 use prmp_photos::library::{Library, Order, Photo, Photos as All};
 use prmp_photos::picture::{Fit, Reader, Rgb, View};
@@ -33,12 +37,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime};
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 
-/// Where the settings are kept in `state.db`.
+/// Where the settings are kept in the database.
 const SETTINGS: &str = "photos";
 /// The longer edge of the pictures the apps may ask for.
-pub const SIZES: [u32; 4] = [240, 480, 1080, 2160];
+pub const SIZES: [u32; 5] = [240, 480, 1080, 2160, 3840];
 /// Pictures read at the same time: each takes a processor and, for a large
 /// photo, some hundred megabytes.
 const AT_ONCE: usize = 2;
@@ -53,6 +57,48 @@ pub const MAX_COMPANION: u64 = 100 << 30;
 const UPLOADING: &str = ".prmp-upload-";
 /// So much stays free on the disk photos are uploaded to.
 const KEEP_FREE: u64 = 1_000_000_000;
+
+/// The steps that make the table of the files that were uploaded, by the
+/// SHA-256 of the file and by the fingerprint the library knows photos by
+/// (NULL: from before 1.2.0), so that none comes twice, also after it was
+/// moved or deleted.
+pub const UPLOADS: [&str; 2] = [
+    "CREATE TABLE photo_uploads(sha256 TEXT PRIMARY KEY, file TEXT NOT NULL, added INTEGER NOT NULL) WITHOUT ROWID;",
+    "ALTER TABLE photo_uploads ADD COLUMN fingerprint TEXT;
+     CREATE INDEX photo_uploads_print ON photo_uploads(fingerprint);",
+];
+
+/// Where new files go in the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Arrivals {
+    /// None are taken.
+    Refused,
+    /// Into this folder, in it into one for each device, and there into one
+    /// for each month. The player: phones upload to it.
+    Folder(String),
+    /// Into the library itself, into a folder for each month within one for
+    /// the year (`2026/2026-07`). Someone's own library.
+    Library,
+}
+
+/// What a photo service is made with.
+pub struct Setup {
+    /// The folder of the library.
+    pub library: PathBuf,
+    /// The folder of the albums.
+    pub albums: PathBuf,
+    /// Where the index and the small pictures are.
+    pub cache: PathBuf,
+    /// Where new files go.
+    pub arrivals: Arrivals,
+    /// The folder within the library that holds the copies of other
+    /// libraries, if there may be any.
+    pub copies: Option<String>,
+    /// Has the tables of [`crate::db::VALUES`] and [`UPLOADS`].
+    pub db: Arc<Db>,
+    /// Gets an object for each change, for the clients.
+    pub events: broadcast::Sender<Value>,
+}
 
 /// What a slideshow is made of.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +120,7 @@ pub struct Settings {
     pub fade: bool,
     /// The captions of an album are shown.
     pub captions: bool,
+    /// In random order.
     pub shuffle: bool,
     /// How the photos of a folder are sorted.
     pub order: Order,
@@ -103,9 +150,13 @@ pub struct Change {
 pub struct Slide {
     /// Its place in the album or folder.
     pub index: usize,
+    /// The photo in the library.
     pub photo: Photo,
+    /// Rotation and crop.
     pub view: View,
+    /// What the album says about it.
     pub caption: String,
+    /// How it fares in the library.
     pub state: State,
 }
 
@@ -114,28 +165,32 @@ pub struct Slide {
 pub struct Slides {
     /// The title of the album or the name of the folder; empty: all photos.
     pub title: String,
+    /// In their order.
     pub slides: Vec<Slide>,
     /// Photos in it, those missing included.
     pub count: usize,
 }
 
+/// The service. [`api::routes`] makes it available to clients.
 pub struct Photos {
     lib: Library,
+    /// The service's own albums. (Those of the copies: [`Photos::album`].)
     pub albums: Albums,
+    copies: Option<Copies>,
     reader: Reader,
-    db: Arc<StateDb>,
+    db: Arc<Db>,
     settings: Mutex<Settings>,
     small: PathBuf,
-    /// The folder for uploads, within the library.
-    uploads: Option<String>,
+    arrivals: Arrivals,
     storing: Mutex<()>,
     scanning: AtomicBool,
     last_scan: Mutex<Value>,
-    /// The apps are about to be told of photos that came.
-    pub news: AtomicBool,
+    /// The clients are about to be told of photos that came.
+    news: AtomicBool,
     /// How many pictures are being read.
     reading: Mutex<usize>,
     read: Condvar,
+    events: broadcast::Sender<Value>,
     changed: watch::Sender<u64>,
 }
 
@@ -180,7 +235,7 @@ pub struct About {
     pub name: String,
     /// The sender's date of the photo, for one that has none itself.
     pub taken: Option<String>,
-    /// The folder for it within that for uploads.
+    /// The folder for it within the one for new files.
     pub folder: Option<String>,
     /// In that folder, into one for the month it was taken in.
     #[serde(default)]
@@ -210,10 +265,13 @@ pub struct Uploaded {
 /// Why an upload is not taken.
 #[derive(Debug, thiserror::Error)]
 pub enum UploadError {
+    /// It has another SHA-256.
     #[error("the file did not arrive as it was sent")]
     Damaged,
+    /// Too little space would be left.
     #[error("the disk for photos is full")]
     Full,
+    /// Anything else.
     #[error(transparent)]
     Other(#[from] Error),
 }
@@ -234,9 +292,50 @@ pub struct Upload {
 }
 
 impl Upload {
+    /// Begin to take a file into the folder `dir`, of so many bytes if that
+    /// is known.
+    fn begin(dir: &Path, bytes: Option<u64>) -> std::result::Result<Upload, UploadError> {
+        fs::create_dir_all(dir)?;
+        if system::free_bytes(dir).is_some_and(|f| f < KEEP_FREE + bytes.unwrap_or(0)) {
+            return Err(UploadError::Full);
+        }
+        let path = dir.join(format!("{UPLOADING}{}", system::hex(&system::random_bytes::<8>())));
+        let file = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+        Ok(Upload { path, file, hash: ring::digest::Context::new(&ring::digest::SHA256), placed: false })
+    }
+
+    /// The next piece of it.
     pub fn write(&mut self, data: &[u8]) -> std::io::Result<()> {
         self.hash.update(data);
         self.file.write_all(data)
+    }
+
+    /// Whether all of it arrived.
+    fn check(&self, sha256: &str) -> std::result::Result<(), UploadError> {
+        let hash = self.hash.clone().finish();
+        if system::hex(hash.as_ref()) == sha256 { Ok(()) } else { Err(UploadError::Damaged) }
+    }
+
+    /// Give it a time (Unix) as if it had been changed then.
+    fn set_time(&self, t: i64) -> std::io::Result<()> {
+        self.file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(t.max(0) as u64))
+    }
+
+    /// Give it its name, instead of whatever is there.
+    fn put(mut self, to: &Path) -> std::io::Result<()> {
+        self.file.sync_all()?;
+        fs::rename(&self.path, to)?;
+        self.placed = true;
+        Ok(())
+    }
+
+    /// Remove what a stop in the middle of an upload left in `dir`.
+    fn clear(dir: &Path) {
+        for f in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if f.file_name().to_str().is_some_and(|n| n.starts_with(UPLOADING)) {
+                let _ = fs::remove_file(f.path());
+            }
+        }
     }
 }
 
@@ -248,34 +347,21 @@ impl Drop for Upload {
     }
 }
 
-fn sha256_of(path: &Path) -> std::io::Result<String> {
-    let mut file = fs::File::open(path)?;
-    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
-    let mut part = vec![0; 1 << 20];
-    loop {
-        match std::io::Read::read(&mut file, &mut part)? {
-            0 => return Ok(crate::auth::hex(hash.finish().as_ref())),
-            n => hash.update(&part[..n]),
-        }
-    }
-}
-
 /// A name for a file or folder on any disk: no signs that mean something
 /// there, not hidden, not too long. The end (with the kind of file) stays.
-fn plain_name(name: &str) -> String {
+pub fn plain_name(name: &str) -> String {
     let bad = |c: char| c.is_control() || "/\\:*?\"<>|".contains(c);
     let skip = name.chars().count().saturating_sub(60);
     let name: String = name.chars().skip(skip).map(|c| if bad(c) { '_' } else { c }).collect();
     name.trim().trim_start_matches('.').trim_end_matches(['.', ' ']).to_string()
 }
 
-/// `2026-07-12T12:39:10` of the local clock as a Unix time.
-fn unix(taken: &str) -> Option<i64> {
-    let offset = crate::player::info_ctl::local_offset;
-    prmp_info::text::parse_iso(&format!("{}Z", taken.trim_end_matches('Z')), |_| 0).map(|t| t - offset(t) as i64)
+/// A path within the library from its parts, some of them empty.
+fn joined(parts: &[&str]) -> String {
+    parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("/")
 }
 
-/// Whether files can be put into the folder for uploads, which is made if it
+/// Whether files can be put into a folder of the library, which is made if it
 /// is not there (the library itself is not: its disk may not be mounted).
 fn writable(library: &Path, folder: &str) -> std::io::Result<()> {
     fs::metadata(library)?;
@@ -286,45 +372,75 @@ fn writable(library: &Path, folder: &str) -> std::io::Result<()> {
     fs::remove_file(probe)
 }
 
+/// The folder within the library that new files go to.
+fn arrivals_folder(a: &Arrivals) -> Option<&str> {
+    match a {
+        Arrivals::Refused => None,
+        Arrivals::Folder(f) => Some(f),
+        Arrivals::Library => Some(""),
+    }
+}
+
 impl Photos {
-    pub fn open(cfg: &Config, db: Arc<StateDb>) -> Result<Photos> {
+    /// Open the library with what its last scan found.
+    pub fn open(s: Setup) -> Result<Photos> {
         let write = |p: &Path, d: &[u8]| crate::files::write(p, d, crate::files::Keep::Settings);
-        let ffmpeg = crate::recordings::find_program("ffmpeg");
+        let ffmpeg = system::find_program("ffmpeg");
         if ffmpeg.is_none() {
-            tracing::warn!("photos: HEIC and AVIF files cannot be shown without ffmpeg (apk add ffmpeg)");
+            tracing::warn!("photos: HEIC and AVIF files cannot be shown without ffmpeg");
         }
-        let index = cfg.state.cache_dir.join("photos.db");
-        let uploads = cfg.photos.uploads_in_library().filter(|u| {
-            let writable = writable(&cfg.photos.path, u);
+        // Folders of the library that files are put into.
+        let usable = |folder: &str, what: &str| {
+            let writable = writable(&s.library, folder);
             if let Err(e) = &writable {
-                let dir = cfg.photos.path.join(u);
-                tracing::warn!("photos: phones cannot upload, as prmpd cannot write to {}: {e}", dir.display());
+                tracing::warn!("photos: {what}, as {} cannot be written to: {e}", s.library.join(folder).display());
             }
             writable.is_ok()
-        });
-        // What an upload left that was cut off by a restart.
-        let left = uploads.as_ref().and_then(|u| fs::read_dir(cfg.photos.path.join(u)).ok());
-        for f in left.into_iter().flatten().flatten() {
-            if f.file_name().to_str().is_some_and(|n| n.starts_with(UPLOADING)) {
-                let _ = fs::remove_file(f.path());
-            }
+        };
+        let arrivals = match s.arrivals {
+            Arrivals::Folder(f) if !usable(&f, "phones cannot upload") => Arrivals::Refused,
+            Arrivals::Library if !usable("", "no photos are taken in") => Arrivals::Refused,
+            a => a,
+        };
+        if let Some(folder) = arrivals_folder(&arrivals) {
+            Upload::clear(&s.library.join(folder));
         }
+        let copies = s.copies.filter(|f| usable(f, "no copies of libraries are taken"));
+        let copies = copies.map(|f| Copies::open(&s.library, &f, write));
         Ok(Photos {
-            lib: Library::open(&cfg.photos.path, &index, crate::player::info_ctl::local_offset)?,
-            albums: Albums::new(&cfg.photo_albums_dir(), write),
+            lib: Library::open(&s.library, &s.cache.join("photos.db"), system::local_offset)?,
+            albums: Albums::new(&s.albums, write),
+            copies,
             reader: Reader { ffmpeg },
-            settings: Mutex::new(db.get(SETTINGS).unwrap_or_default()),
-            db,
-            small: cfg.state.cache_dir.join("photos"),
-            uploads,
+            settings: Mutex::new(s.db.get(SETTINGS).unwrap_or_default()),
+            db: s.db,
+            small: s.cache.join("photos"),
+            arrivals,
             storing: Mutex::default(),
             scanning: AtomicBool::new(false),
             last_scan: Mutex::default(),
             news: AtomicBool::new(false),
             reading: Mutex::default(),
             read: Condvar::new(),
+            events: s.events,
             changed: watch::Sender::new(0),
         })
+    }
+
+    /// The folder of the library.
+    pub fn root(&self) -> &Path {
+        self.lib.root()
+    }
+
+    /// Where a file of the library is on the disk; `None`: a path that leads
+    /// out of it.
+    pub fn path(&self, file: &str) -> Option<PathBuf> {
+        self.lib.path(file)
+    }
+
+    /// The copies of other libraries, if this one takes any.
+    pub fn copies(&self) -> Option<&Copies> {
+        self.copies.as_ref()
     }
 
     /// The photos there are, as the last scan found them.
@@ -332,10 +448,12 @@ impl Photos {
         self.lib.photos()
     }
 
+    /// How slideshows look, and what was shown last.
     pub fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
     }
 
+    /// Change the settings.
     pub fn change(&self, c: Change) -> anyhow::Result<()> {
         self.keep(|s| {
             s.seconds = c.seconds.unwrap_or(s.seconds).clamp(3, 600);
@@ -376,9 +494,38 @@ impl Photos {
         self.changed.send_modify(|n| *n += 1);
     }
 
-    /// Whether phones may upload.
+    /// Something changed: the clients are told, and whoever shows it here.
+    /// `what`: `library`, `albums` or `settings`.
+    pub fn changed(&self, what: &str, album: Option<&str>) {
+        let mut v = json!({"type": "photos", "what": what});
+        if let Some(a) = album {
+            v["album"] = json!(a);
+        }
+        self.emit(v);
+        self.tell();
+    }
+
+    fn emit(&self, v: Value) {
+        let _ = self.events.send(v);
+    }
+
+    /// Files came: the clients are told, once for all that come one after
+    /// the other.
+    pub fn came(self: &Arc<Self>) {
+        if self.news.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            me.news.store(false, Ordering::SeqCst);
+            me.changed("library", None);
+        });
+    }
+
+    /// Whether files are taken.
     pub fn takes_uploads(&self) -> bool {
-        self.uploads.is_some()
+        self.arrivals != Arrivals::Refused
     }
 
     /// `{scanning, last}`.
@@ -387,7 +534,7 @@ impl Photos {
     }
 
     /// Look for changes in the library, unless a scan runs (false).
-    pub fn scan(self: &Arc<Self>, player: Arc<Player>) -> bool {
+    pub fn scan(self: &Arc<Self>) -> bool {
         if self.scanning.swap(true, Ordering::SeqCst) {
             return false;
         }
@@ -396,7 +543,7 @@ impl Photos {
             let told = std::cell::Cell::new(false);
             let r = me.scan_now(&|seen, read| {
                 told.set(true);
-                player.emit(json!({"type": "photos", "what": "scan", "scanning": true, "seen": seen, "read": read}));
+                me.emit(json!({"type": "photos", "what": "scan", "scanning": true, "seen": seen, "read": read}));
             });
             me.scanning.store(false, Ordering::SeqCst);
             let (value, changed) = match r {
@@ -408,21 +555,21 @@ impl Photos {
             };
             *me.last_scan.lock().unwrap() = value;
             if told.get() {
-                player.emit(json!({"type": "photos", "what": "scan", "scanning": false, "seen": 0, "read": 0}));
+                me.emit(json!({"type": "photos", "what": "scan", "scanning": false, "seen": 0, "read": 0}));
             }
             if changed {
-                player.emit(json!({"type": "photos", "what": "library"}));
+                me.changed("library", None);
             }
             // Photos that were moved are noted in the albums.
             let settled = me.albums.settle(&me.lib.photos());
             if !settled.is_empty() {
                 tracing::info!("photos: moved or changed photos noted in the albums {}", settled.join(", "));
-                player.emit(json!({"type": "photos", "what": "albums"}));
-            }
-            if changed || !settled.is_empty() {
-                me.tell();
+                me.changed("albums", None);
             }
             me.trim_cache();
+            if let Some(c) = &me.copies {
+                c.empty_trash();
+            }
         });
         true
     }
@@ -472,7 +619,7 @@ impl Photos {
         let all = self.lib.photos();
         let p = all.get(file).ok_or(Error::NotFound)?;
         let key = format!("{} {} {:?} {size}", p.fingerprint, view.rotate, view.crop);
-        let path = self.small.join(format!("{}.jpg", &crate::auth::sha256_hex(key.as_bytes())[..32]));
+        let path = self.small.join(format!("{}.jpg", &system::sha256_hex(key.as_bytes())[..32]));
         let kept = || {
             let data = fs::read(&path).ok()?;
             Some((data, fs::metadata(&path).and_then(|m| m.modified()).ok()?))
@@ -548,18 +695,42 @@ impl Photos {
             }
         }
         let modified = a.modified.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        json!({"id": a.id, "title": a.title(), "version": a.version, "modified": modified,
+        let of = self.copies.as_ref().and_then(|c| c.album_of(&a.id));
+        json!({"id": a.id, "library": of, "title": a.title(), "version": a.version, "modified": modified,
                "photos": a.album.photos.len(), "missing": missing, "changed": changed, "folder": a.album.folder,
                "new": a.album.fresh(&all, self.settings().order).len(), "cover": cover})
     }
 
-    /// The photos in no album, latest first.
+    /// Every album: the service's own ones, then those of the copies; and the
+    /// files that cannot be read, with the reason.
+    pub fn all_albums(&self) -> (Vec<Stored>, Vec<(String, String)>) {
+        let (mut good, mut bad) = self.albums.list();
+        if let Some(c) = &self.copies {
+            let (more, unread) = c.albums();
+            good.extend(more);
+            bad.extend(unread);
+        }
+        (good, bad)
+    }
+
+    /// One album, also of a copy.
+    pub fn album(&self, id: &str) -> Result<Stored> {
+        match self.copies.as_ref().filter(|c| c.album_of(id).is_some()) {
+            Some(c) => c.album(id),
+            None => self.albums.get(id),
+        }
+    }
+
+    /// The photos in no album, latest first. (Not those of the copies: who
+    /// owns them puts them in albums.)
     pub fn loose(&self) -> Vec<Photo> {
         let all = self.lib.photos();
         let albums = self.albums.list().0;
         let used: HashSet<&str> =
             albums.iter().flat_map(|a| &a.album.photos).filter_map(|e| Some(e.find(&all).0?.file.as_str())).collect();
-        let mut loose: Vec<Photo> = all.all().iter().filter(|p| !used.contains(p.file.as_str())).cloned().collect();
+        let here = |p: &&Photo| !self.copies.as_ref().is_some_and(|c| c.has(&p.file));
+        let mut loose: Vec<Photo> =
+            all.all().iter().filter(here).filter(|p| !used.contains(p.file.as_str())).cloned().collect();
         loose.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| prmp_photos::natural(&a.file, &b.file)));
         loose
     }
@@ -569,7 +740,7 @@ impl Photos {
         let all = self.lib.photos();
         match of {
             Source::Album(id) => {
-                let a = self.albums.get(id)?;
+                let a = self.album(id)?;
                 let photos = a.album.photos.iter().enumerate();
                 let slides = photos.filter_map(|(i, e)| self.slide(&all, i, e).ok()).collect();
                 Ok(Slides { title: a.title().to_string(), slides, count: a.album.photos.len() })
@@ -596,16 +767,17 @@ impl Photos {
     /// the album changed last, else all photos.
     pub fn usual(&self) -> Source {
         let there = |s: &Source| self.slides(s).is_ok_and(|s| !s.slides.is_empty());
-        let latest = || self.albums.list().0.into_iter().max_by_key(|a| a.modified).map(|a| Source::Album(a.id));
+        let latest = || self.all_albums().0.into_iter().max_by_key(|a| a.modified).map(|a| Source::Album(a.id));
         let last = self.settings().last.filter(there);
         last.or_else(|| latest().filter(there)).unwrap_or(Source::Folder(String::new()))
     }
 
     // ---- uploads ----
 
-    /// The folder for uploads within the library, if there is one.
+    /// The folder within the library that new files go to; empty: the
+    /// library itself.
     pub fn uploads(&self) -> Option<&str> {
-        self.uploads.as_deref()
+        arrivals_folder(&self.arrivals)
     }
 
     /// Of files with these SHA-256, those that never came.
@@ -663,39 +835,54 @@ impl Photos {
     fn same(&self, fingerprint: &str, sha256: &str) -> Option<String> {
         let all = self.all();
         let p = all.find(fingerprint)?;
-        let there = sha256_of(&self.lib.path(&p.file)?).ok()?;
+        let there = system::sha256_of(&self.lib.path(&p.file)?).ok()?;
         (there == sha256).then(|| p.file.clone())
     }
 
     /// Begin to take a file, of so many bytes if that is known.
     pub fn upload(&self, bytes: Option<u64>) -> std::result::Result<Upload, UploadError> {
-        let folder = self.uploads.as_ref().ok_or(Error::NotFound)?;
-        let dir = self.lib.root().join(folder);
-        fs::create_dir_all(&dir)?;
-        if crate::recordings::free_bytes(&dir).is_some_and(|f| f < KEEP_FREE + bytes.unwrap_or(0)) {
-            return Err(UploadError::Full);
-        }
-        let name = crate::auth::hex(&crate::auth::random_bytes::<8>());
-        let path = dir.join(format!("{UPLOADING}{name}"));
-        let file = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
-        Ok(Upload { path, file, hash: ring::digest::Context::new(&ring::digest::SHA256), placed: false })
+        let folder = self.uploads().ok_or(Error::NotFound)?;
+        Upload::begin(&self.lib.root().join(folder), bytes)
     }
 
-    /// Put a file that arrived in its place: into `Uploads/Folder` or
-    /// `Uploads/Folder/2026-07`, or else `Uploads/Device/2026-07`; the month
-    /// is from the photo itself, its name or `taken`. A file that came
+    /// Put a file into the library just where it belongs, unless something is
+    /// there by now: one that comes back from the library's copy, which is not
+    /// a new photo.
+    pub fn bring_back(&self, u: Upload, file: &str, modified: i64) -> std::result::Result<(), UploadError> {
+        if !copies::belongs(file) {
+            return Err(Error::Album(format!("{file:?} is not a file of a library")).into());
+        }
+        u.set_time(modified)?;
+        let _one = self.storing.lock().unwrap();
+        let to = self.lib.root().join(file);
+        fs::create_dir_all(to.parent().unwrap_or(self.lib.root()))?;
+        if fs::symlink_metadata(&to).is_ok() {
+            return Ok(());
+        }
+        u.put(&to)?;
+        if prmp_photos::is_photo(file)
+            && let Err(e) = self.lib.add(file)
+        {
+            // It is kept all the same; the scan lists it with the reason.
+            tracing::debug!("photos: {file}: {e}");
+        }
+        Ok(())
+    }
+
+    /// Put a file that arrived in its place: into the folder it was sent for
+    /// or one for the month there (`Trip/2026-07`), or else, on the player, one
+    /// for the month in that of the device (`Uploads/Phone/2026-07`), and in
+    /// someone's own library one in that for the year (`2026/2026-07`). The
+    /// month is from the photo itself, its name or `taken`. A file that came
     /// before, or that the library has, does not come twice.
     pub fn place(
         &self,
-        mut u: Upload,
+        u: Upload,
         sha256: &str,
         device: &str,
         about: &About,
     ) -> std::result::Result<Uploaded, UploadError> {
-        let hash = u.hash.clone().finish();
-        if crate::auth::hex(hash.as_ref()) != sha256 {
-            return Err(UploadError::Damaged);
-        }
+        u.check(sha256)?;
         let _one = self.storing.lock().unwrap();
         let fingerprint = prmp_photos::library::fingerprint_of(&u.path)?;
         if let Some(file) = self.uploaded(sha256)?
@@ -709,7 +896,7 @@ impl Photos {
         let came = |file: &str| -> Result<()> {
             self.db.conn().execute(
                 "INSERT OR REPLACE INTO photo_uploads(sha256, file, added, fingerprint) VALUES(?1, ?2, ?3, ?4)",
-                params![sha256, file, now(), fingerprint],
+                params![sha256, file, system::now(), fingerprint],
             )?;
             Ok(())
         };
@@ -717,23 +904,22 @@ impl Photos {
             came(&file)?;
             return Ok(Uploaded { file, stored: false });
         }
-        let folder = self.uploads.clone().ok_or(Error::NotFound)?;
+        let base = self.uploads().ok_or(Error::NotFound)?;
         // Its own date, if the photo has none: that of the phone.
-        if let Some(t) = taken.and_then(unix) {
-            u.file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(t.max(0) as u64))?;
+        if let Some(t) = taken.and_then(system::unix) {
+            u.set_time(t)?;
         }
-        u.file.sync_all()?;
         let in_name = prmp_photos::library::date_in(&about.name);
         let date = own.as_deref().or(in_name.as_deref()).or(taken).filter(|d| d.len() >= 7 && d.is_ascii());
-        let month = date.map_or_else(|| crate::recordings::local_stamp(now())[..7].to_string(), |d| d[..7].to_string());
+        let month = date.map_or_else(|| system::local_date(system::now())[..7].to_string(), |d| d[..7].to_string());
         let device = Some(plain_name(device)).filter(|d| !d.is_empty()).unwrap_or_else(|| "Phone".into());
         let named: Vec<_> =
             about.folder.iter().flat_map(|f| f.split('/')).map(plain_name).filter(|p| !p.is_empty()).collect();
         let month = plain_name(&month);
-        let folder = match &named[..] {
-            [] => format!("{folder}/{device}/{month}"),
-            parts if about.monthly => format!("{folder}/{}/{month}", parts.join("/")),
-            parts => format!("{folder}/{}", parts.join("/")),
+        let folder = match (&named[..], &self.arrivals) {
+            ([], Arrivals::Library) => joined(&[month.split('-').next().unwrap_or_default(), &month]),
+            ([], _) => joined(&[base, &device, &month]),
+            (parts, _) => joined(&[base, &parts.join("/"), if about.monthly { &month } else { "" }]),
         };
         let dir = self.lib.root().join(&folder);
         fs::create_dir_all(&dir)?;
@@ -750,11 +936,10 @@ impl Photos {
             }
         };
         let to = self.lib.root().join(&file);
-        if let Err(e) = fs::rename(&u.path, &to) {
+        if let Err(e) = u.put(&to) {
             let _ = fs::remove_file(&to);
             return Err(e.into());
         }
-        u.placed = true;
         if is_photo {
             self.lib.add(&file)?;
         }

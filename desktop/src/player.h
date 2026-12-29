@@ -1,5 +1,6 @@
 // The player's interface (docs/API.md): HTTPS with the certificate that was
-// pinned at pairing, as the app does it.
+// pinned at pairing, as the app does it. The photo service of this computer has
+// the same routes for photos and albums: the class is used for both.
 
 #pragma once
 
@@ -25,6 +26,8 @@ struct Answer {
     QString error;
     /// Something answers, with another certificate than at pairing.
     bool stranger = false;
+    /// It is from the photo service of this computer.
+    Side side = Side::Player;
 
     bool ok() const
     {
@@ -32,6 +35,13 @@ struct Answer {
     }
     /// What went wrong, for a person.
     QString text() const;
+    /// There was nothing to do.
+    static Answer good()
+    {
+        Answer a;
+        a.status = 200;
+        return a;
+    }
 
     QString message;
 };
@@ -62,7 +72,7 @@ private:
     QString m_seen;
 };
 
-/// The player this computer is paired with.
+/// The player this computer is paired with, or its own photo service.
 class Player : public QObject
 {
     Q_OBJECT
@@ -82,11 +92,19 @@ public:
     };
     Q_ENUM(State)
 
-    explicit Player(QObject *parent = nullptr);
+    explicit Player(Side side = Side::Player, QObject *parent = nullptr);
     ~Player() override;
 
-    /// Connect to the player this computer is paired with.
-    void start();
+    /// Connect to it; to none, if the pairing is not valid.
+    void start(const Pairing &pairing);
+    const Pairing &pairing() const
+    {
+        return m_pairing;
+    }
+    Side side() const
+    {
+        return m_side;
+    }
     State state() const
     {
         return m_state;
@@ -144,7 +162,7 @@ public:
     /// A photo as it is to be shown, `size` pixels along its longer edge
     /// (one of Sizes): a JPEG.
     QNetworkReply *image(const Photo &photo, int size);
-    static constexpr int Sizes[] = {240, 480, 1080, 2160};
+    static constexpr int Sizes[] = {240, 480, 1080, 2160, 3840};
 
     /// Send a file, named by its SHA-256.
     QNetworkReply *upload(const QString &sha256, const Query &about, QIODevice *file);
@@ -163,6 +181,8 @@ Q_SIGNALS:
     void showChanged();
     /// The library is looked through, so many files so far; -1: no more.
     void scanning(int seen);
+    /// Anything it says, as it is.
+    void said(const QJsonObject &event);
 
 private:
     QNetworkRequest request(const QString &path, const Query &query = {}) const;
@@ -174,6 +194,7 @@ private:
     void refreshAlbums();
     void refreshOverview();
 
+    const Side m_side;
     QNetworkAccessManager m_net;
     /// For files: beside the other requests, not among them.
     QNetworkAccessManager m_files;

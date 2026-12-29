@@ -2,7 +2,7 @@
 //! works without devices: who may do what, and what is refused.
 
 use super::*;
-use axum::body::Body as HttpBody;
+use axum::body::{Body as HttpBody, Bytes};
 use std::sync::atomic::{AtomicU32, Ordering};
 use tower::ServiceExt;
 
@@ -17,7 +17,7 @@ const SOURCES: &[&str] = &[
     include_str!("videos.rs"),
     include_str!("tv.rs"),
     include_str!("info.rs"),
-    include_str!("photos.rs"),
+    include_str!("../../../crates/prmp-serve/src/photos/api.rs"),
     include_str!("online.rs"),
     include_str!("radio.rs"),
     include_str!("web.rs"),
@@ -49,16 +49,18 @@ fn inside(s: &str) -> &str {
 
 /// Every route there is, read from the sources: none can be forgotten here.
 fn all_routes() -> Vec<Route> {
+    SOURCES.iter().flat_map(|src| routes_in(src)).collect()
+}
+
+fn routes_in(src: &str) -> Vec<Route> {
     let mut out = Vec::new();
-    for src in SOURCES {
-        for route in src.split(".route(").skip(1).map(inside) {
-            let path = route.split('"').nth(1).unwrap().to_string();
-            for method in ["get", "post", "put", "delete"] {
-                let Some((_, h)) = route.split_once(&format!("{method}(")) else { continue };
-                let handler = inside(h);
-                let (_, args) = src.split_once(&format!("async fn {handler}(")).unwrap_or_else(|| panic!("{handler}"));
-                out.push(Route { method: method.to_uppercase(), path: path.clone(), args: inside(args).to_string() });
-            }
+    for route in src.split(".route(").skip(1).map(inside) {
+        let path = route.split('"').nth(1).unwrap().to_string();
+        for method in ["get", "post", "put", "delete"] {
+            let Some((_, h)) = route.split_once(&format!("{method}(")) else { continue };
+            let handler = inside(h);
+            let (_, args) = src.split_once(&format!("async fn {handler}(")).unwrap_or_else(|| panic!("{handler}"));
+            out.push(Route { method: method.to_uppercase(), path: path.clone(), args: inside(args).to_string() });
         }
     }
     out
@@ -368,7 +370,8 @@ async fn access_and_strictness() {
     assert_eq!(admin, expected);
 }
 
-/// `docs/API.md` has every route, and none that does not exist.
+/// `docs/API.md` has every route, also those of the service on people's
+/// computers, and none that does not exist.
 #[test]
 fn documented() {
     let doc = include_str!("../../../../docs/API.md");
@@ -385,6 +388,9 @@ fn documented() {
     }
     let mut routes: Vec<String> = all_routes().iter().map(Route::name).collect();
     routes.extend(["GET /pairing".to_string(), "POST /pairing".to_string()]);
+    let own = routes_in(include_str!("../../../prmp-photosd/src/server.rs"));
+    assert!(own.iter().any(|r| r.path == "/library"));
+    routes.extend(own.iter().map(Route::name));
     let missing: Vec<_> = routes.iter().filter(|r| !listed.iter().any(|(_, l)| l == *r)).collect();
     assert!(missing.is_empty(), "not in docs/API.md: {missing:#?}");
     let gone: Vec<_> = listed.iter().map(|(_, l)| l).filter(|l| !routes.contains(l)).collect();
@@ -500,7 +506,7 @@ async fn photos() {
 
     // A phone's photos: taken once.
     let file = jpeg(50, 50, 200);
-    let hash = crate::auth::sha256_hex(&file);
+    let hash = crate::system::sha256_hex(&file);
     let ask_for = json!({"photos": [{"sha256": hash, "bytes": file.len()}]}).to_string();
     assert_eq!(of("POST", "/uploads/wanted", &ask_for).await.1["wanted"], json!([hash]));
     let up = to(&format!("/uploads/{hash}?name=x%2Fnew.jpg&taken=2026-07-01T10:00:00"));
@@ -516,12 +522,12 @@ async fn photos() {
     let other = jpeg(51, 50, 10);
     std::fs::write(root.join("Uploads/test/2026-07/x_new.jpg"), "in the way").unwrap();
     let up = |hash: &str| to(&format!("/uploads/{hash}?name=x_new.jpg&taken=2026-07-01T10:00:00"));
-    let (_, v) = send(&w.network, "PUT", &up(&crate::auth::sha256_hex(&other)), token, other.clone()).await;
+    let (_, v) = send(&w.network, "PUT", &up(&crate::system::sha256_hex(&other)), token, other.clone()).await;
     assert!(String::from_utf8_lossy(&v).contains("x_new (2).jpg"), "{v:?}");
     let short = jpeg(52, 50, 10);
-    let (st, _) = send(&w.network, "PUT", &up(&crate::auth::sha256_hex(&short)), token, short[..99].to_vec()).await;
+    let (st, _) = send(&w.network, "PUT", &up(&crate::system::sha256_hex(&short)), token, short[..99].to_vec()).await;
     assert_eq!(st, 400);
-    let (st, _) = send(&w.network, "PUT", &up(&crate::auth::sha256_hex(b"text")), token, b"text".to_vec()).await;
+    let (st, _) = send(&w.network, "PUT", &up(&crate::system::sha256_hex(b"text")), token, b"text".to_vec()).await;
     assert_eq!(st, 422);
     let left = std::fs::read_dir(root.join("Uploads")).unwrap().count();
     assert_eq!(left, 1, "nothing half done stays");
@@ -533,7 +539,7 @@ async fn photos() {
         prmp_photos::library::fingerprint_of(&p).unwrap()
     };
     let put = async |data: &[u8], q: &str| {
-        let up = to(&format!("/uploads/{}?{q}", crate::auth::sha256_hex(data)));
+        let up = to(&format!("/uploads/{}?{q}", crate::system::sha256_hex(data)));
         let (st, v) = send(&w.network, "PUT", &up, token, data.to_vec()).await;
         (st, serde_json::from_slice::<Value>(&v).unwrap())
     };
@@ -572,6 +578,96 @@ async fn photos() {
         (&v["folders"][1]["name"], &v["folders"][1]["photos"], &v["folders"][1]["folders"]),
         (&json!("Trip 2"), &json!(1), &json!(1))
     );
+}
+
+/// Someone's library is copied to the player: its photos and albums are there
+/// for everyone, and only its owner changes them.
+#[tokio::test(flavor = "multi_thread")]
+async fn copies_of_libraries() {
+    let w = world();
+    let root = w._dir.path().join("photos");
+    let to = |p: &str| format!("{BASE}/photos{p}");
+    let token = Some(w.control.as_str());
+    let of = async |method: &str, path: &str, body: &str| ask(&w.network, method, &to(path), token, body).await;
+    let id = "0123456789abcdef";
+    let put = async |id: &str, file: &str, data: &[u8]| {
+        let hash = crate::system::sha256_hex(data);
+        let url = to(&format!("/libraries/anna/file?id={id}&file={file}&sha256={hash}&modified=1780000000"));
+        let (st, v) = send(&w.network, "PUT", &url, token, data.to_vec()).await;
+        (st, serde_json::from_slice::<Value>(&v).unwrap())
+    };
+    let (st, v) = of("GET", "/libraries", "").await;
+    assert_eq!((st, &v["libraries"]), (200, &json!([])));
+    assert!(v["free"].as_u64().unwrap() > 0);
+    assert_eq!(put(id, "a.jpg", b"x").await.0, 404, "it has to be begun");
+    let claim = json!({"id": id}).to_string();
+    let (st, v) = of("PUT", "/libraries/anna", &claim).await;
+    assert_eq!((st, &v["device"], &v["complete"]), (200, &json!("test"), &json!(0)));
+    let (st, v) = of("PUT", "/libraries/anna", r#"{"id": "another-computer"}"#).await;
+    assert_eq!((st, &v["error"]), (409, &json!("library_taken")));
+
+    let (a, b) = (jpeg(60, 40, 10), jpeg(40, 60, 20));
+    assert_eq!(put(id, "Sea/a.jpg", &a).await.0, 200);
+    assert_eq!(put(id, "Sea/b.jpg", &b).await.0, 200);
+    assert_eq!(put("another-computer", "Sea/c.jpg", &b).await.0, 409);
+    assert_eq!(put(id, "Sea/c.exe", &b).await.0, 422);
+    assert_eq!(put(id, "..%2Fb.jpg", &b).await.0, 400);
+    let album = "format = 1\ntitle = \"Summer\"\n\n[[photos]]\nfile = \"Sea/b.jpg\"\ncaption = \"Sea\"\n";
+    assert_eq!(put(id, "Albums/Summer.toml", album.as_bytes()).await.0, 200);
+    let (_, v) = of("GET", "/libraries/anna/files", "").await;
+    let mut files: Vec<_> = v["files"].as_array().unwrap().iter().map(|f| f.to_string()).collect();
+    files.sort();
+    assert_eq!(files[1], format!(r#"["Sea/a.jpg",{},1780000000]"#, a.len()));
+    let (st, got) = send(&w.network, "GET", &to("/libraries/anna/file?file=Sea%2Fa.jpg"), token, vec![]).await;
+    assert!(st == 200 && got == a);
+    for no in ["Sea%2Fno.jpg", "..%2F..%2Fstate%2Fstate.db", ".prmp-library.json"] {
+        assert_eq!(of("GET", &format!("/libraries/anna/file?file={no}"), "").await.0, 404, "{no}");
+    }
+
+    // At once in the player's library, and the album with them.
+    let (_, v) = of("GET", "/folder?folder=Libraries/anna/Sea", "").await;
+    assert_eq!(v["photos"].as_array().unwrap().len(), 2);
+    let (_, v) = of("GET", "/albums", "").await;
+    let summer = &v["albums"][0];
+    assert_eq!(
+        (&summer["id"], &summer["title"], &summer["library"], &summer["photos"], &summer["missing"]),
+        (&json!("anna:Summer"), &json!("Summer"), &json!("anna"), &json!(1), &json!(0))
+    );
+    let (_, v) = of("GET", "/albums/anna:Summer", "").await;
+    assert_eq!(
+        (&v["photos"][0]["file"], &v["photos"][0]["caption"]),
+        (&json!("Libraries/anna/Sea/b.jpg"), &json!("Sea"))
+    );
+    let (_, v) = of("GET", "", "").await;
+    assert_eq!((&v["photos"], &v["loose"]), (&json!(2), &json!(0)), "whoever has them puts them in albums");
+    // It is changed by its owner; the player's own albums may have its photos.
+    for (method, path, body) in [
+        ("PUT", "/albums/anna:Summer", r#"{"title": "Mine"}"#),
+        ("POST", "/albums/anna:Summer/photos", r#"{"files": ["Libraries/anna/Sea/a.jpg"]}"#),
+        ("PUT", "/albums/anna:Summer/photos", r#"{"order": []}"#),
+        ("PUT", "/albums/anna:Summer/photos/0", r#"{"rotate": 90}"#),
+        ("DELETE", "/albums/anna:Summer", ""),
+    ] {
+        let (st, v) = of(method, path, body).await;
+        assert_eq!((st, &v["error"]), (409, &json!("library_album")), "{method} {path}");
+    }
+    let ours = r#"{"title": "All of us", "files": ["Libraries/anna/Sea/a.jpg"]}"#;
+    assert_eq!(of("POST", "/albums", ours).await.0, 200);
+    let names = w.player.photos().unwrap().all_albums().0;
+    assert_eq!(names.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["All of us", "anna:Summer"]);
+
+    // Moved and removed on the computer.
+    let print = prmp_photos::library::fingerprint_of(&root.join("Libraries/anna/Sea/b.jpg")).unwrap();
+    let change = json!({"id": id, "moves": [{"from": "Sea/b.jpg", "to": "Beach/b.jpg", "fingerprint": print}],
+        "remove": ["Sea/a.jpg"], "complete": true});
+    let (st, v) = of("PUT", "/libraries/anna/files", &change.to_string()).await;
+    assert_eq!((st, &v["refused"]), (200, &json!([])));
+    assert!(root.join("Libraries/anna/Beach/b.jpg").exists() && !root.join("Libraries/anna/Sea").exists());
+    let (_, v) = of("GET", "/libraries", "").await;
+    assert_eq!((&v["libraries"][0]["name"], &v["libraries"][0]["albums"]), (&json!("anna"), &json!(1)));
+    assert!(v["libraries"][0]["complete"].as_i64().unwrap() > 0);
+    let (st, _) = of("DELETE", &format!("/libraries/anna?id={id}"), "").await;
+    assert_eq!((st, of("GET", "/libraries", "").await.1["libraries"].clone()), (200, json!([])));
 }
 
 /// `prmpctl` pairs, and may take the admin role from the last device.
@@ -623,8 +719,8 @@ fn nothing_left_over() {
         #[serde(flatten)]
         _more: NoMore,
     }
-    let o: Outer = read(br#"{"a": 1, "b": 2}"#).ok().unwrap();
+    let o: Outer = prmp_serve::api::read(br#"{"a": 1, "b": 2}"#).ok().unwrap();
     assert_eq!((o.inner.a, o.b), (Some(1), 2));
-    let e = read::<Outer>(br#"{"a": 1, "b": 2, "c": 3}"#).err().unwrap();
-    assert!(e.2.contains("unknown field `c`"), "{}", e.2);
+    let e = prmp_serve::api::read::<Outer>(br#"{"a": 1, "b": 2, "c": 3}"#).err().unwrap();
+    assert!(e.message().contains("unknown field `c`"), "{}", e.message());
 }

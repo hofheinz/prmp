@@ -19,6 +19,7 @@ class CopyJob;
 class KFileItem;
 class KJob;
 class KMessageWidget;
+class Own;
 class Player;
 class QCheckBox;
 class QComboBox;
@@ -70,8 +71,9 @@ class ImportDialog : public QDialog
     Q_OBJECT
 
 public:
+    /// `player`: whose library they go into, the player's or the user's own.
     /// `name`: of the card or folder, for a person.
-    ImportDialog(Player *player, Cards *cards, const QStringList &paths, const QString &name, QWidget *parent);
+    ImportDialog(Player *player, const Own *own, Cards *cards, const QStringList &paths, const QString &name, QWidget *parent);
     ~ImportDialog() override;
 
     /// While files are being copied, it only hides: they go on, and it comes
@@ -100,6 +102,7 @@ private:
     QList<CardFile> files() const;
 
     Player *m_player;
+    const Own *m_own;
     Cards *m_cards;
     QStringList m_paths;
     QString m_name;

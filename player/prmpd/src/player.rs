@@ -364,7 +364,7 @@ impl PState {
 
 fn shuffle(v: &mut [u64]) {
     for i in (1..v.len()).rev() {
-        let r = u64::from_le_bytes(crate::auth::random_bytes::<8>());
+        let r = u64::from_le_bytes(crate::system::random_bytes::<8>());
         v.swap(i, (r % (i as u64 + 1)) as usize);
     }
 }
@@ -761,6 +761,22 @@ impl Player {
         }
         let (events, _) = broadcast::channel(256);
         let net = crate::net::Net::new(&cfg.downloads);
+        let photos = cfg.photos.enabled.then(|| {
+            crate::photos::Photos::open(crate::photos::Setup {
+                library: cfg.photos.path.clone(),
+                albums: cfg.photo_albums_dir(),
+                cache: cfg.state.cache_dir.clone(),
+                arrivals: cfg
+                    .photos
+                    .uploads_in_library()
+                    .map_or(crate::photos::Arrivals::Refused, crate::photos::Arrivals::Folder),
+                copies: cfg.photos.libraries_in_library(),
+                db: db.shared(),
+                events: events.clone(),
+            })
+        });
+        let photos =
+            photos.and_then(|p| p.map(Arc::new).inspect_err(|e| tracing::error!("photos: {e}; none are shown")).ok());
         let p = Arc::new(Player {
             lib,
             power,
@@ -771,11 +787,7 @@ impl Player {
             op: tokio::sync::Mutex::new(()),
             info: (cfg.info_pages.enabled && net.enabled())
                 .then(|| Arc::new(crate::info::Info::open(db.clone(), net.clone()))),
-            photos: cfg
-                .photos
-                .enabled
-                .then(|| crate::photos::Photos::open(cfg, db.clone()))
-                .and_then(|p| p.map(Arc::new).inspect_err(|e| tracing::error!("photos: {e}; none are shown")).ok()),
+            photos,
             guide_page_pictures: Default::default(),
             guide_images: Default::default(),
             record_asked: Mutex::new(None),
@@ -813,8 +825,8 @@ impl Player {
             teletext: Arc::new(crate::teletext::Teletext::new(
                 cfg.live_tv.enabled && cfg.live_tv.teletext,
                 net,
-                crate::recordings::find_program("ffmpeg"),
-                crate::recordings::find_program("ffprobe"),
+                crate::system::find_program("ffmpeg"),
+                crate::system::find_program("ffprobe"),
             )),
         });
         (p, erx)
@@ -1595,7 +1607,7 @@ impl Player {
                     let start = cur_s.map(|i| i + 1).unwrap_or(0);
                     for id in &new_ids {
                         let span = (st.shuffled.len() - start + 1) as u64;
-                        let at = start + (u64::from_le_bytes(crate::auth::random_bytes::<8>()) % span) as usize;
+                        let at = start + (u64::from_le_bytes(crate::system::random_bytes::<8>()) % span) as usize;
                         st.shuffled.insert(at, *id);
                     }
                 }

@@ -11,7 +11,7 @@ player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md), the desktop program in
 [`DESKTOP.md`](DESKTOP.md).
 
-State: version **1.2.1**, configuration format **32**, interface version **2**, December 2026.
+State: version **1.3.0**, configuration format **33**, interface version **2**, December 2026.
 
 ## 1. What prmp is
 
@@ -21,8 +21,9 @@ Android app (Kotlin, Compose) that is its remote control. The player plays
 music itself and hands films, live TV, radio, online videos (mpv) and web
 pages (Chromium in cage) the display when they play. It shows photos as
 slideshows, and drives Zigbee lights. Every part can be switched off. A
-desktop program (`desktop/`, C++, Qt and KDE Frameworks) manages the photo
-library from a computer.
+desktop program (`desktop/`, C++, Qt and KDE Frameworks) manages people's own
+photo libraries on their computers; its service (`prmp-photosd`, Rust) copies
+them to the player.
 
 Reading order for the code: `DESIGN.md` §3 (architecture, the map of
 prmpd's modules, stored data), §6 (the app's packages and stored data),
@@ -77,7 +78,7 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 167 as of 1.2.1 without the Robolectric ones, one skipped
+- Unit tests: 170 as of 1.3.0 without the Robolectric ones, one skipped
   (`LiveServerTest`, which runs the API client against a real player when
   `PRMP_E2E_URI` holds a pairing link; CI does that in the `android-e2e`
   job).
@@ -87,7 +88,7 @@ cd android
   runs; in a sandbox without that access, leave these tests (and the
   Robolectric dependency) out of a local run, and let CI run them.
 - Lint: `app/build/reports/lint-results-debug.xml` lists 13 issues as of
-  1.2.1 (known, accepted warnings). A change must not add any. Typical
+  1.3.0 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use
   `collectAsStateWithLifecycle()`), hard-coded strings (use
   `stringResource`/`pluralStringResource`).
@@ -95,7 +96,8 @@ cd android
 ### Desktop program (Linux)
 
 CMake 3.22, a C++20 compiler, Qt 6.8 and KDE Frameworks 6.10 or newer with
-Extra CMake Modules. Version: that of `player/Cargo.toml`.
+Extra CMake Modules. Version: that of `player/Cargo.toml`. Its service is a crate
+of `player/` and is tested there; the program starts the one in the `PATH`.
 
 ```bash
 cmake -S desktop -B desktop/build -G Ninja
@@ -155,7 +157,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir desktop/build
    git -c user.name=hofheinz -c user.email=hofheinz@users.noreply.github.com commit
    ```
 
-   Message: `1.2.1: <what changed, short>`, a blank line, then one
+   Message: `1.3.0: <what changed, short>`, a blank line, then one
    bullet per change, saying what and why in the owner's terms.
 
 ## 4. Releasing
@@ -197,6 +199,10 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir desktop/build
 
 - Everything in `DESIGN.md` is implemented and in use, except what §5.5
   and the end of §11 list as not built.
+- The way of the photos (`DESIGN.md` §8.23) is agreed in three steps. The first is
+  done: the library on the computer and its copy on the player. The next two are
+  under *Planned* there: photos from phones reach the computer, then personal albums
+  can be changed in the app.
 - `DESIGN.md` §11 has what is not confirmed on the hardware yet, and what
   is to be judged by someone who sees and hears it (surround presets,
   lights that follow the music, smart shuffle).

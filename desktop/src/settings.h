@@ -4,14 +4,18 @@
 
 #include <QString>
 
-/// A player, and this computer's pairing with it.
+/// A player, and this computer's pairing with it; or the photo service of this
+/// computer.
 struct Pairing {
     QString host;
     int port = 7443;
     /// Of its certificate (SHA-256): 64 hex digits.
     QString fingerprint;
     QString token;
+    /// The photo service: without TLS, as nothing leaves the computer.
+    bool local = false;
 
+    bool operator==(const Pairing &) const = default;
     bool valid() const
     {
         return !host.isEmpty() && !token.isEmpty();
@@ -23,6 +27,11 @@ namespace Settings
 Pairing pairing();
 /// Keep a pairing; an empty one: this computer is not paired any more.
 void setPairing(const Pairing &p);
+
+/// Whether the user was asked for a library of their own, and how all this
+/// works was explained.
+bool introduced();
+void setIntroduced();
 
 /// The size of the pictures in the overview, in pixels.
 int tileSize();

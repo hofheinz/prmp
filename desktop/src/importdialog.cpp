@@ -2,6 +2,7 @@
 
 #include "cards.h"
 #include "copyjob.h"
+#include "own.h"
 #include "player.h"
 #include "settings.h"
 
@@ -230,9 +231,10 @@ void CardModel::previews()
 
 // ---- the dialog ----
 
-ImportDialog::ImportDialog(Player *player, Cards *cards, const QStringList &paths, const QString &name, QWidget *parent)
+ImportDialog::ImportDialog(Player *player, const Own *own, Cards *cards, const QStringList &paths, const QString &name, QWidget *parent)
     : QDialog(parent)
     , m_player(player)
+    , m_own(own)
     , m_cards(cards)
     , m_paths(paths)
     , m_name(name)
@@ -243,6 +245,15 @@ ImportDialog::ImportDialog(Player *player, Cards *cards, const QStringList &path
     setAttribute(Qt::WA_DeleteOnClose);
     resize(860, 700);
     auto *all = new QVBoxLayout(this);
+    const bool mine = player->side() == Side::Own;
+
+    // What happens here, for whoever does it for the first time.
+    auto *about = new QLabel(mine ? i18nc("@info %1: a folder", "The photos ticked are copied into your library on this computer (%1). Nothing on the card or in the folder they come from is changed or deleted. The player at home then gets them from here by itself.", own->path())
+                                  : i18nc("@info", "The photos ticked are copied into the library of the player. Nothing on the card or in the folder they come from is changed or deleted."));
+    about->setTextFormat(Qt::PlainText);
+    about->setWordWrap(true);
+    about->setForegroundRole(QPalette::PlaceholderText);
+    all->addWidget(about);
 
     m_summary = new QLabel;
     m_summary->setTextFormat(Qt::PlainText);
@@ -276,7 +287,9 @@ ImportDialog::ImportDialog(Player *player, Cards *cards, const QStringList &path
     m_where = new QComboBox;
     m_where->addItem({});
     m_where->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    m_where->setToolTip(i18nc("@info:tooltip", "The usual folder can be changed in the settings."));
+    if (!mine) {
+        m_where->setToolTip(i18nc("@info:tooltip", "The usual folder can be changed in the settings."));
+    }
     m_where->addItem(i18nc("@item:inlistbox a folder of the library", "This one:"));
     m_folderName = new QLineEdit;
     m_folderName->setPlaceholderText(i18nc("@info:placeholder", "Name of the folder"));
@@ -438,7 +451,10 @@ void ImportDialog::fill()
         m_albums->insertSeparator(2);
     }
     for (const auto &a : all) {
-        m_albums->addItem(a.title, a.id);
+        // (Not into those of others.)
+        if (a.library.isEmpty()) {
+            m_albums->addItem(a.title, a.id);
+        }
     }
     const int again = id.isEmpty() ? (n < 2 ? n : 0) : m_albums->findData(id);
     m_albums->setCurrentIndex(std::max(again, 0));
@@ -477,7 +493,7 @@ void ImportDialog::ask()
         return;
     }
     if (m_player->state() != Player::Ready) {
-        m_wait->setText(m_player->state() == Player::Connecting ? i18nc("@info", "Connecting with the player…") : i18nc("@info", "The player does not answer. The program tries again by itself."));
+        m_wait->setText(m_player->state() == Player::Connecting ? i18nc("@info", "Connecting with the library…") : i18nc("@info", "The library does not answer. The program tries again by itself."));
         return;
     }
     m_asked = true;
@@ -573,7 +589,8 @@ void ImportDialog::update()
     }
     m_options->setVisible(ready && !copying && m_go->isVisibleTo(this) && (m_model->rowCount() > 0 || !others.isEmpty()));
     const auto usual = Settings::copyFolder();
-    m_where->setItemText(0, Settings::copyMonthly() ? i18nc("@item:inlistbox %1 is a folder with one for each month in it", "%1, by month", usual) : usual);
+    m_where->setItemText(0, m_player->side() == Side::Own ? i18nc("@item:inlistbox %1: such as 2026/2026-07", "By month, such as %1", QDate::currentDate().toString(u"yyyy/yyyy-MM"_s)) :
+                            Settings::copyMonthly() ? i18nc("@item:inlistbox %1 is a folder with one for each month in it", "%1, by month", usual) : usual);
     m_others->setVisible(!others.isEmpty());
     m_others->setText(i18ncp("@option:check %2: their size", "Also copy %1 film or raw file (%2)", "Also copy %1 films and raw files (%2)", others.size(), sizeText(CopyJob::bytes(others))));
 
@@ -600,8 +617,10 @@ void ImportDialog::copy()
         return;
     }
     const bool usual = m_where->currentIndex() == 0;
-    const auto folder = usual ? Settings::copyFolder() : m_folderName->text().trimmed();
-    m_job = new CopyJob(m_player, files, folder, usual && Settings::copyMonthly(), m_name, nullptr);
+    // The own library sorts by month itself.
+    const bool mine = m_player->side() == Side::Own;
+    const auto folder = !usual ? m_folderName->text().trimmed() : mine ? QString() : Settings::copyFolder();
+    m_job = new CopyJob(m_player, files, folder, usual && !mine && Settings::copyMonthly(), m_name, nullptr);
     static KUiServerV2JobTracker tracker;
     tracker.registerJob(m_job);
     connect(m_job, &KJob::processedAmountChanged, this, [this](KJob *, KJob::Unit unit, qulonglong now) {
@@ -659,6 +678,12 @@ void ImportDialog::finished(KJob *j)
         text.append(i18np("%1 film or raw file was not copied.", "%1 films and raw files were not copied.", left));
     }
     const bool good = !job->error() && job->failures().isEmpty();
+    if (good && m_player->side() == Side::Own && m_own->copying()) {
+        text.append(m_own->copy().state == CopyState::Away ? i18nc("@info", "The player gets them by itself as soon as this computer is at home again.") : i18nc("@info", "The player gets them by itself."));
+    }
+    if (good && !m_card.isEmpty()) {
+        text.append(i18nc("@info", "To take the card out, press “Safely Remove” first."));
+    }
     const auto photos = job->photos();
     m_folder = photos.isEmpty() ? m_player->uploads() : photos.last().section(u'/', 0, -2);
 

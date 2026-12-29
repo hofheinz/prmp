@@ -1,6 +1,7 @@
 #include "settingsdialog.h"
 
-#include "player.h"
+#include "own.h"
+#include "settings.h"
 
 #include <KLocalizedString>
 #include <KMessageBox>
@@ -18,9 +19,10 @@
 
 using namespace Qt::StringLiterals;
 
-SettingsDialog::SettingsDialog(Player *player, QWidget *parent)
+SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
     : QDialog(parent)
     , m_player(player)
+    , m_own(own)
 {
     setWindowTitle(i18nc("@title:window", "Settings"));
     setAttribute(Qt::WA_DeleteOnClose);
@@ -33,7 +35,47 @@ SettingsDialog::SettingsDialog(Player *player, QWidget *parent)
         form->addRow(l);
     };
 
-    const auto &now = player->settings();
+    const bool mine = own->isSetUp();
+    heading(i18nc("@title:group", "Your library on this computer"));
+    const auto plain = [](const QString &text) {
+        auto *l = new QLabel(text);
+        l->setTextFormat(Qt::PlainText);
+        l->setWordWrap(true);
+        return l;
+    };
+    auto *copying = new QCheckBox(i18nc("@option:check", "Copy it to the player"));
+    if (mine) {
+        form->addRow(i18nc("@label", "Folder:"), plain(own->path()));
+        form->addRow(i18nc("@label", "Your name:"), plain(own->name()));
+        form->addRow(i18nc("@label", "Only on this computer:"), plain(own->hereOnly().isEmpty() ? i18nc("@info folders", "none") : own->hereOnly().join(u", "_s)));
+        auto *hint = plain(i18nc("@info", "To change that: right click on a folder, “Only on This Computer”."));
+        hint->setForegroundRole(QPalette::PlaceholderText);
+        form->addRow({}, hint);
+        copying->setChecked(own->copying());
+        copying->setToolTip(i18nc("@info:tooltip", "Without the copy, the TV and the app cannot show your photos. Switched off, the copy on the player is deleted; there, its files are kept in the trash for 30 days."));
+        form->addRow({}, copying);
+    } else {
+        form->addRow(plain(i18nc("@info", "Not set up yet. With a library of your own, you have your photos on this computer, and the player gets a copy.")));
+    }
+    auto *setUp = new QPushButton(QIcon::fromTheme(u"folder-pictures"_s), mine ? i18nc("@action:button", "Change…") : i18nc("@action:button", "Set Up…"));
+    auto *line = new QHBoxLayout;
+    line->addWidget(setUp);
+    line->addStretch();
+    form->addRow({}, line);
+    connect(setUp, &QPushButton::clicked, this, [this] {
+        Q_EMIT setUpWanted();
+        reject();
+    });
+
+    // Those of the own library are those of the player, too, wherever this
+    // computer is.
+    QList<Player *> both;
+    for (auto *p : {own->photos(), player}) {
+        if (p->state() == Player::Ready && p->has(u"photos"_s)) {
+            both.append(p);
+        }
+    }
+    const auto &now = both.isEmpty() ? player->settings() : both.first()->settings();
     heading(i18nc("@title:group", "Slideshow (on every device)"));
     auto *seconds = new QSpinBox;
     seconds->setRange(3, 600);
@@ -59,22 +101,25 @@ SettingsDialog::SettingsDialog(Player *player, QWidget *parent)
     auto *shuffle = new QCheckBox(i18nc("@option:check", "Random order"));
     shuffle->setChecked(now.shuffle);
     form->addRow({}, shuffle);
-    const bool ready = player->state() == Player::Ready && player->has(u"photos"_s);
+    const bool ready = !both.isEmpty();
     for (QWidget *w : {static_cast<QWidget *>(seconds), static_cast<QWidget *>(order), static_cast<QWidget *>(fade), static_cast<QWidget *>(captions), static_cast<QWidget *>(shuffle)}) {
         w->setEnabled(ready);
     }
 
-    heading(i18nc("@title:group", "Photos copied from this computer"));
-    auto *folder = new QLineEdit;
+    if (!mine) {
+        heading(i18nc("@title:group", "Photos copied from this computer"));
+    }
+    auto *folder = new QLineEdit(this);
+    folder->hide();
     folder->setPlaceholderText(Settings::userName());
     if (const auto name = Settings::copyFolder(); name != Settings::userName()) {
         folder->setText(name);
     }
-    form->addRow(i18nc("@label:textbox", "Folder in the library:"), folder);
-    auto *monthly = new QCheckBox(i18nc("@option:check", "With a folder for each month"));
+    auto *monthly = new QCheckBox(i18nc("@option:check", "With a folder for each month"), this);
     monthly->setChecked(Settings::copyMonthly());
-    form->addRow({}, monthly);
-    auto *example = new QLabel;
+    monthly->hide();
+    auto *example = new QLabel(this);
+    example->hide();
     example->setTextFormat(Qt::PlainText);
     example->setForegroundRole(QPalette::PlaceholderText);
     const auto show = [=, this] {
@@ -88,7 +133,14 @@ SettingsDialog::SettingsDialog(Player *player, QWidget *parent)
     show();
     connect(folder, &QLineEdit::textChanged, example, show);
     connect(monthly, &QCheckBox::toggled, example, show);
-    form->addRow({}, example);
+    if (!mine) {
+        for (auto *w : std::initializer_list<QWidget *>{folder, monthly, example}) {
+            w->show();
+        }
+        form->addRow(i18nc("@label:textbox", "Folder in the library:"), folder);
+        form->addRow({}, monthly);
+        form->addRow({}, example);
+    }
 
     heading(i18nc("@title:group", "Player"));
     const auto pairing = Settings::pairing();
@@ -111,36 +163,45 @@ SettingsDialog::SettingsDialog(Player *player, QWidget *parent)
     connect(buttons, &QDialogButtonBox::accepted, this, [=, this] {
         Settings::setCopyFolder(folder->text());
         Settings::setCopyMonthly(monthly->isChecked());
-        const auto &was = m_player->settings();
-        QJsonObject change;
-        const auto put = [&change](const QString &key, const auto &value, const auto &before) {
-            if (value != before) {
-                change[key] = value;
-            }
-        };
-        put(u"seconds"_s, seconds->value(), was.seconds);
-        put(u"fade"_s, fade->isChecked(), was.fade);
-        put(u"captions"_s, captions->isChecked(), was.captions);
-        put(u"shuffle"_s, shuffle->isChecked(), was.shuffle);
-        put(u"order"_s, order->currentData().toString(), was.order);
-        if (change.isEmpty() || !ready) {
-            accept();
-            return;
-        }
-        m_player->put(u"/photos"_s, change, this, [this](const Answer &a) {
+        const auto trouble = [this](const Answer &a) {
             if (!a.ok()) {
                 Q_EMIT failed(a.text());
             }
-            accept();
-        });
+        };
+        if (mine && copying->isChecked() != m_own->copying()) {
+            m_own->set({{u"copying"_s, copying->isChecked()}}, m_own, [own = m_own](const Answer &a) {
+                if (!a.ok()) {
+                    Q_EMIT own->failed(a.text());
+                }
+            });
+        }
+        for (auto *p : both) {
+            const auto &was = p->settings();
+            QJsonObject change;
+            const auto put = [&change](const QString &key, const auto &value, const auto &before) {
+                if (value != before) {
+                    change[key] = value;
+                }
+            };
+            put(u"seconds"_s, seconds->value(), was.seconds);
+            put(u"fade"_s, fade->isChecked(), was.fade);
+            put(u"captions"_s, captions->isChecked(), was.captions);
+            put(u"shuffle"_s, shuffle->isChecked(), was.shuffle);
+            put(u"order"_s, order->currentData().toString(), was.order);
+            if (!change.isEmpty()) {
+                p->put(u"/photos"_s, change, parentWidget(), trouble);
+            }
+        }
+        accept();
     });
     connect(pair, &QPushButton::clicked, this, [this] {
         Q_EMIT pairWanted();
         accept();
     });
-    connect(unpair, &QPushButton::clicked, this, [this] {
+    connect(unpair, &QPushButton::clicked, this, [this, mine] {
         const auto answer = KMessageBox::warningContinueCancel(this,
-                                                               i18nc("@info", "To use the program again, you need a new code from the player."),
+                                                               mine ? i18nc("@info", "Your photos stay on this computer, and the copy on the player stays as it is now. To go on with it, you need a new code from the player.")
+                                                                    : i18nc("@info", "To use the program again, you need a new code from the player."),
                                                                i18nc("@title:window", "Unpair this computer?"),
                                                                KGuiItem(i18nc("@action:button", "Unpair"), u"network-disconnect"_s),
                                                                KStandardGuiItem::cancel(),
@@ -150,9 +211,10 @@ SettingsDialog::SettingsDialog(Player *player, QWidget *parent)
             return;
         }
         // The player forgets this computer, if it can be reached.
-        const auto forget = [player = m_player](const Answer &) {
+        const auto forget = [player = m_player, own = m_own](const Answer &) {
             Settings::setPairing({});
-            player->start();
+            player->start({});
+            own->handOver();
         };
         m_player->get(u"/devices/me"_s, {}, m_player, [player = m_player, forget](const Answer &a) {
             if (a.ok()) {

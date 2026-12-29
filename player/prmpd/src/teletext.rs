@@ -1093,7 +1093,7 @@ mod tests {
     /// a file stands in for the channel.
     #[tokio::test]
     async fn through_ffmpeg() {
-        let Some(ffmpeg) = crate::recordings::find_program("ffmpeg") else { return };
+        let Some(ffmpeg) = crate::system::find_program("ffmpeg") else { return };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("channel.ts");
         let mut packets = vec![];
@@ -1116,7 +1116,7 @@ mod tests {
         }
         assert_eq!(s.state(), (State::Ended, Some("the stream ended".into())));
         // ffprobe finds the PMT and the teletext PID in it.
-        if let Some(ffprobe) = crate::recordings::find_program("ffprobe") {
+        if let Some(ffprobe) = crate::system::find_program("ffprobe") {
             let p = probe(&ffprobe, file.to_str().unwrap()).await.unwrap();
             assert!(!p.teletext.is_empty(), "{p:?}");
             assert_ne!(p.pmt, 0);
@@ -1126,7 +1126,7 @@ mod tests {
     /// The same from a box over RTSP, which has options of its own.
     #[tokio::test]
     async fn through_ffmpeg_from_a_box() {
-        let Some(ffmpeg) = crate::recordings::find_program("ffmpeg") else { return };
+        let Some(ffmpeg) = crate::system::find_program("ffmpeg") else { return };
         let packets = vec![header(1, 0, 0, 0, "ZDFtext"), row(1, 1, b"Hallo"), header(1, 0, 1, 0, "ZDFtext")];
         let ts = stream(&packets, Some(100), 1);
         let box_ = prmp_dvb::rtsp::tests::fake(ts.chunks(188 * 7).map(<[u8]>::to_vec).collect(), false);

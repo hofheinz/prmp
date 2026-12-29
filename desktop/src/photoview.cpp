@@ -69,17 +69,20 @@ public:
 
         if (const auto *f = m_model->folder(i)) {
             const QRect picture = in.adjusted(0, 0, 0, -2 * line - 4);
-            QRect at = picture;
+            const auto icon = QIcon::fromTheme(u"folder"_s);
             if (f->cover) {
-                at = drawPhoto(p, picture.adjusted(4, 4, -4, -4), *f->cover, m_thumbs);
+                const QRect at = drawPhoto(p, picture.adjusted(4, 4, -4, -4), *f->cover, m_thumbs);
+                const int s = std::max(picture.height() / 4, 22);
+                icon.paint(p, at.left() - 4, at.bottom() + 5 - s, s, s);
+            } else {
+                const int s = picture.height() / 2;
+                icon.paint(p, picture.center().x() - s / 2, picture.center().y() - s / 2, s, s);
             }
-            const int s = std::max(picture.height() / 4, 22);
-            QIcon::fromTheme(u"folder"_s).paint(p, at.left() - 4, at.bottom() + 5 - s, s, s);
             p->setPen(text);
             const QRect name(in.left(), picture.bottom() + 5, in.width(), line);
             p->drawText(name, Qt::AlignCenter, elided(o, f->name, name.width()));
             p->setPen(soft);
-            p->drawText(name.translated(0, line), Qt::AlignCenter, i18np("%1 photo", "%1 photos", f->photos));
+            p->drawText(name.translated(0, line), Qt::AlignCenter, f->photos == 0 ? i18nc("@info a folder", "empty") : i18np("%1 photo", "%1 photos", f->photos));
         } else if (const auto *ph = m_model->photo(i)) {
             const QRect picture = in.adjusted(0, 0, 0, -line - 4);
             const QRect at = drawPhoto(p, picture, *ph, m_thumbs, ph->state == Photo::Missing);

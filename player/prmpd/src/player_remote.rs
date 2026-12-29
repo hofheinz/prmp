@@ -475,8 +475,14 @@ impl Player {
     }
 
     fn album_names(&self) -> Result<Names<String>, PlayerError> {
-        let all = self.photos()?.albums.list().0;
-        Ok(Names::plain(all.into_iter().map(|a| (a.id.clone(), a.title().to_string()))))
+        let all = self.photos()?.all_albums().0;
+        // Those of people's libraries with their name: two may have a
+        // "Summer 2026".
+        let name = |a: &prmp_photos::album::Stored| {
+            let who = self.photos().ok()?.copies()?.album_of(&a.id)?;
+            Some(format!("{who}: {}", a.title()))
+        };
+        Ok(Names::plain(all.into_iter().map(|a| (a.id.clone(), name(&a).unwrap_or_else(|| a.title().to_string())))))
     }
 
     pub fn lights_or(&self) -> Result<Arc<crate::lights::LightsCtl>, Off> {

@@ -11,15 +11,16 @@ std::optional<QString> optional(const QJsonValue &v)
     return v.isString() ? std::optional(v.toString()) : std::nullopt;
 }
 
-std::optional<Photo> optionalPhoto(const QJsonValue &v)
+std::optional<Photo> optionalPhoto(const QJsonValue &v, Side side)
 {
-    return v.isObject() ? std::optional(Photo::of(v.toObject())) : std::nullopt;
+    return v.isObject() ? std::optional(Photo::of(v.toObject(), side)) : std::nullopt;
 }
 }
 
-Photo Photo::of(const QJsonObject &o)
+Photo Photo::of(const QJsonObject &o, Side side)
 {
     Photo p;
+    p.side = side;
     p.file = o[u"file"].toString();
     p.width = o[u"width"].toInt();
     p.height = o[u"height"].toInt();
@@ -63,13 +64,14 @@ double Photo::aspect() const
 
 QString Photo::key() const
 {
-    return file + u'|' + version + u'|' + QString::number(rotate) + u'|' + crop.text();
+    return (side == Side::Own ? u"|" : u"") + file + u'|' + version + u'|' + QString::number(rotate) + u'|' + crop.text();
 }
 
-Album Album::of(const QJsonObject &o)
+Album Album::of(const QJsonObject &o, Side side)
 {
     Album a;
     a.id = o[u"id"].toString();
+    a.library = o[u"library"].toString();
     a.title = o[u"title"].toString();
     a.version = o[u"version"].toInteger();
     a.photos = o[u"photos"].toInt();
@@ -77,18 +79,27 @@ Album Album::of(const QJsonObject &o)
     a.changed = o[u"changed"].toInt();
     a.folder = optional(o[u"folder"]);
     a.fresh = o[u"new"].toInt();
-    a.cover = optionalPhoto(o[u"cover"]);
+    a.cover = optionalPhoto(o[u"cover"], side);
     return a;
 }
 
-Folder Folder::of(const QJsonObject &o)
+QList<Folder> Folder::all(const QJsonArray &a, Side side)
+{
+    QList<Folder> all;
+    for (const auto &f : a) {
+        all.append(of(f.toObject(), side));
+    }
+    return all;
+}
+
+Folder Folder::of(const QJsonObject &o, Side side)
 {
     Folder f;
     f.path = o[u"folder"].toString();
     f.name = o[u"name"].toString();
     f.photos = o[u"photos"].toInt();
     f.folders = o[u"folders"].toInt();
-    f.cover = optionalPhoto(o[u"cover"]);
+    f.cover = optionalPhoto(o[u"cover"], side);
     return f;
 }
 
@@ -113,17 +124,17 @@ Show Show::of(const QJsonObject &o)
     s.count = o[u"count"].toInt();
     s.paused = o[u"paused"].toBool();
     s.shuffle = o[u"shuffle"].toBool();
-    s.photo = optionalPhoto(o[u"photo"]);
+    s.photo = optionalPhoto(o[u"photo"], Side::Player);
     return s;
 }
 
-QList<Photo> photosOf(const QJsonValue &v)
+QList<Photo> photosOf(const QJsonValue &v, Side side)
 {
     QList<Photo> all;
     const auto list = v.toArray();
     all.reserve(list.size());
     for (const auto &p : list) {
-        all.append(Photo::of(p.toObject()));
+        all.append(Photo::of(p.toObject(), side));
     }
     return all;
 }

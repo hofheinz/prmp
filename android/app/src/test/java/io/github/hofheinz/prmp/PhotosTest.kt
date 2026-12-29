@@ -4,7 +4,10 @@ import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.Photo
 import io.github.hofheinz.prmp.api.PhotoAlbumDetail
+import io.github.hofheinz.prmp.api.PhotoAlbumList
 import io.github.hofheinz.prmp.api.PhotoFolder
+import io.github.hofheinz.prmp.api.PhotoLibrary
+import io.github.hofheinz.prmp.api.PhotoLibraryList
 import io.github.hofheinz.prmp.api.PhotosInfo
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.data.PhonePhoto
@@ -18,6 +21,8 @@ import io.github.hofheinz.prmp.data.isCameraFolder
 import io.github.hofheinz.prmp.data.phoneFolders
 import io.github.hofheinz.prmp.data.photosToUpload
 import io.github.hofheinz.prmp.data.takenText
+import io.github.hofheinz.prmp.ui.photos.byLibrary
+import io.github.hofheinz.prmp.ui.photos.ours
 import io.github.hofheinz.prmp.ui.photos.takenAt
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -31,6 +36,31 @@ import org.junit.Test
 
 /** Photos: what the player says of them (docs/API.md), and which ones of this device go to it. */
 class PhotosTest {
+    @Test
+    fun albumsAreShownByWhoseTheyAre() {
+        val all = ApiJson.decodeFromString(
+            PhotoAlbumList.serializer(),
+            """{"albums": [{"id": "Holiday", "library": null, "title": "Holiday"}, {"id": "ben:Kassel", "library": "ben", "title": "Kassel"},
+                {"id": "Anna:Berlin", "library": "Anna", "title": "Berlin"}, {"id": "Winter", "title": "Winter"}, {"id": "Anna:Frankfurt", "library": "Anna", "title": "Frankfurt"}]}""",
+        ).albums
+        assertEquals(
+            listOf(null to listOf("Holiday", "Winter"), "Anna" to listOf("Berlin", "Frankfurt"), "ben" to listOf("Kassel")),
+            byLibrary(all).map { (library, albums) -> library to albums.map { it.title } },
+        )
+        assertEquals(listOf("Holiday", "Winter"), all.filter { it.ours }.map { it.id })
+        assertTrue(byLibrary(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun readsTheLibraries() {
+        val all = ApiJson.decodeFromString(
+            PhotoLibraryList.serializer(),
+            """{"libraries": [{"name": "anna", "device": "laptop", "complete": 1782000000, "folder": "Libraries/anna", "photos": 1234, "albums": 5},
+                {"name": "ben", "device": "desk", "complete": 0, "folder": "Libraries/ben", "photos": 0, "albums": 0}], "free": 5000000000}""",
+        ).libraries
+        assertEquals(listOf(PhotoLibrary("anna", "laptop", 1782000000, 1234, 5), PhotoLibrary("ben", "desk")), all)
+    }
+
     @Test
     fun readsAnAlbum() {
         val d = ApiJson.decodeFromString(

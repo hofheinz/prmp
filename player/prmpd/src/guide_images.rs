@@ -53,7 +53,7 @@ const TELL_EVERY: usize = 25;
 /// The id of the picture at `url`; none for addresses the player does not
 /// fetch pictures from.
 pub fn id(url: &str) -> Option<String> {
-    url.starts_with("https://").then(|| crate::auth::sha256_hex(url.as_bytes())[..32].to_string())
+    url.starts_with("https://").then(|| crate::system::sha256_hex(url.as_bytes())[..32].to_string())
 }
 
 /// A small picture (JPEG).

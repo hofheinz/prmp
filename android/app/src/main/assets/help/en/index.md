@@ -25,6 +25,7 @@ prmp plays music, internet radio, films, live TV, online videos and web pages on
 
 ## Photos
 - [Photos](photos): albums and folders as a slideshow on the TV, uploading from a phone
+- [How photos get here](photo-libraries): from the camera to your computer, and from there to the player and the TV
 
 ## Information
 - [Information pages](info-pages): weather, football, fuel prices and motorways on the TV

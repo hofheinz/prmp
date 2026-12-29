@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
@@ -20,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -43,6 +45,7 @@ import io.github.hofheinz.prmp.ui.components.LoadBox
 import io.github.hofheinz.prmp.ui.components.MenuItem
 import io.github.hofheinz.prmp.ui.components.MoreMenu
 import io.github.hofheinz.prmp.ui.components.NameDialog
+import io.github.hofheinz.prmp.ui.components.SectionTitle
 import io.github.hofheinz.prmp.ui.components.TabPages
 import io.github.hofheinz.prmp.ui.plural
 import kotlinx.coroutines.launch
@@ -86,13 +89,14 @@ fun PhotosScreen(tab: PhotosTab, onTab: (PhotosTab) -> Unit) {
             MoreMenu {
                 MenuItem(R.string.photos_settings, Icons.Filled.Settings) { nav.photos(SlideshowSettingsRoute) }
                 if (snap.has(Part.PHOTO_UPLOADS)) MenuItem(R.string.upload_title, Icons.Filled.CloudUpload) { nav.photos(PhotoUploadRoute) }
+                if (snap.has(Part.PHOTO_LIBRARIES)) MenuItem(R.string.photo_guide, Icons.Filled.Computer) { nav.photos(PhotoGuideRoute) }
                 MenuItem(R.string.photos_rescan, Icons.Filled.Refresh, enabled = scan == null) { repo.command { rescanPhotos() } }
             }
         }
         snap?.status?.slideshow?.let { SlideshowBar(it) }
         TabPages(PhotosTab.entries, tab, { it.label }, onTab) { t ->
             when (t) {
-                PhotosTab.ALBUMS -> Albums(vm) { naming = true }
+                PhotosTab.ALBUMS -> Albums(vm, explain = snap.has(Part.PHOTO_LIBRARIES)) { naming = true }
                 PhotosTab.FOLDERS -> LibraryRoot()
             }
         }
@@ -104,16 +108,39 @@ fun PhotosScreen(tab: PhotosTab, onTab: (PhotosTab) -> Unit) {
     }
 }
 
+/**
+ * Albums by whose they are: those for everyone (null: the player's own)
+ * first, then each library's by its name; within one as the player has them.
+ */
+internal fun byLibrary(albums: List<PhotoAlbum>): List<Pair<String?, List<PhotoAlbum>>> =
+    albums.groupBy { it.library }.toList().sortedWith(compareBy({ it.first != null }, { it.first?.lowercase() }))
+
+/** All albums; [explain]: with a few words on where the photos come from, until they were read once. */
 @Composable
-private fun Albums(vm: PhotoAlbumsViewModel, onNew: () -> Unit) {
+private fun Albums(vm: PhotoAlbumsViewModel, explain: Boolean, onNew: () -> Unit) {
     val state by vm.albums.state.collectAsStateWithLifecycle()
+    val ui = LocalContext.current.app.settings
+    val prefs by ui.state.collectAsStateWithLifecycle()
     LoadBox(state, vm.albums::retry) { all ->
-        if (all.isEmpty()) {
-            EmptyText(stringResource(R.string.photos_albums_empty)) {
-                OutlinedButton(onClick = onNew) { Text(stringResource(R.string.photos_album_new)) }
+        val groups = remember(all) { byLibrary(all) }
+        PhotoGrid(cell = ALBUM) {
+            if (explain && !prefs.photosExplained) wide("explain") { GuideCard { ui.update { it.copy(photosExplained = true) } } }
+            if (all.isEmpty()) {
+                wide("empty") {
+                    EmptyText(stringResource(R.string.photos_albums_empty)) {
+                        OutlinedButton(onClick = onNew) { Text(stringResource(R.string.photos_album_new)) }
+                    }
+                }
             }
-        } else {
-            PhotoGrid(cell = ALBUM) { items(all, key = { it.id }) { AlbumTile(it) } }
+            for ((library, albums) in groups) {
+                // Without copied libraries there is nothing to tell apart.
+                if (library != null || groups.size > 1) {
+                    wide("of:${library.orEmpty()}") {
+                        SectionTitle(if (library == null) stringResource(R.string.photos_for_everyone) else stringResource(R.string.photos_albums_of, library), inset = false)
+                    }
+                }
+                items(albums, key = { it.id }) { AlbumTile(it) }
+            }
         }
     }
 }
@@ -131,13 +158,17 @@ private fun AlbumTile(a: PhotoAlbum) {
 /** What is asked about an album before it is done. */
 internal enum class AskAlbum { RENAME, DELETE }
 
-/** The menu entries of an album, wherever one is shown; [between] go before renaming and deleting it. */
+/** Whether an album can be changed here: one of a library is changed on its owner's computer. */
+internal val PhotoAlbum.ours: Boolean get() = library == null
+
+/** The menu entries of an album, wherever one is shown; [between] go before renaming and deleting it, if it can be changed here. */
 @Composable
 internal fun AlbumItems(a: PhotoAlbum, between: @Composable () -> Unit = {}, onAsk: (AskAlbum) -> Unit) {
     val repo = LocalContext.current.app.repository
     val some = a.photos > a.missing
     MenuItem(R.string.pages_show_on_tv, Icons.Filled.Tv, enabled = some) { repo.showOnTv(album = a.id) }
     MenuItem(R.string.photos_show_shuffled, Icons.Filled.Shuffle, enabled = some) { repo.showOnTv(album = a.id, shuffle = true) }
+    if (!a.ours) return
     between()
     MenuItem(R.string.action_rename, Icons.Filled.Edit) { onAsk(AskAlbum.RENAME) }
     MenuItem(R.string.action_delete, Icons.Filled.Delete) { onAsk(AskAlbum.DELETE) }

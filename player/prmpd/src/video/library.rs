@@ -630,7 +630,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
 fn move_to_metadata(conn: &Connection, posters: &Path, meta: &crate::metadata::MetaStore) -> anyhow::Result<()> {
     let old_poster = |key: &str| {
         let name: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-        let hash = &crate::auth::sha256_hex(key.as_bytes())[..12];
+        let hash = &crate::system::sha256_hex(key.as_bytes())[..12];
         posters.join(format!("{name:.40}-{hash}.img"))
     };
     let details: Vec<(String, String)> = conn

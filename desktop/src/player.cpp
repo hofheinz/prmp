@@ -87,6 +87,18 @@ QNetworkRequest plain(const QUrl &url)
 
 QString Answer::text() const
 {
+    if (side == Side::Own && status == 0) {
+        return i18nc("@info", "The photo service of this computer does not answer. The program starts it again by itself.");
+    }
+    if (error == u"no_library") {
+        return i18nc("@info", "Your photo library is not set up yet, or its folder is not there.");
+    }
+    if (side == Side::Own && error == u"disk_full") {
+        return i18nc("@info", "The disk with your photo library is full.");
+    }
+    if (error == u"library_album") {
+        return i18nc("@info", "This album belongs to someone’s own library. Its owner changes it on their computer.");
+    }
     if (stranger) {
         return i18nc("@info", "Another player answers at this address. Pair again if it was set up anew.");
     }
@@ -159,18 +171,22 @@ void Stranger::pair(const QString &fingerprint, const QString &code, const QStri
 
 // ---- requests ----
 
-Player::Player(QObject *parent)
+Player::Player(Side side, QObject *parent)
     : QObject(parent)
+    , m_side(side)
 {
     const auto accepts = [this](const QString &fp) {
         return !m_pairing.fingerprint.isEmpty() && fp == m_pairing.fingerprint;
     };
     pin(m_net, accepts);
     pin(m_files, accepts);
-    auto *cache = new QNetworkDiskCache(this);
-    cache->setCacheDirectory(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + u"/pictures");
-    cache->setMaximumCacheSize(500'000'000);
-    m_net.setCache(cache);
+    // The photo service keeps its own pictures on this very disk.
+    if (side == Side::Player) {
+        auto *cache = new QNetworkDiskCache(this);
+        cache->setCacheDirectory(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + u"/pictures");
+        cache->setMaximumCacheSize(500'000'000);
+        m_net.setCache(cache);
+    }
 
     m_again.setSingleShot(true);
     connect(&m_again, &QTimer::timeout, this, &Player::listen);
@@ -203,6 +219,7 @@ Player::~Player()
 Answer Player::answer(QNetworkReply *r)
 {
     Answer a;
+    a.side = r->url().scheme() == u"http" ? Side::Own : Side::Player;
     a.stranger = r->property("stranger").toBool();
     if (a.stranger) {
         return a;
@@ -223,7 +240,7 @@ Answer Player::answer(QNetworkReply *r)
 
 QNetworkRequest Player::request(const QString &path, const Query &query) const
 {
-    QUrl u = address(u"https"_s, m_pairing.host, m_pairing.port, {});
+    QUrl u = address(m_pairing.local ? u"http"_s : u"https"_s, m_pairing.host, m_pairing.port, {});
     // An ID in the path is encoded already.
     u.setPath(Base + path, QUrl::TolerantMode);
     if (!query.isEmpty()) {
@@ -334,9 +351,9 @@ void Player::set(State state)
     }
 }
 
-void Player::start()
+void Player::start(const Pairing &pairing)
 {
-    m_pairing = Settings::pairing();
+    m_pairing = pairing;
     m_wait = 1;
     m_again.stop();
     if (m_events) {
@@ -391,7 +408,7 @@ void Player::listen()
     });
     // Also when it did not come about.
     connect(m_events, &QWebSocket::disconnected, this, &Player::lost);
-    QNetworkRequest r(address(u"wss"_s, m_pairing.host, m_pairing.port, u"/events"_s));
+    QNetworkRequest r(address(m_pairing.local ? u"ws"_s : u"wss"_s, m_pairing.host, m_pairing.port, u"/events"_s));
     r.setRawHeader("Authorization", "Bearer " + m_pairing.token.toLatin1());
     m_events->open(r);
     // Some failures are told only as an error.
@@ -409,7 +426,8 @@ void Player::lost()
         return;
     }
     m_again.start(m_wait * 1000);
-    m_wait = std::min(m_wait * 2, 15);
+    // (The photo service may only be beginning anew.)
+    m_wait = m_pairing.local ? 1 : std::min(m_wait * 2, 15);
     // Why: the events do not say it.
     get(u"/status"_s, {}, this, [this](const Answer &a) {
         if (a.stranger) {
@@ -422,6 +440,7 @@ void Player::lost()
 
 void Player::heard(const QJsonObject &e)
 {
+    Q_EMIT said(e);
     const auto type = e[u"type"].toString();
     if (type == u"status") {
         const auto server = e[u"server"].toObject();
@@ -467,7 +486,7 @@ void Player::refreshAlbums()
         m_albums.clear();
         const auto all = a.json[u"albums"].toArray();
         for (const auto &o : all) {
-            m_albums.append(Album::of(o.toObject()));
+            m_albums.append(Album::of(o.toObject(), m_side));
         }
         Q_EMIT albumsChanged();
     });

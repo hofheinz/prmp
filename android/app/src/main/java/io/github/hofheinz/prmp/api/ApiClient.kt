@@ -1139,7 +1139,10 @@ class ApiClient(val server: ServerConfig) {
         "version" to photo.version,
     ).toString()
 
-    /** `GET /photos/albums`: by title. */
+    /** `GET /photos/libraries`: the copies of the photo libraries on people's computers. */
+    suspend fun photoLibraries(): List<PhotoLibrary> = get<PhotoLibraryList>("photos/libraries").libraries
+
+    /** `GET /photos/albums`: the player's own by title, then those of each copied library. */
     suspend fun photoAlbums(): List<PhotoAlbum> = get<PhotoAlbumList>("photos/albums").albums
     /** `POST /photos/albums`: a new album with [files], or all of [folder] and the folders in it. */
     suspend fun createPhotoAlbum(title: String, files: List<String> = emptyList(), folder: String? = null): PhotoAlbum =

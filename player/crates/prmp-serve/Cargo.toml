@@ -1,0 +1,31 @@
+[package]
+name = "prmp-serve"
+description = "What the player and the photo service of a computer have in common: the photo library as a service, and the basics of the interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# For prmpd: errors of the music library as answers.
+music = ["dep:prmp-library"]
+
+[dependencies]
+prmp-library = { workspace = true, optional = true }
+prmp-photos.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+axum = "0.8"
+futures-util = "0.3"
+libc = "0.2"
+notify = { version = "8", default-features = false }
+ring = "0.17"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

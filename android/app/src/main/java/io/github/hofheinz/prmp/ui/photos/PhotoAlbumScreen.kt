@@ -143,10 +143,12 @@ fun PhotoAlbumScreen(onBack: () -> Unit) {
             chosen.isNotEmpty() -> AppBar(plural(R.plurals.photos_chosen, chosen.size), clear, help = "photos") {
                 IconButton(onClick = { marked = rows.map { it.key } }) { Icon(Icons.Filled.SelectAll, stringResource(R.string.photos_choose_all)) }
                 IconButton(onClick = { adding = true }) { Icon(Icons.Filled.AddToPhotos, stringResource(R.string.photos_add_to_album)) }
-                IconButton(onClick = {
-                    vm.remove(chosen.toSet())
-                    clear()
-                }) { Icon(Icons.Filled.Delete, stringResource(R.string.photos_remove)) }
+                if (a?.ours == true) {
+                    IconButton(onClick = {
+                        vm.remove(chosen.toSet())
+                        clear()
+                    }) { Icon(Icons.Filled.Delete, stringResource(R.string.photos_remove)) }
+                }
             }
             arranging -> AppBar(stringResource(R.string.photos_arrange), { arranging = false }, help = "photos", subtitle = a?.title) {
                 TextButton(onClick = { arranging = false }) { Text(stringResource(R.string.action_done)) }
@@ -156,8 +158,10 @@ fun PhotoAlbumScreen(onBack: () -> Unit) {
                 IconButton(onClick = { repo.showOnTv(album = a.id) }, enabled = a.photos > a.missing) {
                     Icon(Icons.Filled.Tv, stringResource(R.string.pages_show_on_tv))
                 }
-                IconButton(onClick = { nav.photos(PhotoFolderRoute(into = a.id)) }) {
-                    Icon(Icons.Filled.AddPhotoAlternate, stringResource(R.string.photos_add))
+                if (a.ours) {
+                    IconButton(onClick = { nav.photos(PhotoFolderRoute(into = a.id)) }) {
+                        Icon(Icons.Filled.AddPhotoAlternate, stringResource(R.string.photos_add))
+                    }
                 }
                 MoreMenu {
                     AlbumItems(a, between = {
@@ -170,6 +174,7 @@ fun PhotoAlbumScreen(onBack: () -> Unit) {
         when {
             a == null && error != null -> LoadError(error, vm.list::retry)
             a == null -> Loading()
+            rows.isEmpty() && !a.ours -> EmptyText(stringResource(R.string.photos_of_library, a.library.orEmpty()))
             rows.isEmpty() && a.new == 0 -> EmptyText(stringResource(R.string.photos_album_empty))
             arranging -> Arrange(vm, rows)
             else -> Photos(vm, a, rows, chosen) { marked = it }
@@ -186,7 +191,8 @@ private fun Photos(vm: PhotoAlbumViewModel, a: PhotoAlbum, rows: List<Row<Photo>
     val nav = LocalNavigator.current
     fun toggle(r: Row<Photo>) = onChoose(if (r.key in chosen) chosen - r.key else chosen + r.key)
     PhotoGrid {
-        if (a.new > 0) wide("new") { NewPhotos(vm, a) }
+        a.library?.let { wide("library") { Hint(stringResource(R.string.photos_of_library, it)) } }
+        if (a.new > 0 && a.ours) wide("new") { NewPhotos(vm, a) }
         if (a.changed > 0) wide("changed") { Hint(plural(R.plurals.photos_changed_hint, a.changed)) }
         if (a.missing > 0) wide("missing") { Hint(plural(R.plurals.photos_missing_hint, a.missing)) }
         items(rows, key = { it.key }, contentType = { "photo" }) { r ->

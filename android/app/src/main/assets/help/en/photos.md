@@ -2,7 +2,7 @@
 
 Photos from a folder on the player's computer, shown on the TV as a slideshow. The tab is there once photos are switched on in the player's configuration (**[photos] enabled**, with the folder in **[photos] path**).
 
-The **photo library** is that folder with the folders in it. It is never changed: prmp does not move, rename, turn or delete any photo in it. An **album** is a list of photos of the library. Turning, cropping, captions and the order belong to the album, so a photo can be in several albums, and look different in each.
+The **photo library** is that folder with the folders in it. Its photos come from the computers of the people in the household, from phones, or were put there by hand: see [How photos get here](photo-libraries). This app does not move, rename, turn or delete any photo in it. An **album** is a list of photos of the library. Turning, cropping, captions and the order belong to the album, so a photo can be in several albums, and look different in each.
 
 ## Folders
 The tab **Folders** shows the library as it is, folder by folder.
@@ -15,7 +15,7 @@ The tab **Folders** shows the library as it is, folder by folder.
 New photos in the library appear by themselves after a moment. **Look for new photos** in the menu (⋮) of the Photos tab looks at once.
 
 ## Albums
-The tab **Albums** has all albums. **+** makes a new one, still empty.
+The tab **Albums** has all albums. Those **For everyone** are made and changed here; **+** makes a new one, still empty. **Albums of** somebody come from the library on their computer and are changed there. Here you can look at them and show them on the TV.
 - The TV button shows the album on the TV. The menu (⋮) also has **Show in random order**.
 - The button beside it adds photos: open a folder, tap the photos and then **Add**, or add the whole folder.
 - **Put in order** in the menu shows the photos as a list. Drag them by the handle, or use a photo's menu to move it to the top or the end.
@@ -67,7 +67,7 @@ The app uploads shortly after you take photos, if the player can be reached. Awa
 - Videos are not uploaded.
 
 ## From a computer
-**prmp Photos** is a program for computers with Linux and the KDE desktop. It has the same photo library and the same albums as this app. It also copies photos from the memory card of a camera into the library, and leaves out those that are there already. The program comes with each release of prmp. It is described at **github.com/hofheinz/prmp**, in the document **docs/DESKTOP.md**.
+**prmp Photos** is a program for computers with Linux and the KDE desktop. With it, everyone keeps their photos on their own computer, and the player gets a copy: see [How photos get here](photo-libraries).
 
 ## Which files
 JPEG, PNG, WebP, HEIC and AVIF. HEIC is the format many phones use for photos; the player reads HEIC and AVIF with ffmpeg. Raw files of cameras and videos are not shown.

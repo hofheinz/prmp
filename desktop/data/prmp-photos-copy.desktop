@@ -5,7 +5,7 @@ X-KDE-AliasFor=io.github.hofheinz.prmp.photos
 Actions=open;
 
 [Desktop Action open]
-Name=Copy Photos into prmp’s Library
-Name[de]=Fotos in die Bibliothek von prmp kopieren
+Name=Copy Photos with prmp Photos
+Name[de]=Fotos mit prmp Fotos kopieren
 Exec=prmp-photos %f
 Icon=io.github.hofheinz.prmp.photos

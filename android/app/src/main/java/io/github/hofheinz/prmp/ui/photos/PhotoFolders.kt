@@ -181,7 +181,7 @@ internal fun AddToAlbumDialog(files: List<String>, onDone: () -> Unit = {}, onDi
     val res = LocalResources.current
     AddToListDialog(
         stringResource(R.string.photos_add_to_album),
-        load = { photoAlbums().map { ListChoice(it.id, it.title, res.plural(R.plurals.count_photos, it.photos)) } },
+        load = { photoAlbums().filter { it.ours }.map { ListChoice(it.id, it.title, res.plural(R.plurals.count_photos, it.photos)) } },
         onNew = { createPhotoAlbum(it, files) },
         onPick = { photoAlbumAdd(it, files) },
         onDismiss = onDismiss,

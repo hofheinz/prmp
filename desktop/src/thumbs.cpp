@@ -26,16 +26,19 @@ int served(int size)
 }
 }
 
-Thumbs::Thumbs(Player *player, QObject *parent)
+Thumbs::Thumbs(Player *player, Player *own, QObject *parent)
     : QObject(parent)
     , m_player(player)
+    , m_own(own)
     , m_there(Memory)
 {
     // What failed for want of a player is tried again.
-    connect(player, &Player::stateChanged, this, [this] {
-        m_failed.clear();
-        Q_EMIT changed();
-    });
+    for (auto *p : {player, own}) {
+        connect(p, &Player::stateChanged, this, [this] {
+            m_failed.clear();
+            Q_EMIT changed();
+        });
+    }
 }
 
 QPixmap Thumbs::get(const Photo &photo, int size)
@@ -65,6 +68,11 @@ QPixmap Thumbs::get(const Photo &photo, int size)
     return {};
 }
 
+bool Thumbs::ready(const Photo &photo, int size) const
+{
+    return m_there.contains(QString::number(served(size)) + u'|' + photo.key());
+}
+
 bool Thumbs::failed(const Photo &photo) const
 {
     return m_failed.contains(photo.key());
@@ -75,7 +83,7 @@ void Thumbs::next()
     while (m_coming.size() < AtOnce && !m_wanted.isEmpty()) {
         const auto w = m_wanted.takeFirst();
         m_coming.insert(w.key);
-        auto *reply = m_player->image(w.photo, w.size);
+        auto *reply = (w.photo.side == Side::Own ? m_own : m_player)->image(w.photo, w.size);
         connect(reply, &QNetworkReply::finished, this, [this, reply, w] {
             reply->deleteLater();
             const auto a = Player::answer(reply);

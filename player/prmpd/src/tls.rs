@@ -51,7 +51,7 @@ impl Identity {
         );
         let cert_der = std::fs::read(&cert_path)?;
         let key_der = std::fs::read(&key_path)?;
-        let fingerprint = crate::auth::sha256_hex(&cert_der);
+        let fingerprint = crate::system::sha256_hex(&cert_der);
         Ok(Identity { cert_der, key_der, fingerprint })
     }
 

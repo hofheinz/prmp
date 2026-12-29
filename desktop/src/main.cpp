@@ -1,7 +1,8 @@
-// prmp photos: the photo library of a prmp player, its albums and the
-// slideshow on the TV, on a computer with KDE.
+// prmp photos: the user's photo library, its albums, slideshows here and on
+// the TV, and what a prmp player at home has, on a computer with KDE.
 
 #include "cards.h"
+#include "own.h"
 #include "player.h"
 #include "settings.h"
 #include "window.h"
@@ -49,7 +50,7 @@ int main(int argc, char **argv)
     KAboutData about(u"prmp-photos"_s,
                      i18nc("@title the name of the program", "prmp Photos"),
                      QStringLiteral(PROJECT_VERSION),
-                     i18n("Albums of your photo library, shown on the TV by prmp"),
+                     i18n("Your photo library, its albums, and slideshows here and on the TV"),
                      KAboutLicense::MIT);
     about.setHomepage(u"https://github.com/hofheinz/prmp"_s);
     about.setBugAddress("https://github.com/hofheinz/prmp/issues");
@@ -69,8 +70,9 @@ int main(int argc, char **argv)
     KDBusService service(KDBusService::Unique);
     Settings::migrate();
     Player player;
+    Own own(&player);
     Cards cards(nullptr);
-    auto *window = new Window(&player, &cards);
+    auto *window = new Window(&player, &own, &cards);
     QObject::connect(&service, &KDBusService::activateRequested, window, [&args, window](const QStringList &line, const QString &folder) {
         window->show();
         KWindowSystem::updateStartupId(window->windowHandle());
@@ -80,7 +82,8 @@ int main(int argc, char **argv)
         }
     });
     window->show();
-    player.start();
+    player.start(Settings::pairing());
+    own.start();
     // Once the window is there.
     QMetaObject::invokeMethod(window, [&args, &app, window] {
         run(args, *window, app.arguments(), QDir::currentPath());

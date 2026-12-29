@@ -15,7 +15,9 @@
 class Cards;
 class ImportDialog;
 class KActionMenu;
+class KJob;
 class KMessageWidget;
+class Own;
 class PhotoModel;
 class PhotoPage;
 class PhotoView;
@@ -33,7 +35,7 @@ class Window : public KXmlGuiWindow
     Q_OBJECT
 
 public:
-    Window(Player *player, Cards *cards);
+    Window(Player *player, Own *own, Cards *cards);
 
     /// Offer to copy the photos that are there.
     void copyFrom(const QStringList &paths);
@@ -54,9 +56,24 @@ private:
     void updateActions();
     void updateConnection();
     void updateNotices();
+    void updateQuestion();
     void say(const QString &text, bool good = false);
     /// Say what went wrong, if something did.
     void check(const Answer &a);
+
+    // Whose things these are: the own library's or the player's.
+    Player *of(Side side) const;
+    Player *of(const Place &place) const
+    {
+        return of(place.side);
+    }
+    /// The place shown is there and can be changed: an album.
+    bool editable() const;
+    /// The photos shown are files of the own library: to move and rename.
+    bool ownFiles() const;
+    /// The library itself: the own one, or without it the player's.
+    Place home() const;
+    QString titleOf(const Place &place) const;
 
     // What is shown.
     void open(const Place &place, const QString &photo = {});
@@ -69,6 +86,7 @@ private:
 
     // The photos meant: the one shown large, or those chosen.
     QList<int> meant() const;
+    QStringList chosenFolders() const;
     QList<Entry> entries(const QList<int> &photos) const;
     QList<int> places(const QList<Entry> &entries) const;
 
@@ -87,21 +105,56 @@ private:
     void putBack(const QString &album, QList<std::pair<int, Photo>> photos, const Then &done);
     void sortBy(bool taken);
     void move(const QList<int> &photos, int to);
-    void newAlbum(const QStringList &files, const QString &folder = {}, const QString &title = {});
-    void addTo(const QString &album, const QStringList &files, const QStringList &folders = {}, int index = -1);
-    void renameAlbum(const QString &id);
-    void deleteAlbum(const QString &id);
+    void newAlbum(Side side, const QStringList &files, const QString &folder = {}, const QString &title = {});
+    void addTo(const Place &album, const QStringList &files, const QStringList &folders = {}, int index = -1);
+    void renameAlbum(const Place &album);
+    void deleteAlbum(const Place &album);
+    void dropOn(const Place &to, Side from, const QStringList &files, const QStringList &folders);
     void placeMenu(const Place &place, const QPoint &at);
 
+    // Files of the own library.
+    void newFolder(const QString &in);
+    void renameFolder(const QString &folder);
+    void renameFiles(const QStringList &files);
+    void moveInto(const QString &folder, const QStringList &files, const QStringList &folders);
+    void trash(const QStringList &files, const QStringList &folders);
+    /// At the end of a job with files. `undo`: it can be taken back.
+    void filesChanged(KJob *job, const QString &done, bool undo);
+    /// Look at the library now, not only when it is quiet.
+    void rescan(Side side);
+    void setHereOnly(const QString &folder, bool on);
+    void showInFiles(const QStringList &files);
+    /// What the player calls photos and folders of the own library; empty, and
+    /// it is said why: they are not all there.
+    std::optional<std::pair<QStringList, QStringList>> onPlayer(const QStringList &files, const QStringList &folders);
+
     // The TV, the player, cards.
-    void showOnTv(const Place &place, int index, std::optional<bool> shuffle = {}, bool force = false);
+    /// What is to be on the TV.
+    struct Wish {
+        Place place;
+        /// From this photo on; by its file in a folder, as the TV counts the
+        /// photos of the folders in it, too.
+        int index = 0;
+        QString file;
+        std::optional<bool> shuffle;
+    };
+    Wish wish(const Place &place, int index = 0, std::optional<bool> shuffle = {}) const;
+    void showOnTv(const Wish &wish, bool force = false);
+    /// Of the own library: once its photos are on the player.
+    void showCopy();
+    void showHere(const Place &place, const QString &file = {});
     void pair();
+    void setUp();
+    void explain();
+    /// With an own library or without one: what to show first.
+    void begin();
     void settings();
     void openCard(const QString &udi);
     void cardMenu(const QString &udi, const QPoint &at);
     void copyFrom(const QStringList &paths, const QString &name);
 
     Player *m_player;
+    Own *m_own;
     Cards *m_cards;
     Thumbs *m_thumbs;
     PhotoModel *m_model;
@@ -113,6 +166,7 @@ private:
     QSlider *m_zoom;
 
     KMessageWidget *m_connection;
+    KMessageWidget *m_question;
     KMessageWidget *m_fresh;
     KMessageWidget *m_hint;
     KMessageWidget *m_message;
@@ -132,14 +186,21 @@ private:
     QAction *m_caption;
     QAction *m_show;
     QAction *m_showShuffled;
-    QAction *m_showHere;
+    QAction *m_showFrom;
+    QAction *m_slideshow;
     QAction *m_folderOf;
+    QAction *m_newFolder;
+    QAction *m_inFiles;
     QAction *m_rename;
     QAction *m_delete;
     QAction *m_byDate;
     QAction *m_byName;
     QAction *m_rescan;
 
+    /// It is known what there is, and the first of it was shown.
+    bool m_begun = false;
+    /// The photo service cannot be started.
+    bool m_alone = false;
     Place m_place;
     /// The answer waited for; one to an earlier question is not used.
     int m_asked = 0;
@@ -159,4 +220,8 @@ private:
     QList<Does> m_undos;
     Place m_undoIn;
     QList<QPointer<ImportDialog>> m_imports;
+    /// To be shown on the TV as soon as it is on the player.
+    std::optional<Wish> m_waiting;
+    /// To be copied as soon as it is known where to.
+    QStringList m_toCopy;
 };

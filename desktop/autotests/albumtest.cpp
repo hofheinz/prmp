@@ -36,7 +36,7 @@ private Q_SLOTS:
     void whatThePlayerSays()
     {
         const auto p = Photo::of(json(R"({"file": "Trip/a.jpg", "taken": "2026-07-12T12:39:10", "width": 4000, "height": 3000,
-            "version": "v1", "rotate": 90, "crop": [0.1, 0.2, 0.7, 0.5], "caption": "Sea", "state": "changed"})"));
+            "version": "v1", "rotate": 90, "crop": [0.1, 0.2, 0.7, 0.5], "caption": "Sea", "state": "changed"})"), Side::Player);
         QCOMPARE(p.name(), u"a.jpg"_s);
         QCOMPARE(p.folder(), u"Trip"_s);
         QCOMPARE(p.rotate, 90);

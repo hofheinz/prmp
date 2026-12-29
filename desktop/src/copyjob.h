@@ -1,4 +1,4 @@
-// Copying files into the player's library.
+// Copying files into a library: the user's own or the player's.
 
 #pragma once
 

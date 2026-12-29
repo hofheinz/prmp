@@ -97,6 +97,15 @@ class UiSettingsTest {
     }
 
     @Test
+    fun thePhotosAreExplainedOnce() {
+        // 9 -> 10: nothing to change; without the new key the Photos tab explains itself.
+        val p = MemoryPrefs("settings_version" to 9, "tap" to "PLAY_NOW")
+        migrate(p)
+        assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW"), p.map)
+        assertFalse(UiPrefs().photosExplained)
+    }
+
+    @Test
     fun layoutsStartAsTiles() {
         // 4 -> 5: nothing to change; the new keys are absent, so the views stay tiles.
         val p = MemoryPrefs("settings_version" to 4, "tap" to "PLAY_NOW")
@@ -116,7 +125,7 @@ class UiSettingsTest {
         val p = MemoryPrefs("settings_version" to 5, "tap" to "PLAY_NOW", "album_layout" to "LIST")
         migrate(p)
         assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW", "album_layout" to "LIST"), p.map)
-        assertEquals(9, UI_SETTINGS_VERSION)
+        assertEquals(10, UI_SETTINGS_VERSION)
         val d = UiPrefs()
         assertEquals(ThemeMode.SYSTEM, d.themeMode)
         assertEquals(Palette.DYNAMIC, d.palette)

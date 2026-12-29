@@ -711,8 +711,9 @@ Settings → TV & video).
 ## Photos
 
 Photos from a folder on the player's computer: looked at in the app, put
-together in albums, and shown on the TV as slideshows. New photos can come
-from the phone by themselves.
+together in albums, and shown on the TV as slideshows. They come from the
+libraries people keep on their own computers with
+[prmp Photos](../docs/DESKTOP.md), from phones, or are put there by hand.
 
 ```toml
 [photos]
@@ -728,29 +729,34 @@ path = "/srv/photos"
   it. A folder that is another disk or comes over the network may not say
   when it changes; then **Look for new photos** (in the menu of the app's
   Photos tab) or `prmpctl rescan photos` helps.
-- prmpd never changes a photo or its folder. Albums are small text files in a
+- prmpd changes no photo and no folder that it did not make itself; it writes only
+  into the two folders below. Albums are small text files in a
   folder of their own, `albums` in the metadata folder, or `[photos] albums`;
   [PHOTO-ALBUMS.md](../docs/PHOTO-ALBUMS.md) describes them, for other
   programs that want to read or write albums.
 
-**Uploading from a phone**: prmpd stores what the app sends in the folder
-`[photos] uploads` within `path` (default `Uploads`), by device and month,
-and may only write there. If you made the library's folder by hand, make this
-one too, and let the `prmp` user write to it:
+**The folders prmpd writes to** are within `path`: one for what phones send
+(`[photos] uploads`, default `Uploads`) and one for the copies of people's
+libraries (`[photos] libraries`, default `Libraries`). prmpd makes them itself if
+it may write to `path`. If you made the library's folder by hand, make these two
+as well, and let the `prmp` user write to them:
 
 ```sh
-doas mkdir /srv/photos/Uploads
-doas chown prmp /srv/photos/Uploads
+doas mkdir /srv/photos/Uploads /srv/photos/Libraries
+doas chown prmp /srv/photos/Uploads /srv/photos/Libraries
 ```
 
-prmpd makes the folder itself if it may write to `path`. Without a folder it
-can write to, the log says so, and the app does not offer to upload. A
-library that must stay as it is altogether can have `uploads = ""`. In the app,
-uploading is switched on for each phone in the menu ⋮ of the Photos tab.
+Without a folder it can write to, the log says so, and app and prmp Photos do not
+offer what needs it. `uploads = ""` and `libraries = ""` switch the two off.
 
-**From a computer**: the desktop program prmp Photos copies photos from memory
-cards into the same folder, and manages the albums:
+**From people's computers**: with the desktop program prmp Photos, everyone keeps
+their photos on their own computer, and the player has a copy of each library in
+`Libraries/<name>`, kept up to date by itself. There must be room for all of them.
+What is deleted in a library stays in `Libraries/.trash` for 30 days. Setting it up:
 [DESKTOP.md](../docs/DESKTOP.md).
+
+**From a phone**: uploading is switched on for each phone in the menu ⋮ of the
+Photos tab. The photos are in `Uploads`, by device and month.
 
 A slideshow uses the remote control: left and right for the photo before and
 after, OK to stop and go on, up and down for the date and the place in the
@@ -952,9 +958,8 @@ folder, `[metadata] path` (by default `metadata` in the state folder,
 - the photo albums (`albums`), which are made by hand: keep a copy of them;
 - lyrics and MusicBrainz pages that the apps fetch online.
 
-The libraries are never written to, apart from the folder for a phone's
-photos. To keep the fetched
-data across reinstalls, point `[metadata] path` at a folder that your
+The libraries are never written to, apart from the two folders for photos from
+phones and computers. To keep the fetched data across reinstalls, point `[metadata] path` at a folder that your
 backups include. The apps then read the data from the player instead of
 fetching it again. **Settings → Player → Fetch all missing details now**
 in the app (or `doas prmpctl videos lookup-missing --lang de` for films

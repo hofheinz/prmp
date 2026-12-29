@@ -41,7 +41,7 @@ void CopyJob::start()
 {
     setTotalAmount(Bytes, bytes(m_files));
     setTotalAmount(Files, m_files.size());
-    Q_EMIT description(this, i18nc("@title job", "Copying photos into the library"), {i18nc("@label source of the files", "From"), m_from}, {i18nc("@label destination of the files", "To"), m_player->name()});
+    Q_EMIT description(this, i18nc("@title job", "Copying photos into the library"), {i18nc("@label source of the files", "From"), m_from}, {i18nc("@label destination of the files", "To"), m_player->side() == Side::Own ? i18nc("@item", "My photos") : m_player->name()});
     QMetaObject::invokeMethod(this, &CopyJob::next, Qt::QueuedConnection);
 }
 

@@ -3,8 +3,11 @@ add_library(photos STATIC
     cardfiles.cpp
     cards.cpp
     copyjob.cpp
+    copystatus.cpp
     crop.cpp
+    files.cpp
     importdialog.cpp
+    own.cpp
     pairdialog.cpp
     photomodel.cpp
     photopage.cpp
@@ -12,16 +15,21 @@ add_library(photos STATIC
     player.cpp
     settings.cpp
     settingsdialog.cpp
+    setupdialog.cpp
     showbar.cpp
     sidebar.cpp
+    slideshow.cpp
     thumbs.cpp
     types.cpp
     window.cpp
+    window_library.cpp
+    workflow.cpp
 )
 target_compile_definitions(photos PUBLIC PROJECT_VERSION="${PROJECT_VERSION}")
 target_include_directories(photos PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(photos PUBLIC
     Qt6::Concurrent
+    Qt6::DBus
     Qt6::Network
     Qt6::WebSockets
     Qt6::Widgets

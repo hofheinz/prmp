@@ -84,6 +84,13 @@ fn album(p: &Player, title: &str) -> anyhow::Result<Value> {
     if let Some(a) = albums.iter().find(|a| s(&a["id"]) == title) {
         return Ok(a.clone());
     }
+    // Two people may have a "Summer 2026": "anna: Summer 2026" tells them apart.
+    if let Some((who, title)) = title.split_once(':') {
+        let is = |a: &&&Value| s(&a["library"]) == who.trim() && s(&a["title"]) == title.trim();
+        if let Some(a) = albums.iter().find(|a| is(&a)) {
+            return Ok(a.clone());
+        }
+    }
     let low = title.to_lowercase();
     let a = albums.iter().find(|a| s(&a["title"]).to_lowercase() == low);
     a.cloned().ok_or_else(|| anyhow::anyhow!("no album \"{title}\" (prmpctl photos lists them)"))
@@ -132,10 +139,23 @@ pub fn run(p: &Player, cmd: Cmd) -> anyhow::Result<()> {
                         more += &format!(", {} {what}", n(k));
                     }
                 }
-                println!("{:>6}  {}{more}", n("photos"), s(&a["title"]));
+                let whose = a["library"].as_str().map(|l| format!("{l}: ")).unwrap_or_default();
+                println!("{:>6}  {whose}{}{more}", n("photos"), s(&a["title"]));
             }
             println!("Folders:");
             folders(&p.get("/photos/folder")?);
+            // (None are taken: nothing to say.)
+            let copies = p.get("/photos/libraries").unwrap_or_default();
+            for (i, l) in list(&copies, "libraries").iter().enumerate() {
+                if i == 0 {
+                    println!("Libraries copied from computers:");
+                }
+                let when = match l["complete"].as_i64().unwrap_or(0) {
+                    0 => "not complete yet".to_string(),
+                    t => format!("as of {}", crate::times::fmt_time(t)),
+                };
+                println!("{:>6}  {} ({when})", l["photos"], s(&l["name"]));
+            }
         }
         Cmd::Folder { folder } => {
             let v = p.get(&query("/photos/folder", &[("folder", Some(folder))]))?;

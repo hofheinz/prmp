@@ -25,7 +25,7 @@ include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMInstallIcons)
 include(FeatureSummary)
 
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Concurrent Network WebSockets Widgets)
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Concurrent DBus Network WebSockets Widgets)
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
     Config ConfigWidgets CoreAddons Crash DBusAddons FileMetaData I18n IconThemes JobWidgets KIO Solid
     WidgetsAddons WindowSystem XmlGui)

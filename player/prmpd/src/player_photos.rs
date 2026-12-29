@@ -262,22 +262,6 @@ impl Player {
         self.photos.clone().ok_or(Off(Part::Photos))
     }
 
-    /// A phone uploaded a photo: the apps are told, once for all that come
-    /// one after the other.
-    pub fn photo_came(self: &Arc<Self>) {
-        let Some(ph) = self.photos.clone() else { return };
-        if ph.news.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return;
-        }
-        let me = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            ph.news.store(false, std::sync::atomic::Ordering::SeqCst);
-            me.emit(json!({"type": "photos", "what": "library"}));
-            ph.tell();
-        });
-    }
-
     /// The slideshow on the TV, for the status, or null.
     pub(super) fn photos_shown(&self) -> Value {
         self.layer_with(|s: &mut Shown, _| {

@@ -9,6 +9,7 @@
 use crate::db::Db;
 use crate::net::{Net, NetError, encode};
 use crate::util::{clip, clip_opt, is_false, web_url};
+use prmp_serve::api::image_mime;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -287,7 +288,7 @@ impl Directory {
             let mut found = discover();
             // Spread the load, as the directory asks.
             for i in (1..found.len()).rev() {
-                let r = u64::from_le_bytes(crate::auth::random_bytes::<8>());
+                let r = u64::from_le_bytes(crate::system::random_bytes::<8>());
                 found.swap(i, (r % (i as u64 + 1)) as usize);
             }
             for f in FALLBACK_SERVERS {
@@ -360,25 +361,6 @@ impl Directory {
         let data = self.net.get(url, MAX_LOGO_DOWNLOAD)?;
         logo_data(data)
             .ok_or_else(|| NetError::Failed(format!("{}: not a picture", url.split('?').next().unwrap_or(url))))
-    }
-}
-
-/// The picture kind by its first bytes: PNG, JPEG, GIF, WebP, ICO, BMP.
-pub fn image_mime(data: &[u8]) -> Option<&'static str> {
-    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if data.starts_with(&[0xff, 0xd8, 0xff]) {
-        Some("image/jpeg")
-    } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if data.len() > 12 && data.starts_with(b"RIFF") && &data[8..12] == b"WEBP" {
-        Some("image/webp")
-    } else if data.starts_with(&[0, 0, 1, 0]) && data.len() > 6 {
-        Some("image/x-icon")
-    } else if data.starts_with(b"BM") && data.len() > 26 {
-        Some("image/bmp")
-    } else {
-        None
     }
 }
 

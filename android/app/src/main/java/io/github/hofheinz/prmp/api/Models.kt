@@ -269,6 +269,8 @@ enum class Part(val wire: String) {
     PHOTOS("photos"),
     /** Devices may send their photos to the player. */
     PHOTO_UPLOADS("photo_uploads"),
+    /** The player keeps copies of the photo libraries on people's computers. */
+    PHOTO_LIBRARIES("photo_libraries"),
     LIGHTS("lights"),
     /** The keys of remote controls can be assigned. */
     KEYS("keys"),
@@ -2248,11 +2250,13 @@ data class PhotoList(val photos: List<Photo> = emptyList())
  * with edits, as with playlists), [photos] counts all of them, [missing] and
  * [changed] those of them that are ([Photo.state]); [folder] is the folder
  * it was made from, and [new] how many photos there it does not know yet;
- * [cover] is its first photo that is there.
+ * [cover] is its first photo that is there. One of a [library] belongs to
+ * the person whose library that is: it is changed on their computer only.
  */
 @Serializable
 data class PhotoAlbum(
     val id: String,
+    val library: String? = null,
     val title: String = "",
     val version: Long = 0,
     val photos: Int = 0,
@@ -2270,6 +2274,18 @@ data class PhotoAlbumList(val albums: List<PhotoAlbum> = emptyList())
 /** An album with its [photos] in order, and those [new] in the folder it was made from. */
 @Serializable
 data class PhotoAlbumDetail(val album: PhotoAlbum, val photos: List<Photo> = emptyList(), val new: List<Photo> = emptyList())
+
+/**
+ * The player's copy of the photo library somebody has on their computer:
+ * [name] is mostly theirs, [device] the computer's; [complete] says when the
+ * copy last had all of the library (Unix seconds, 0: not yet).
+ */
+@Serializable
+data class PhotoLibrary(val name: String, val device: String = "", val complete: Long = 0, val photos: Int = 0, val albums: Int = 0)
+
+/** All copies of photo libraries (`GET /photos/libraries`). */
+@Serializable
+data class PhotoLibraryList(val libraries: List<PhotoLibrary> = emptyList())
 
 /** Of the photos asked about, those the player does not have, by their SHA-256. */
 @Serializable

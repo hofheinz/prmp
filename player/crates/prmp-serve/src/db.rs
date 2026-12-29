@@ -1,12 +1,17 @@
-//! Opening the player's databases (SQLite), all in the same way: the format
+//! Opening the databases of a service (SQLite), all in the same way: the format
 //! has a version (`PRAGMA user_version`, the number of steps applied), a
-//! newer player brings an older file up to date step by step, and an older
-//! player refuses a newer file instead of damaging it.
+//! newer one brings an older file up to date step by step, and an older
+//! one refuses a newer file instead of damaging it.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+/// The step that makes the table of [`Db::get`] and [`Db::put`].
+pub const VALUES: &str = "CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;";
+
+/// An open database.
 pub struct Db(Mutex<Connection>);
 
 impl Db {
@@ -39,6 +44,24 @@ impl Db {
     /// the file in order (a transaction not finished is taken back).
     pub fn conn(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The JSON value stored under `key` in the table [`VALUES`] makes;
+    /// `None` if there is none or it does not read as `T`.
+    pub fn get<T: for<'de> Deserialize<'de>>(&self, key: &str) -> Option<T> {
+        let v: Option<String> =
+            self.conn().query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0)).optional().ok()?;
+        serde_json::from_str(&v?).ok()
+    }
+
+    /// Store `value` as JSON under `key`, replacing what was there.
+    pub fn put<T: Serialize>(&self, key: &str, value: &T) -> anyhow::Result<()> {
+        let v = serde_json::to_string(value)?;
+        self.conn().execute(
+            "INSERT INTO kv(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, v],
+        )?;
+        Ok(())
     }
 }
 

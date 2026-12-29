@@ -278,6 +278,8 @@ class LiveServerTest {
         val town = api.photoFolder("Town/Night").photos
         assertEquals(listOf(900 to 1200), town.map { it.width to it.height }.distinct())
 
+        // Nobody's library is copied to this player so far.
+        assertTrue(api.photoLibraries().isEmpty())
         val before = api.photos()
         val title = "Kassel & Göttingen ${System.nanoTime()}"
         val a = api.createPhotoAlbum(title, folder = "A walk")

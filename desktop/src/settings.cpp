@@ -34,7 +34,7 @@ namespace Settings
 Pairing pairing()
 {
     const auto g = section("Player");
-    return {g.readEntry("Host"), g.readEntry("Port", 7443), g.readEntry("Fingerprint"), g.readEntry("Token")};
+    return {g.readEntry("Host"), g.readEntry("Port", 7443), g.readEntry("Fingerprint"), g.readEntry("Token"), false};
 }
 
 void setPairing(const Pairing &p)
@@ -54,6 +54,17 @@ void setPairing(const Pairing &p)
     write();
     QFile::setPermissions(file, QFile::ReadOwner | QFile::WriteOwner);
     g.writeEntry("Token", p.token);
+    write();
+}
+
+bool introduced()
+{
+    return section("General").readEntry("Introduced", false);
+}
+
+void setIntroduced()
+{
+    section("General").writeEntry("Introduced", true);
     write();
 }
 

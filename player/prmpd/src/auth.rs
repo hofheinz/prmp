@@ -17,8 +17,8 @@
 //! compared in constant time.
 
 use crate::state::{Device, Role, StateDb};
+use crate::system::{random_bytes, sha256_hex};
 use base64::Engine as _;
-use ring::rand::{SecureRandom, SystemRandom};
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
@@ -30,20 +30,6 @@ pub const CODE_LEN: usize = 10;
 const MAX_PAIR_ATTEMPTS: u32 = 5;
 const FAILS_BEFORE_BLOCK: u32 = 20;
 const BLOCK_FOR: Duration = Duration::from_secs(300);
-
-pub fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut b = [0u8; N];
-    SystemRandom::new().fill(&mut b).expect("system RNG");
-    b
-}
-
-pub fn sha256_hex(data: &[u8]) -> String {
-    hex(ring::digest::digest(&ring::digest::SHA256, data).as_ref())
-}
-
-pub fn hex(data: &[u8]) -> String {
-    data.iter().map(|b| format!("{b:02x}")).collect()
-}
 
 /// A new 256-bit device token (URL-safe base64, no padding).
 pub fn new_token() -> String {

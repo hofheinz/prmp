@@ -95,6 +95,9 @@ sealed interface PhotoRoute
 /** How the slideshow goes, and the library. */
 @Serializable data object SlideshowSettingsRoute : PhotoRoute
 
+/** How photos get here, in a drawing and a few words. */
+@Serializable data object PhotoGuideRoute : PhotoRoute
+
 /** Sending this device's photos to the player. */
 @Serializable data object PhotoUploadRoute : PhotoRoute
 
@@ -205,7 +208,7 @@ internal fun CoverTile(cover: Photo?, name: String, line: String, note: String? 
 /** What there is to say about an album besides how many photos it has: "3 new, 1 changed"; null: nothing. */
 @Composable
 internal fun PhotoAlbum.note(): String? = listOfNotNull(
-    new.takeIf { it > 0 }?.let { plural(R.plurals.photos_new, it) },
+    new.takeIf { it > 0 && ours }?.let { plural(R.plurals.photos_new, it) },
     changed.takeIf { it > 0 }?.let { plural(R.plurals.photos_changed, it) },
     missing.takeIf { it > 0 }?.let { plural(R.plurals.photos_missing, it) },
 ).joinToString(", ").ifEmpty { null }

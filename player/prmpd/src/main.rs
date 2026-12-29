@@ -32,11 +32,9 @@ mod ass;
 mod auth;
 mod clock;
 mod config;
-mod db;
 mod devices;
 mod display;
 mod dvb_guide;
-mod files;
 mod guide_common;
 mod guide_images;
 mod guide_kind;
@@ -53,7 +51,6 @@ mod net;
 mod netfilter;
 mod online;
 mod parts;
-mod photos;
 mod places;
 mod player;
 mod playlists;
@@ -71,10 +68,12 @@ mod tv_guide;
 mod tv_guide_update;
 mod util;
 mod video;
-mod watch;
 mod web;
 mod words;
 mod xmltv;
+
+// What prmpd has in common with the photo service of a computer.
+use prmp_serve::{db, files, photos, system, watch};
 
 pub use scan::ScanControl;
 
@@ -216,8 +215,8 @@ fn main() -> anyhow::Result<()> {
     if cfg.photos.enabled {
         let _ = std::fs::create_dir_all(cfg.photo_albums_dir());
         // Not the library itself: its disk may not be mounted.
-        if let Some(u) = cfg.photos.uploads_in_library().filter(|_| cfg.photos.path.is_dir()) {
-            let _ = std::fs::create_dir_all(cfg.photos.path.join(u));
+        for folder in cfg.photos.written().iter().filter(|_| cfg.photos.path.is_dir()) {
+            let _ = std::fs::create_dir_all(folder);
         }
     }
     // Lights: the Zigbee stick is looked for now, before the sandbox.
@@ -276,11 +275,12 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
     if cfg.video.enabled {
         ro.push(cfg.video.path.clone());
     }
-    // Photos are only read; new files go into the folder for uploads.
+    // Photos are only read; new files go into the folder for uploads, and
+    // copies of libraries into theirs.
     if cfg.photos.enabled {
         ro.push(cfg.photos.path.clone());
         rw.push(cfg.photo_albums_dir());
-        rw.extend(cfg.photos.uploads_in_library().map(|u| cfg.photos.path.join(u)));
+        rw.extend(cfg.photos.written());
     }
     // Hardware video decoding (the Pi 5's HEVC decoder through V4L2,
     // frames in DMA buffers); udev's database names the devices.
@@ -668,7 +668,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         tokio::spawn(async move { video::rescan(&p, &v, false).await });
     }
     if let Ok(ph) = player.photos() {
-        ph.scan(player.clone());
+        ph.scan();
     }
     // Changes in the libraries (new albums, films): rescan by themselves.
     let mut watchers = Vec::new();
@@ -698,15 +698,13 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         watchers.extend(w);
     }
     if let Ok(ph) = player.photos() {
-        let (p, scan) = (player.clone(), ph.clone());
+        let scan = ph.clone();
         let (root, albums) = (watch::real(&cfg.photos.path), watch::real(&cfg.photo_albums_dir()));
         let own = [vec![albums.clone()], ignore.clone()].concat();
-        watchers.extend(watch::spawn("photos", root, own, move || scan.scan(p.clone())).await);
+        watchers.extend(watch::spawn("photos", root, own, move || scan.scan()).await);
         // Album files that another program wrote.
-        let p = player.clone();
         let w = watch::spawn("photo albums", albums, vec![], move || {
-            p.emit(serde_json::json!({"type": "photos", "what": "albums"}));
-            ph.tell();
+            ph.changed("albums", None);
             true
         });
         watchers.extend(w.await);

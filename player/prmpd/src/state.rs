@@ -28,7 +28,7 @@ use crate::db::Db;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::MutexGuard;
+use std::sync::{Arc, MutexGuard};
 
 const MIGRATIONS: &[&str] = &[
     // v1
@@ -84,21 +84,9 @@ const MIGRATIONS: &[&str] = &[
         fetched INTEGER NOT NULL
     ) WITHOUT ROWID;
     "#,
-    // v4: photos the apps uploaded, by the SHA-256 of the file, so that
-    // none comes twice (also after it was moved or deleted).
-    r#"
-    CREATE TABLE photo_uploads(
-        sha256 TEXT PRIMARY KEY,
-        file TEXT NOT NULL,
-        added INTEGER NOT NULL
-    ) WITHOUT ROWID;
-    "#,
-    // v5: also by the fingerprint the library knows photos by (NULL: from
-    // before).
-    r#"
-    ALTER TABLE photo_uploads ADD COLUMN fingerprint TEXT;
-    CREATE INDEX photo_uploads_print ON photo_uploads(fingerprint);
-    "#,
+    // v4 and v5: photos the apps uploaded.
+    crate::photos::UPLOADS[0],
+    crate::photos::UPLOADS[1],
 ];
 
 /// What a paired device may do (`admin`, `control` in JSON and in the
@@ -143,12 +131,17 @@ pub struct Device {
 }
 
 pub struct StateDb {
-    db: Db,
+    db: Arc<Db>,
 }
 
 impl StateDb {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        Ok(StateDb { db: Db::open(path, MIGRATIONS)? })
+        Ok(StateDb { db: Arc::new(Db::open(path, MIGRATIONS)?) })
+    }
+
+    /// The database itself, for a part that is not only prmpd's.
+    pub fn shared(&self) -> Arc<Db> {
+        self.db.clone()
     }
 
     pub(crate) fn conn(&self) -> MutexGuard<'_, Connection> {
@@ -214,22 +207,14 @@ impl StateDb {
         Ok(self.conn().execute("DELETE FROM devices WHERE id = ?1", [id])? > 0)
     }
 
-    /// The JSON value stored under `key`; `None` if there is none or it
-    /// does not read as `T`.
+    /// See [`Db::get`].
     pub fn get<T: for<'de> Deserialize<'de>>(&self, key: &str) -> Option<T> {
-        let v: Option<String> =
-            self.conn().query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0)).optional().ok()?;
-        serde_json::from_str(&v?).ok()
+        self.db.get(key)
     }
 
-    /// Store `value` as JSON under `key`, replacing what was there.
+    /// See [`Db::put`].
     pub fn put<T: Serialize>(&self, key: &str, value: &T) -> anyhow::Result<()> {
-        let v = serde_json::to_string(value)?;
-        self.conn().execute(
-            "INSERT INTO kv(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, v],
-        )?;
-        Ok(())
+        self.db.put(key, value)
     }
 }
 

@@ -54,7 +54,7 @@ arch:
 	mkdir -p dist/arch/repo
 	tree=$$(git stash create); \
 	git archive --format=tar.gz --prefix=prmp-$(VERSION)/ -o dist/arch/prmp-$(VERSION).tar.gz \
-		$${tree:-HEAD} desktop player/Cargo.toml LICENSE
+		$${tree:-HEAD} desktop player LICENSE
 	sed -e 's/^pkgver=.*/pkgver=$(VERSION)/' desktop/arch/PKGBUILD >dist/arch/PKGBUILD
 	cd dist/arch && PKGDEST="$(CURDIR)/dist/arch/repo" PKGEXT=.pkg.tar.zst \
 		makepkg --syncdeps --cleanbuild --force $(MAKEPKG_FLAGS)

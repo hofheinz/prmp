@@ -13,13 +13,15 @@ members = [
     "crates/prmp-dvb",
     "crates/prmp-info",
     "crates/prmp-photos",
+    "crates/prmp-serve",
+    "prmp-photosd",
     "prmpd",
     "prmpctl",
     "prmp-bluetooth",
 ]
 
 [workspace.package]
-version = "1.2.1"
+version = "1.3.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/hofheinz/prmp"
@@ -38,6 +40,7 @@ prmp-teletext = { path = "crates/prmp-teletext" }
 prmp-dvb = { path = "crates/prmp-dvb" }
 prmp-info = { path = "crates/prmp-info" }
 prmp-photos = { path = "crates/prmp-photos" }
+prmp-serve = { path = "crates/prmp-serve" }
 anyhow = "1"
 thiserror = "2"
 tracing = "0.1"

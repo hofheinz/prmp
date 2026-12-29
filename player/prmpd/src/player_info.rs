@@ -71,17 +71,6 @@ pub(super) fn draw_message(d: &crate::display::Display, card: &crate::video::car
     d.show(prmp_display::Picture { width: w, height: h, scale, pixels: Arc::new(c.bgra()) })
 }
 
-/// The player's local time: seconds ahead of UTC at a Unix time.
-pub(crate) fn local_offset(t: i64) -> i32 {
-    // SAFETY: a tm of zeros is valid, both pointers are, and localtime_r is
-    // thread-safe.
-    unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        tm.tm_gmtoff as i32
-    }
-}
-
 /// The language of the pages.
 pub fn info_lang(l: crate::words::Lang) -> prmp_info::Lang {
     match l {
@@ -92,7 +81,7 @@ pub fn info_lang(l: crate::words::Lang) -> prmp_info::Lang {
 
 /// Draw a page as it is now. Takes a while: not on the runtime's threads.
 pub fn draw(pages: &[Page], spot: &Spot, data: &[Data], lang: prmp_info::Lang, to: Target) -> Scene {
-    let look = Look { lang, now: crate::clock::now(), offset: &local_offset };
+    let look = Look { lang, now: crate::clock::now(), offset: &crate::system::local_offset };
     view::page(pages, spot, data, &look, to)
 }
 

@@ -5,13 +5,13 @@
   <project_license>MIT</project_license>
   <name>prmp Photos</name>
   <name xml:lang="de">prmp Fotos</name>
-  <summary>Albums of your photo library, shown on the TV by prmp</summary>
-  <summary xml:lang="de">Alben deiner Fotobibliothek, von prmp auf dem Fernseher gezeigt</summary>
+  <summary>Your photo library, here and on the TV</summary>
+  <summary xml:lang="de">Deine Fotobibliothek, hier und auf dem Fernseher</summary>
   <description>
-    <p>The photo library of a prmp player: put photos into albums, arrange, turn and crop them, write captions, and show them on the TV. Photos of a memory card are copied into the library, without those that are there already.</p>
-    <p xml:lang="de">Die Fotobibliothek eines prmp-Players: Stelle Fotos zu Alben zusammen, ordne, drehe und beschneide sie, schreibe Bildunterschriften und zeige sie auf dem Fernseher. Die Fotos einer Speicherkarte werden in die Bibliothek kopiert, ohne die, die schon da sind.</p>
-    <p>It needs a computer in the network that runs prmp.</p>
-    <p xml:lang="de">Es braucht einen Rechner im Netz, auf dem prmp läuft.</p>
+    <p>Your photos, in an ordinary folder on this computer: copy new ones from memory cards, without those that are there already, sort them into folders, put them into albums, turn and crop them, write captions, and show them as a slideshow.</p>
+    <p xml:lang="de">Deine Fotos, in einem gewöhnlichen Ordner auf diesem Computer: Kopiere neue von Speicherkarten, ohne die, die schon da sind, sortiere sie in Ordner, stelle sie zu Alben zusammen, drehe und beschneide sie, schreibe Bildunterschriften und zeige sie als Diashow.</p>
+    <p>With a prmp player in the home network, the player gets a copy by itself. The TV and the prmp app then show the photos, also while this computer is switched off.</p>
+    <p xml:lang="de">Mit einem prmp-Player im Heimnetz bekommt der Player von selbst eine Kopie. Der Fernseher und die prmp-App zeigen die Fotos dann, auch während dieser Computer ausgeschaltet ist.</p>
   </description>
   <launchable type="desktop-id">io.github.hofheinz.prmp.photos.desktop</launchable>
   <url type="homepage">https://github.com/hofheinz/prmp</url>

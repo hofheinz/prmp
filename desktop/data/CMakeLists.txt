@@ -7,3 +7,6 @@ install(FILES prmp-photos-copy.desktop DESTINATION ${KDE_INSTALL_DATADIR}/solid/
 # In the file manager's menu for a folder.
 install(PROGRAMS prmp-photos-folder.desktop DESTINATION ${KDE_INSTALL_DATADIR}/kio/servicemenus)
 ecm_install_icons(ICONS sc-apps-${id}.svg DESTINATION ${KDE_INSTALL_ICONDIR})
+# The service (player/prmp-photosd, built with cargo) in the user's session.
+configure_file(prmp-photosd.service.in prmp-photosd.service @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/prmp-photosd.service DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})

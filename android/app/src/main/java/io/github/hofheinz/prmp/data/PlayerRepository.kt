@@ -76,6 +76,7 @@ private val ERRORS = mapOf(
     "cookies_expired" to R.string.error_cookies_expired,
     "disk_full" to R.string.error_disk_full,
     "unreadable" to R.string.error_photo_unreadable,
+    "library_album" to R.string.error_library_album,
 )
 
 /** Which of the two is too old for the other ([PlayerRepository.outdated]). */

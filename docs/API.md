@@ -132,6 +132,7 @@ apps show only those:
 | `info_pages` | `[info_pages]` and `[downloads]` enabled |
 | `photos` | `[photos] enabled` |
 | `photo_uploads` | `[photos] enabled` and `uploads`, a folder prmpd can write to |
+| `photo_libraries` | `[photos] enabled` and `libraries`, a folder prmpd can write to |
 | `lights` | `[lights] enabled` and the lights started |
 | `keys` | `[cec] enabled` and `remote_keys`, or `[input] enabled` |
 | `downloads` | `[downloads] enabled` |
@@ -499,8 +500,11 @@ An item has a `kind`; numbers outside the range given are moved into it:
 ## Photos
 
 Need the capability `photos` (else 404 `no_photos`). The photo library is
-only read; albums are lists of its photos, kept in files of their own
-([PHOTO-ALBUMS.md](PHOTO-ALBUMS.md)).
+only read, but for its folders for uploads and for
+[copies of libraries](#copies-of-libraries); albums are lists of its photos,
+kept in files of their own ([PHOTO-ALBUMS.md](PHOTO-ALBUMS.md)). The same
+routes, up to the uploads, are those of the service on people's own computers
+([On a computer](#on-a-computer)).
 
 A **photo** is `{file, width, height, taken, version}`: its path within the
 library, its size upright, when it was taken (`2026-07-12T12:39:10`, by the
@@ -512,22 +516,25 @@ turned or cropped here: `rotate` and `crop` are set aside, and given as 0 and
 null), or `missing` (not in the library; `width`, `height`, `taken` and
 `version` are null).
 
-A summary of an album is `{id, title, version, modified, photos, missing,
-changed, folder, new, cover}`: `photos` counts all of them, `missing` and
-`changed` those in that state; `folder` is the folder it was made from (or
-null), `new` how many photos of that folder it does not know; `cover` is the
-first photo of it that is there, or null. Changing an album takes `If-Match`
-with its `version`, as [playlists](#lists-versions-and-concurrency) do.
+A summary of an album is `{id, library, title, version, modified, photos,
+missing, changed, folder, new, cover}`: `library` is the name of the copied
+library it belongs to, or null for one of the player's own; one with a
+`library` is changed by its owner only (else 409 `library_album`). `photos`
+counts all of them, `missing` and `changed` those in that state; `folder` is
+the folder it was made from (or null), `new` how many photos of that folder
+it does not know; `cover` is the first photo of it that is there, or null.
+Changing an album takes `If-Match` with its `version`, as
+[playlists](#lists-versions-and-concurrency) do.
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /photos` | — | `{settings, photos, loose, uploads, unreadable: [{file, why}], unreadable_albums: [{id, why}], scan: {scanning, last}}`; `photos`: how many there are, `loose`: how many of them are in no album; `uploads`: the folder for uploads, null without one. `settings`: `seconds` a photo is shown (3–600, default 8), `fade` into the next (default true), `captions` (default true), `shuffle` (default false), `order` of the photos of a folder (`taken`, `name`, `modified`; default `taken`) |
+| `GET /photos` | — | `{settings, photos, loose, uploads, unreadable: [{file, why}], unreadable_albums: [{id, why}], scan: {scanning, last}}`; `photos`: how many there are, `loose`: how many of them, without those of copied libraries, are in no album; `uploads`: the folder for uploads, null without one. `settings`: `seconds` a photo is shown (3–600, default 8), `fade` into the next (default true), `captions` (default true), `shuffle` (default false), `order` of the photos of a folder (`taken`, `name`, `modified`; default `taken`) |
 | `PUT /photos` | Any of the settings | As GET. Event `photos` |
 | `POST /photos/rescan` | — | `{"ok": true}`; 409 `busy`. Looks for changes now (the player also sees them by itself) |
-| `GET /photos/folder` | `folder` (default: the library itself) | `{folder, folders: [{folder, name, photos, folders, cover}], photos: [photo]}`: the folders and photos right in it; the `photos` of a folder in it are counted with those of its own folders, of which `folders` are right in it |
+| `GET /photos/folder` | `folder` (default: the library itself), `below` (optional, `true`: also the photos of the folders in it, as in a slideshow) | `{folder, folders: [{folder, name, photos, folders, cover}], photos: [photo]}`: the folders and photos right in it; the `photos` of a folder in it are counted with those of its own folders, of which `folders` are right in it |
 | `GET /photos/loose` | `limit` (default 500) | `{photos}`: those in no album, latest first |
-| `GET /photos/image` | `file`, `size` (240, 480, 1080 or 2160: the longer edge), `rotate`, `crop` (four numbers with commas), `version` (a client's own mark for its cache) | A JPEG picture; 404 `not_found`, 422 `unreadable` |
-| `GET /photos/albums` | — | `{albums: [summary]}`, by title |
+| `GET /photos/image` | `file`, `size` (240, 480, 1080, 2160 or 3840: the longer edge), `rotate`, `crop` (four numbers with commas), `version` (a client's own mark for its cache) | A JPEG picture; 404 `not_found`, 422 `unreadable` |
+| `GET /photos/albums` | — | `{albums: [summary]}`: the player's own by title, then those of each copied library |
 | `POST /photos/albums` | `{title, files?, folder?}`: with these photos, or all of a folder and the folders in it | Summary. Event `photos` |
 | `GET /photos/albums/{id}` | — | `{album: summary, photos: [photo], new: [photo]}` |
 | `PUT /photos/albums/{id}` | Any of `title`, `skip_new: true` (the photos new in its folder are not wanted); `If-Match` | Summary |
@@ -539,11 +546,69 @@ with its `version`, as [playlists](#lists-versions-and-concurrency) do.
 | `POST /photos/uploads/known` | `{fingerprints: [text]}`, at most 1000. A fingerprint is the size of the file in bytes, a hyphen, and the first 32 digits of the SHA-256 of its first 64 KiB | `{known: [{fingerprint, file}]}`: those in the library, however they came there, with their place; `file` null: it was uploaded once and is not there any more. The others are left out |
 | `PUT /photos/uploads/{sha256}` | `name` (the file's name), `taken` (optional, `2026-07-12T12:39:10`: for a photo that does not say so itself), `folder` (optional: a folder within that for uploads), `monthly` (optional, `true`: in `folder`, into one for each month), `again` (optional, `true`: also if it was uploaded once and is not there any more); body: the file, a photo of at most 300 MB, or a film or raw file, which the library keeps and does not show, of at most 100 GB | `{file, stored}`; `stored` false: it came before, or is in the library already, at `file`. 400 if the body has another SHA-256, 413 `too_large`, 422 `unreadable` for what is no photo, 507 `disk_full`. It is put into the folder for uploads: into `folder`, with `monthly` into one for the month there (`Uploads/anna/2026-07`), and without `folder` into one with the device's name and one for the month |
 
+### Copies of libraries
+
+Need the capability `photo_libraries` (else 404 `no_photo_libraries`). People
+have their photo libraries on their computers; the player keeps a copy of
+each, a folder of its own library (`Libraries/anna/…`). A computer decides what
+is to change in its copy, the player does it (DESIGN §8.23). A `{name}` is that
+of a folder; `file` and the like are paths within that library. A copy holds
+photos, films, raw files and the owner's albums (`Albums/*.toml`), nothing else
+and nothing hidden.
+
+Only who has the copy's `id`, a secret text of at least 16 characters, may
+change it (else 409 `library_taken`); any paired device may read it.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /photos/libraries` | — | `{libraries: [{name, device, complete, folder, photos, albums}], free}`: `device` is the one that keeps it up to date, `complete` when it was last the same as its library (Unix seconds; 0: not yet), `folder` its path in the player's library, `free` the bytes free on the disk |
+| `PUT /photos/libraries/{name}` | `{id, take_over?}` | `{name, device, complete, folder}`. Begins a copy or goes on with one. The copy this `id` has under another name gets this one. `take_over`: also one with another `id`: the same person has a new computer |
+| `DELETE /photos/libraries/{name}` | `id` | `{"ok": true}`. Ends the copy; its files go to the trash |
+| `GET /photos/libraries/{name}/files` | — | `{files: [[path, bytes, modified]]}`, `modified` in Unix seconds |
+| `PUT /photos/libraries/{name}/files` | `{id, moves?: [{from, to, fingerprint}], remove?: [file], forget?: [folder], complete?}` | `{refused: [{file, why}]}`: with those something was not possible. A file is moved if it has this fingerprint and nothing is at its new place. `remove`: into the trash, where it stays for 30 days. `forget`: folders deleted for good, also from the trash. `complete`: the copy is the same as the library now |
+| `GET /photos/libraries/{name}/file` | `file` | The file as it is |
+| `PUT /photos/libraries/{name}/file` | `id`, `file`, `sha256`, `modified` (Unix seconds); body: the file | `{"ok": true}`. What was at its place goes to the trash. 400 if the body has another SHA-256, 413 `too_large`, 422 `unreadable` for what belongs to no library, 507 `disk_full` |
+
+### On the TV
+
 A slideshow is started with [`PUT /player/overlay`](#playing-and-settings),
 `kind` `photos`: with `album` (its ID) or `folder` (`""`: all photos), at
 `index` or at the photo `file`; `shuffle` for this time only. Without `album`
 and `folder` it changes the one shown: to `index`, by `step` (1, −1),
 `paused`, `shuffle`; if none is shown, it shows what was shown last.
+
+### On a computer
+
+`prmp-photosd` looks after the photo library on somebody's own computer (DESIGN
+§8.23) and speaks this interface too, for prmp Photos: `/photos…` as above, but
+for copies of libraries, and the routes below. It listens on `127.0.0.1` only,
+without TLS. Port and token are in `$XDG_RUNTIME_DIR/prmp-photos/service.json`
+(`{port, token, version, pid}`), which only the user can read; both stay the same
+when the service begins anew.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /status` | — | `{type: "status", server: {name, version, api_version, capabilities}, library}`. `capabilities`: `library`, and with a library whose folder is there `photos` and `photo_uploads`. Without one, `/photos…` answers 404 `no_library` |
+| `GET /library` | — | `{path, there, suggested, name, here_only: [folder], copying, player: {host, port, fingerprint}, copy}`: `path` the library's folder, null before it is set up; `there`: that folder exists now; `suggested`: the user's folder for pictures; `name`: what the library is called on the player; `here_only`: folders that are not copied; `copying`: it is to be copied; `player`: null without one |
+| `PUT /library` | Any of `path`, `name`, `here_only`, `copying` | As GET. A `path` that is not there is made; one that cannot be a library (`/`, the home folder itself) gets 400. With another `path` the service begins anew: connections end. `here_only` is then that for screenshots, if none is given |
+| `PUT /library/player` | `{host, port, fingerprint, token}`: the player, paired by the program | `{"ok": true}` |
+| `DELETE /library/player` | — | `{"ok": true}`. The copy on the player stays as it is |
+| `POST /library/copy` | `{do}`: `now` (compare now), or the answer to a question: `remove` (what is gone here goes from the copy too), `restore` (it comes back from the copy), `take_over` (the copy with this name is this user's, from another computer) | `{"ok": true}` |
+| `POST /library/show` | `{album}` or `{folder}` of this library | `{source, photos, there, ready}`: `source` is what to send to the player with `PUT /player/overlay` (null: the player was not reached yet), `there` how many of the `photos` are on the player; `ready`: the show can begin. Until then these photos are copied before all others |
+
+`copy` is `{state, files, bytes, file, sent, last, folder, question, error,
+problems: [{file, why}]}`. `state`: `off` (no library, no player, or not to be
+copied), `away` (the player does not answer), `comparing`, `copying`, `fetching`
+(files come back), `waiting` (for the answer to `question`), `failed` (`error`:
+`{code, message}`; tried again after ten minutes), `done`. `files` and `bytes` are
+still to go, `file` is on its way with `sent` bytes gone, `last` when the copy was
+last complete (Unix seconds; 0: never), `folder` its path in the player's
+library. `question` is `{kind: "gone", files, of}` (so many files of the library
+are gone at once) or `{kind: "taken", name}` (another computer's copy has this name).
+
+Its events, on `GET /events`: `status` first and whenever a client was too slow,
+`photos` as from the player, `library` (its settings changed: ask again), and
+`copy` with the fields of `copy`.
 
 ## Online videos
 

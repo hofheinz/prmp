@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<gui name="prmp-photos" version="1" xmlns="http://www.kde.org/standards/kxmlgui/1.0"
+<gui name="prmp-photos" version="2" xmlns="http://www.kde.org/standards/kxmlgui/1.0"
      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
      xsi:schemaLocation="http://www.kde.org/standards/kxmlgui/1.0 http://www.kde.org/standards/kxmlgui/1.0/kxmlgui.xsd">
     <MenuBar>
         <Menu name="file">
             <Action name="album_new"/>
+            <Action name="folder_new"/>
             <Action name="copy_from"/>
             <Separator/>
+            <Action name="in_file_manager"/>
             <Action name="rescan"/>
         </Menu>
         <Menu name="edit">
             <Action name="photo_add_to"/>
+            <Action name="photo_caption"/>
             <Action name="photo_remove"/>
         </Menu>
         <Menu name="view">
@@ -23,7 +26,6 @@
             <Action name="photo_turn_left"/>
             <Action name="photo_turn_right"/>
             <Action name="photo_crop"/>
-            <Action name="photo_caption"/>
             <Separator/>
             <Action name="album_by_date"/>
             <Action name="album_by_name"/>
@@ -32,16 +34,19 @@
             <Action name="album_delete"/>
         </Menu>
         <Menu name="tv">
-            <text context="@title:menu">&amp;TV</text>
+            <text context="@title:menu">&amp;Slideshow</text>
             <Action name="show"/>
             <Action name="show_shuffled"/>
             <Action name="show_here"/>
+            <Separator/>
+            <Action name="slideshow"/>
         </Menu>
     </MenuBar>
     <ToolBar name="mainToolBar" iconText="icontextright" noMerge="1">
         <text context="@title:menu">Main Toolbar</text>
         <Action name="photo_leave"/>
         <Action name="show"/>
+        <Action name="slideshow"/>
         <Action name="photo_add_to"/>
         <Action name="photo_remove"/>
         <Separator/>

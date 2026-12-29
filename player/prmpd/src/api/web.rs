@@ -237,7 +237,7 @@ async fn pad_loop(app: AppState, socket: WebSocket, who: Caller) {
                                 }
                             }
                             Err(e) => {
-                                let _ = answers.send(json!({"error": e.2}));
+                                let _ = answers.send(json!({"error": e.message()}));
                             }
                         }
                     }

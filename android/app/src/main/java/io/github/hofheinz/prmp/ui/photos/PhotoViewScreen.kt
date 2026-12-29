@@ -130,7 +130,7 @@ private fun Pages(vm: PhotoViewViewModel, s: PhotoViewViewModel.Shown, onBack: (
     Column(Modifier.fillMaxSize()) {
         AppBar(p.title, onBack, help = "photos", subtitle = stringResource(R.string.photos_position, pager.currentPage + 1, s.photos.size)) {
             IconButton(onClick = { vm.showOnTv(p) }, enabled = !p.missing) { Icon(Icons.Filled.Tv, stringResource(R.string.photos_show_from_here)) }
-            if (album != null) {
+            if (album?.ours == true) {
                 IconButton(onClick = { nav.photos(PhotoEditRoute(album.id, p.index)) }, enabled = !p.missing) {
                     Icon(Icons.Filled.Crop, stringResource(R.string.photo_edit))
                 }
@@ -139,7 +139,7 @@ private fun Pages(vm: PhotoViewViewModel, s: PhotoViewViewModel.Shown, onBack: (
                 MenuItem(R.string.photos_add_to_album, Icons.Filled.AddToPhotos, enabled = !p.missing) { adding = p.file }
                 if (album != null) {
                     MenuItem(R.string.photos_open_folder, Icons.Filled.Folder, enabled = !p.missing) { nav.photos(PhotoFolderRoute(p.folder)) }
-                    MenuItem(R.string.photos_remove, Icons.Filled.Delete) { vm.remove(album, p) }
+                    if (album.ours) MenuItem(R.string.photos_remove, Icons.Filled.Delete) { vm.remove(album, p) }
                 }
             }
         }

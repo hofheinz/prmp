@@ -5,24 +5,34 @@
 pkgname=prmp-photos
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="Photo albums of a prmp player: put them together, copy photos from memory cards, show them on the TV"
+pkgdesc="Your photo library: copy photos from memory cards, arrange them, show them here and on the TV of a prmp player"
 arch=(x86_64)
 url="https://github.com/hofheinz/prmp"
 license=(MIT)
-# kio-extras makes the previews of what is on a memory card.
-depends=(gcc-libs glibc hicolor-icon-theme kconfig kconfigwidgets kcoreaddons kcrash kdbusaddons
+# kio-extras makes the previews of what is on a memory card; prmp-photosd
+# reads HEIC photos with ffmpeg.
+depends=(ffmpeg gcc-libs glibc hicolor-icon-theme kconfig kconfigwidgets kcoreaddons kcrash kdbusaddons
 	kfilemetadata ki18n kiconthemes kio kio-extras kjobwidgets kwidgetsaddons kwindowsystem kxmlgui qt6-base
 	qt6-websockets solid)
-makedepends=(cmake extra-cmake-modules ninja)
+makedepends=(cargo cmake extra-cmake-modules ninja)
 optdepends=('kimageformats: previews of HEIC and raw photos on a memory card'
 	'libheif: previews of HEIC photos on a memory card, with kimageformats')
-options=(!debug)
+# (The C code within Rust crates cannot take part in makepkg's optimisation
+# at link time.)
+options=(!debug !lto)
 source=("prmp-$pkgver.tar.gz")
 sha256sums=(SKIP)
+
+prepare() {
+	cd "prmp-$pkgver/player"
+	cargo fetch --locked
+}
 
 build() {
 	cmake -S "prmp-$pkgver/desktop" -B build -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr
 	cmake --build build
+	cd "prmp-$pkgver/player"
+	cargo build --frozen --release -p prmp-photosd --target-dir "$srcdir/target"
 }
 
 check() {
@@ -31,5 +41,6 @@ check() {
 
 package() {
 	DESTDIR="$pkgdir" cmake --install build
+	install -Dm755 target/release/prmp-photosd -t "$pkgdir/usr/bin"
 	install -Dm644 "prmp-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

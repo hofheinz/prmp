@@ -130,7 +130,8 @@ Qt::ItemFlags PhotoModel::flags(const QModelIndex &i) const
         // Between the photos.
         return m_place.kind == Place::AnAlbum ? Qt::ItemIsDropEnabled : Qt::NoItemFlags;
     }
-    return Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled | Qt::ItemNeverHasChildren;
+    const auto drop = m_place.own() && folder(i) ? Qt::ItemIsDropEnabled : Qt::NoItemFlags;
+    return Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled | Qt::ItemNeverHasChildren | drop;
 }
 
 QStringList PhotoModel::mimeTypes() const
@@ -141,7 +142,7 @@ QStringList PhotoModel::mimeTypes() const
 QMimeData *PhotoModel::mimeData(const QModelIndexList &rows) const
 {
     const auto photos = photosIn(rows);
-    QJsonObject o{{u"files"_s, QJsonArray::fromStringList(files(photos))}};
+    QJsonObject o{{u"own"_s, m_place.own()}, {u"files"_s, QJsonArray::fromStringList(files(photos))}};
     if (m_place.kind == Place::AnAlbum) {
         QJsonArray at;
         for (const int n : photos) {
@@ -173,14 +174,25 @@ Qt::DropActions PhotoModel::supportedDropActions() const
     return Qt::CopyAction | Qt::MoveAction;
 }
 
-bool PhotoModel::canDropMimeData(const QMimeData *data, Qt::DropAction, int, int, const QModelIndex &) const
+bool PhotoModel::canDropMimeData(const QMimeData *data, Qt::DropAction, int, int, const QModelIndex &parent) const
 {
-    return m_place.kind == Place::AnAlbum && data->hasFormat(Mime);
+    if (!data->hasFormat(Mime) || QJsonDocument::fromJson(data->data(Mime))[u"own"].toBool() != m_place.own()) {
+        return false;
+    }
+    return m_place.kind == Place::AnAlbum || (m_place.own() && folder(parent));
 }
 
 bool PhotoModel::dropMimeData(const QMimeData *data, Qt::DropAction, int row, int, const QModelIndex &parent)
 {
     const auto o = QJsonDocument::fromJson(data->data(Mime)).object();
+    if (const auto *f = folder(parent); f && m_place.own()) {
+        const auto folders = o[u"folders"].toVariant().toStringList();
+        // (Not into itself.)
+        if (!folders.contains(f->path)) {
+            Q_EMIT movedInto(f->path, o[u"files"].toVariant().toStringList(), folders);
+        }
+        return false;
+    }
     if (m_place.kind != Place::AnAlbum || o.isEmpty()) {
         return false;
     }

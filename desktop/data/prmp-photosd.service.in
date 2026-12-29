@@ -1,0 +1,22 @@
+# The photo library of prmp Photos: reads the folder, makes the small
+# pictures, and keeps the copy on the player at home up to date. It goes on
+# while prmp Photos is closed, which starts it, and enables it when the
+# library is set up.
+
+[Unit]
+Description=Photo library and its copy on the prmp player
+Documentation=https://github.com/hofheinz/prmp/blob/main/docs/DESKTOP.md
+
+[Service]
+ExecStart=@KDE_INSTALL_FULL_BINDIR@/prmp-photosd
+Restart=on-failure
+RestartSec=5
+# What is done at the desk goes first.
+Nice=5
+IOSchedulingPriority=7
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=default.target

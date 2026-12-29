@@ -28,9 +28,9 @@ pub struct AdminState {
 
 /// The interface on the admin socket.
 pub fn local(s: AdminState) -> Router {
-    let api = routes().with_state(s.app.clone());
+    let api = routes(&s.app).with_state(s.app.clone());
     let own = Router::new().route("/pairing", get(pairing).post(pairing_start)).with_state(s);
-    Router::new().nest(BASE, api.merge(own)).layer(Extension(Caller::Local))
+    Router::new().nest(BASE, api.merge(own)).layer(Extension(Caller::Local)).layer(Extension(Who("prmpctl".into())))
 }
 
 /// How apps reach this player, and whether a pairing code is open.

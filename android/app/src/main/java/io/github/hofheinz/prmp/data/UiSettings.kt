@@ -355,6 +355,8 @@ data class UiPrefs(
     val tvView: TvView = TvView.CHANNELS,
     /** The illustrated TV guide with narrow columns: more channels at once. */
     val guideNarrow: Boolean = false,
+    /** The Photos tab has explained once where the photos come from. */
+    val photosExplained: Boolean = false,
     /** Light, dark or as Android is set. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** The app's colours. */
@@ -371,7 +373,7 @@ data class UiPrefs(
  * key is renamed or the meaning of a stored value changes; new keys with a
  * default that keeps the old behaviour need only the version (an empty step).
  */
-const val UI_SETTINGS_VERSION = 9
+const val UI_SETTINGS_VERSION = 10
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -442,6 +444,9 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                 // 8 -> 9 (0.8.51): "tv_view" and "guide_narrow" added; without
                 // them live TV shows the channel list, as until then.
                 8 -> {}
+                // 9 -> 10 (1.3.0): "photos_explained" added; without it the
+                // Photos tab explains once where its photos come from.
+                9 -> {}
                 else -> {}
             }
         }
@@ -491,6 +496,7 @@ class UiSettings(context: Context) {
             videoLayout = enumOf("video_layout", d.videoLayout),
             tvView = enumOf("tv_view", d.tvView),
             guideNarrow = prefs.getBoolean("guide_narrow", d.guideNarrow),
+            photosExplained = prefs.getBoolean("photos_explained", d.photosExplained),
             themeMode = enumOf("theme", d.themeMode),
             palette = enumOf("palette", d.palette),
             pureBlack = prefs.getBoolean("pure_black", d.pureBlack),
@@ -537,6 +543,7 @@ class UiSettings(context: Context) {
             putString("video_layout", p.videoLayout.name)
             putString("tv_view", p.tvView.name)
             putBoolean("guide_narrow", p.guideNarrow)
+            putBoolean("photos_explained", p.photosExplained)
             putString("theme", p.themeMode.name)
             putString("palette", p.palette.name)
             putBoolean("pure_black", p.pureBlack)

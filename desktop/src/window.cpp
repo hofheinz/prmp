@@ -1,14 +1,14 @@
 #include "window.h"
 
 #include "cards.h"
+#include "copystatus.h"
 #include "importdialog.h"
-#include "pairdialog.h"
+#include "own.h"
 #include "photomodel.h"
 #include "photopage.h"
 #include "photoview.h"
 #include "player.h"
 #include "settings.h"
-#include "settingsdialog.h"
 #include "showbar.h"
 #include "sidebar.h"
 #include "thumbs.h"
@@ -52,13 +52,6 @@ QString nameOf(const QString &path)
     return path.section(u'/', -1);
 }
 
-/// There was nothing to change.
-const Answer Nothing = [] {
-    Answer a;
-    a.status = 200;
-    return a;
-}();
-
 /// The album is not any more as it was.
 const Answer Changed = [] {
     Answer a;
@@ -73,16 +66,17 @@ QString inMenu(QString name)
 }
 }
 
-Window::Window(Player *player, Cards *cards)
+Window::Window(Player *player, Own *own, Cards *cards)
     : m_player(player)
+    , m_own(own)
     , m_cards(cards)
-    , m_thumbs(new Thumbs(player, this))
+    , m_thumbs(new Thumbs(player, own->photos(), this))
     , m_model(new PhotoModel(this))
 {
     setAcceptDrops(true);
     auto *split = new QSplitter;
     split->setChildrenCollapsible(false);
-    m_sidebar = new Sidebar(player, m_thumbs, cards);
+    m_sidebar = new Sidebar(player, own, m_thumbs, cards);
     m_sidebar->setMinimumWidth(180);
     split->addWidget(m_sidebar);
     auto *right = new QWidget;
@@ -102,6 +96,8 @@ Window::Window(Player *player, Cards *cards)
     };
     m_connection = message(KMessageWidget::Warning);
     m_connection->setCloseButtonVisible(false);
+    m_question = message(KMessageWidget::Warning);
+    m_question->setCloseButtonVisible(false);
     m_message = message(KMessageWidget::Information);
     m_fresh = message(KMessageWidget::Information);
     m_fresh->setCloseButtonVisible(false);
@@ -127,6 +123,10 @@ Window::Window(Player *player, Cards *cards)
     m_zoom->setFixedWidth(150);
     m_zoom->setToolTip(i18nc("@info:tooltip", "Size of the pictures"));
     m_zoom->setAccessibleName(m_zoom->toolTip());
+    auto *copy = new CopyStatus(own, player);
+    connect(copy, &CopyStatus::explanationWanted, this, &Window::explain);
+    connect(copy, &CopyStatus::pairWanted, this, &Window::pair);
+    statusBar()->addPermanentWidget(copy);
     statusBar()->addPermanentWidget(m_zoom);
     connect(m_zoom, &QSlider::valueChanged, this, [this](int size) {
         m_view->setTileSize(size);
@@ -149,31 +149,44 @@ Window::Window(Player *player, Cards *cards)
         }
     });
 
-    connect(player, &Player::stateChanged, this, &Window::updateConnection);
-    connect(player, &Player::libraryChanged, this, [this] {
-        m_reloadSoon.start();
-    });
-    connect(player, &Player::albumChanged, this, [this](const QString &id) {
-        if (m_place.kind == Place::Loose || (m_place.kind == Place::AnAlbum && (id.isEmpty() || id == m_place.id))) {
-            m_reloadSoon.start();
-        }
-    });
-    connect(player, &Player::albumsChanged, this, [this] {
-        updateActions();
-        updateNotices();
-        updateStatus();
-    });
-    connect(player, &Player::overviewChanged, this, [this] {
-        updateConnection();
-        updateStatus();
-    });
+    for (auto *p : {player, own->photos()}) {
+        const auto side = p->side();
+        connect(p, &Player::stateChanged, this, &Window::updateConnection);
+        connect(p, &Player::libraryChanged, this, [this, side] {
+            if (m_place.side == side) {
+                m_reloadSoon.start();
+            }
+        });
+        connect(p, &Player::albumChanged, this, [this, side](const QString &id) {
+            if (m_place.side == side && (m_place.kind == Place::Loose || (m_place.kind == Place::AnAlbum && (id.isEmpty() || id == m_place.id)))) {
+                m_reloadSoon.start();
+            }
+        });
+        connect(p, &Player::albumsChanged, this, [this] {
+            updateActions();
+            updateNotices();
+            updateStatus();
+        });
+        connect(p, &Player::overviewChanged, this, [this] {
+            updateConnection();
+            updateStatus();
+        });
+        connect(p, &Player::scanning, this, [this](int seen) {
+            if (seen >= 0) {
+                statusBar()->showMessage(i18np("Reading the photo library (%1 file)", "Reading the photo library (%1 files)", seen));
+            } else {
+                statusBar()->clearMessage();
+            }
+        });
+    }
     connect(player, &Player::showChanged, this, &Window::updateOnTv);
-    connect(player, &Player::scanning, this, [this](int seen) {
-        if (seen >= 0) {
-            statusBar()->showMessage(i18np("Reading the photo library (%1 file)", "Reading the photo library (%1 files)", seen));
-        } else {
-            statusBar()->clearMessage();
-        }
+    connect(own, &Own::changed, this, &Window::begin);
+    connect(own, &Own::copyChanged, this, &Window::updateQuestion);
+    connect(own, &Own::failed, this, [this](const QString &why) {
+        say(why);
+        // Without it, there still is the player.
+        m_alone = true;
+        begin();
     });
     connect(bar, &ShowBar::failed, this, [this](const QString &why) {
         say(why);
@@ -185,14 +198,8 @@ Window::Window(Player *player, Cards *cards)
     connect(m_sidebar, &Sidebar::cardChosen, this, &Window::openCard);
     connect(m_sidebar, &Sidebar::cardMenuWanted, this, &Window::cardMenu);
     connect(m_sidebar, &Sidebar::menuWanted, this, &Window::placeMenu);
-    connect(m_sidebar, &Sidebar::dropped, this, [this](const QString &album, const QStringList &files, const QStringList &folders) {
-        if (album.isEmpty()) {
-            const bool folder = files.isEmpty() && folders.size() == 1;
-            newAlbum(files, folder ? folders.first() : QString(), folder ? nameOf(folders.first()) : QString());
-        } else {
-            addTo(album, files, folders);
-        }
-    });
+    connect(m_sidebar, &Sidebar::setUpWanted, this, &Window::setUp);
+    connect(m_sidebar, &Sidebar::dropped, this, &Window::dropOn);
 
     connect(m_view, &PhotoView::chosenChanged, this, [this] {
         updateActions();
@@ -208,14 +215,20 @@ Window::Window(Player *player, Cards *cards)
         QMenu menu;
         if (m_view->indexAt(at).isValid()) {
             menu.addAction(m_open);
-            menu.addAction(m_showHere);
+            menu.addAction(m_showFrom);
+            menu.addAction(m_slideshow);
             menu.addAction(m_folderOf);
+            menu.addAction(m_inFiles);
             menu.addSeparator();
             menu.addAction(m_addTo);
-            if (m_place.kind == Place::AnAlbum) {
+            if (editable()) {
                 menu.addAction(m_left);
                 menu.addAction(m_right);
                 menu.addAction(m_crop);
+                menu.addAction(m_caption);
+                menu.addSeparator();
+                menu.addAction(m_remove);
+            } else if (ownFiles()) {
                 menu.addAction(m_caption);
                 menu.addSeparator();
                 menu.addAction(m_remove);
@@ -223,10 +236,15 @@ Window::Window(Player *player, Cards *cards)
         } else {
             menu.addAction(m_show);
             menu.addAction(m_showShuffled);
+            menu.addAction(m_slideshow);
             menu.addSeparator();
-            if (m_place.kind == Place::AnAlbum) {
+            if (editable()) {
                 menu.addAction(m_byDate);
                 menu.addAction(m_byName);
+                menu.addSeparator();
+            } else if (ownFiles() && m_place.kind == Place::AFolder) {
+                menu.addAction(m_newFolder);
+                menu.addAction(m_inFiles);
                 menu.addSeparator();
             }
             menu.addAction(actionCollection()->action(KStandardAction::name(KStandardAction::SelectAll)));
@@ -235,8 +253,9 @@ Window::Window(Player *player, Cards *cards)
     });
     connect(m_model, &PhotoModel::moved, this, &Window::move);
     connect(m_model, &PhotoModel::dropped, this, [this](const QStringList &files, int to) {
-        addTo(m_place.id, files, {}, to);
+        addTo(m_place, files, {}, to);
     });
+    connect(m_model, &PhotoModel::movedInto, this, &Window::moveInto);
 
     connect(m_page, &PhotoPage::left, this, &Window::leavePhoto);
     connect(m_page, &PhotoPage::stepped, this, [this](int by) {
@@ -266,9 +285,33 @@ Window::Window(Player *player, Cards *cards)
     if (!autoSaveConfigGroup().hasKey("MenuBar")) {
         menuBar()->hide();
     }
+    // In place of a handbook, which there is not: KDE would look for one.
+    if (auto *help = actionCollection()->action(KStandardAction::name(KStandardAction::HelpContents))) {
+        disconnect(help, &QAction::triggered, nullptr, nullptr);
+        connect(help, &QAction::triggered, this, &Window::explain);
+        help->setText(i18nc("@action", "How prmp Photos Works"));
+        help->setIcon(QIcon::fromTheme(u"help-about"_s));
+    }
     updateConnection();
     updateActions();
-    open({Place::AFolder, {}});
+}
+
+void Window::begin()
+{
+    if (!m_own->known() && !m_alone) {
+        return;
+    }
+    if (!std::exchange(m_begun, true) || (m_place.own() && !m_own->isSetUp())) {
+        open(home());
+        if (m_own->known() && !m_own->isSetUp() && !Settings::introduced()) {
+            QMetaObject::invokeMethod(this, &Window::setUp, Qt::QueuedConnection);
+            return;
+        }
+        copyFrom(std::exchange(m_toCopy, {}));
+    }
+    updateConnection();
+    updateQuestion();
+    updateStatus();
 }
 
 // ---- actions ----
@@ -286,7 +329,7 @@ void Window::makeActions()
         return a;
     };
     m_new = add(u"album_new"_s, u"folder-image"_s, i18nc("@action", "New Album…"), {Qt::CTRL | Qt::Key_N}, [this] {
-        newAlbum(onPhoto() || m_place.kind != Place::AnAlbum ? m_model->files(meant()) : QStringList());
+        newAlbum(m_place.side, onPhoto() || m_place.kind != Place::AnAlbum ? m_model->files(meant()) : QStringList());
     });
     m_copy = add(u"copy_from"_s, u"document-import"_s, i18nc("@action", "Copy Photos from a Folder…"), {Qt::CTRL | Qt::Key_I}, [this] {
         const auto dir = QFileDialog::getExistingDirectory(this, i18nc("@title:window", "Copy photos from"));
@@ -297,7 +340,7 @@ void Window::makeActions()
     m_open = add(u"photo_open"_s, u"document-preview"_s, i18nc("@action", "Open"), {Qt::Key_Return, Qt::Key_Enter}, [this] {
         const auto i = m_view->currentIndex();
         if (const auto *f = m_model->folder(i)) {
-            open({Place::AFolder, f->path});
+            open({Place::AFolder, f->path, m_place.side});
         } else if (const int n = m_model->photoAt(i); n >= 0) {
             showPhoto(n);
         }
@@ -328,19 +371,37 @@ void Window::makeActions()
     m_crop->setCheckable(true);
     m_caption = add(u"photo_caption"_s, u"edit-rename"_s, i18nc("@action", "Caption"), {Qt::Key_F2}, [this] {
         const auto chosen = meant();
+        if (ownFiles()) {
+            if (const auto folders = chosenFolders(); folders.size() == 1 && chosen.isEmpty()) {
+                renameFolder(folders.first());
+            } else {
+                renameFiles(m_model->files(chosen));
+            }
+            return;
+        }
         if (!onPhoto() && !chosen.isEmpty()) {
             showPhoto(chosen.first());
         }
         m_page->editCaption();
     });
     m_remove = add(u"photo_remove"_s, u"list-remove"_s, i18nc("@action", "Remove from the Album"), {Qt::Key_Delete}, [this] {
-        removeChosen();
+        if (ownFiles()) {
+            trash(m_model->files(meant()), chosenFolders());
+        } else {
+            removeChosen();
+        }
     });
     m_folderOf = add(u"photo_folder"_s, u"document-open-folder"_s, i18nc("@action", "Open Its Folder"), {}, [this] {
         if (const auto chosen = meant(); !chosen.isEmpty()) {
             const auto p = m_model->photos()[chosen.first()];
-            open({Place::AFolder, p.folder()}, p.file);
+            open({Place::AFolder, p.folder(), m_place.side}, p.file);
         }
+    });
+    m_newFolder = add(u"folder_new"_s, u"folder-new"_s, i18nc("@action", "New Folder…"), {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] {
+        newFolder(m_place.kind == Place::AFolder ? m_place.id : QString());
+    });
+    m_inFiles = add(u"in_file_manager"_s, u"system-file-manager"_s, i18nc("@action", "Show in the File Manager"), {}, [this] {
+        showInFiles(m_model->files(meant()) + chosenFolders());
     });
     m_addTo = new KActionMenu(QIcon::fromTheme(u"list-add"_s), i18nc("@action", "Add to Album"), this);
     m_addTo->setPopupMode(QToolButton::InstantPopup);
@@ -349,22 +410,37 @@ void Window::makeActions()
         auto *menu = m_addTo->menu();
         menu->clear();
         menu->addAction(QIcon::fromTheme(u"folder-image"_s), i18nc("@action", "New Album…"), this, [this] {
-            newAlbum(m_model->files(meant()));
+            newAlbum(m_place.side, m_model->files(meant()));
         });
-        menu->addSeparator();
-        for (const auto &a : m_player->albums()) {
-            if (m_place != Place{Place::AnAlbum, a.id}) {
-                menu->addAction(inMenu(a.title), this, [this, id = a.id] {
-                    addTo(id, m_model->files(meant()));
+        // One's own; and those on the player that are everybody's.
+        for (const auto side : {Side::Own, Side::Player}) {
+            if (side == Side::Own && !m_place.own()) {
+                continue;
+            }
+            bool first = true;
+            for (const auto &a : of(side)->albums()) {
+                const Place to{Place::AnAlbum, a.id, side};
+                if (!a.library.isEmpty() || m_place == to) {
+                    continue;
+                }
+                if (std::exchange(first, false)) {
+                    if (side == Side::Player && m_place.own()) {
+                        menu->addSection(i18nc("@title:menu albums", "On the player, for everyone"));
+                    } else {
+                        menu->addSeparator();
+                    }
+                }
+                menu->addAction(inMenu(a.title), this, [this, to] {
+                    dropOn(to, m_place.side, m_model->files(meant()), {});
                 });
             }
         }
     });
     m_rename = add(u"album_rename"_s, u"edit-rename"_s, i18nc("@action", "Rename Album…"), {}, [this] {
-        renameAlbum(m_place.id);
+        renameAlbum(m_place);
     });
     m_delete = add(u"album_delete"_s, u"edit-delete"_s, i18nc("@action", "Delete Album…"), {}, [this] {
-        deleteAlbum(m_place.id);
+        deleteAlbum(m_place);
     });
     m_byDate = add(u"album_by_date"_s, u"view-sort-ascending"_s, i18nc("@action", "Sort by Date Taken"), {}, [this] {
         sortBy(true);
@@ -373,29 +449,28 @@ void Window::makeActions()
         sortBy(false);
     });
     m_show = add(u"show"_s, u"video-television"_s, i18nc("@action", "Show on the TV"), {Qt::Key_F5}, [this] {
-        if (onPhoto()) {
-            showOnTv(m_place, m_photo);
-        } else {
-            showOnTv(m_place, 0);
-        }
+        showOnTv(wish(m_place, onPhoto() ? m_photo : 0));
     });
     m_show->setPriority(QAction::HighPriority);
-    m_showShuffled = add(u"show_shuffled"_s, u"media-playlist-shuffle"_s, i18nc("@action", "Show in Random Order"), {}, [this] {
-        showOnTv(m_place, 0, true);
+    m_showShuffled = add(u"show_shuffled"_s, u"media-playlist-shuffle"_s, i18nc("@action", "Show on the TV in Random Order"), {}, [this] {
+        showOnTv(wish(m_place, 0, true));
     });
-    m_showHere = add(u"show_here"_s, u"video-television"_s, i18nc("@action", "Show on the TV from Here On"), {Qt::SHIFT | Qt::Key_F5}, [this] {
+    m_showFrom = add(u"show_here"_s, u"video-television"_s, i18nc("@action", "Show on the TV from Here On"), {Qt::SHIFT | Qt::Key_F5}, [this] {
         if (const auto chosen = meant(); !chosen.isEmpty()) {
-            showOnTv(m_place, chosen.first());
+            showOnTv(wish(m_place, chosen.first()));
         }
     });
+    m_slideshow = add(u"slideshow"_s, u"view-presentation"_s, i18nc("@action", "Slideshow on This Computer"), {Qt::Key_F11}, [this] {
+        const auto chosen = meant();
+        showHere(m_place, chosen.isEmpty() ? QString() : m_model->photos()[chosen.first()].file);
+    });
     m_rescan = add(u"rescan"_s, u"view-refresh"_s, i18nc("@action", "Look for New Photos"), {}, [this] {
-        m_player->post(u"/photos/rescan"_s, {}, this, [this](const Answer &a) {
-            check(a);
-        });
+        rescan(m_place.side);
     });
 
     // In the toolbar: shorter, or only the picture.
     m_back->setIconText(i18nc("@action:intoolbar to the overview", "Back"));
+    m_slideshow->setIconText(i18nc("@action:intoolbar on this computer", "Slideshow Here"));
     m_copy->setIconText(i18nc("@action:intoolbar photos of a memory card or folder", "Copy Photos"));
     for (auto *a : {m_remove, m_left, m_right, m_crop}) {
         a->setPriority(QAction::LowPriority);
@@ -429,35 +504,49 @@ void Window::makeActions()
 void Window::updateActions()
 {
     const auto chosen = meant();
-    const bool album = m_place.kind == Place::AnAlbum;
+    const auto folders = chosenFolders();
     const bool some = !chosen.isEmpty();
-    const bool ready = m_player->state() == Player::Ready;
+    const bool ready = of(m_place)->state() == Player::Ready;
+    const bool album = ready && editable();
+    const bool files = ready && ownFiles();
     const bool cropping = onPhoto() && m_page->cropping();
     const bool there = some && m_model->photos()[chosen.first()].state != Photo::Missing;
     m_new->setEnabled(ready);
     m_open->setEnabled(!onPhoto() && m_view->currentIndex().isValid() && m_view->selectionModel()->hasSelection());
     m_back->setEnabled(onPhoto());
     m_addTo->setEnabled(ready && some && !cropping && !m_model->files(chosen).isEmpty());
-    m_left->setEnabled(ready && album && some);
-    m_right->setEnabled(ready && album && some);
-    m_crop->setEnabled(ready && album && chosen.size() == 1 && there);
+    m_left->setEnabled(album && some);
+    m_right->setEnabled(album && some);
+    m_crop->setEnabled(album && chosen.size() == 1 && there);
     m_crop->setChecked(cropping);
-    m_caption->setEnabled(ready && album && chosen.size() == 1 && !cropping);
-    m_remove->setEnabled(ready && album && some && !cropping);
+    // The keys are those one knows for files, and for an album's photos.
+    m_caption->setText(files ? i18nc("@action files", "Rename…") : i18nc("@action", "Caption"));
+    m_caption->setEnabled(files ? some || folders.size() == 1 : album && chosen.size() == 1 && !cropping);
+    m_remove->setText(files ? i18nc("@action files", "Move to Trash…") : i18nc("@action", "Remove from the Album"));
+    m_remove->setIcon(QIcon::fromTheme(files ? u"user-trash"_s : u"list-remove"_s));
+    m_remove->setEnabled(files ? some || !folders.isEmpty() : album && some && !cropping);
     m_undo->setEnabled(ready && !cropping && !m_changing && !m_undos.isEmpty());
     m_folderOf->setEnabled(there && chosen.size() == 1 && m_place.kind != Place::AFolder);
     m_folderOf->setVisible(m_place.kind != Place::AFolder);
-    m_rename->setEnabled(ready && album);
-    m_delete->setEnabled(ready && album);
-    m_byDate->setEnabled(ready && album && m_model->photos().size() > 1);
+    m_newFolder->setVisible(m_own->isSetUp());
+    m_newFolder->setEnabled(files);
+    m_inFiles->setVisible(m_own->isSetUp());
+    m_inFiles->setEnabled(ready && m_place.own());
+    m_rename->setEnabled(album);
+    m_delete->setEnabled(album);
+    m_byDate->setEnabled(album && m_model->photos().size() > 1);
     m_byName->setEnabled(m_byDate->isEnabled());
-    const bool shows = ready && m_place.shows() && (m_model->rowCount() > 0);
+    const bool any = ready && m_model->rowCount() > 0;
+    // Of the own library also while the player is away: it is said then what
+    // can be done instead.
+    const bool shows = any && m_place.shows() && m_player->pairing().valid();
     m_show->setEnabled(shows);
     m_showShuffled->setEnabled(shows);
     // The TV shows the photos of a folder's folders, too; from where on,
     // only an album says plainly.
-    m_showHere->setEnabled(shows && some && album);
-    m_showHere->setVisible(album);
+    m_showFrom->setEnabled(shows && some && m_place.kind == Place::AnAlbum);
+    m_showFrom->setVisible(m_place.kind == Place::AnAlbum);
+    m_slideshow->setEnabled(any && !cropping);
     m_rescan->setEnabled(ready);
     if (auto *a = actionCollection()->action(KStandardAction::name(KStandardAction::Preferences))) {
         a->setEnabled(true);
@@ -496,34 +585,53 @@ void Window::updateConnection()
     }
     QString text;
     bool pairing = false;
-    switch (m_player->state()) {
-    case Player::Unpaired:
-        text = i18nc("@info", "This computer is not paired with a player yet.");
-        pairing = true;
-        break;
-    case Player::Rejected:
-        text = i18nc("@info", "This computer is not paired with the player any more.");
-        pairing = true;
-        break;
-    case Player::Replaced:
-        text = i18nc("@info", "Another player answers at this address. Pair again if it was set up anew.");
-        pairing = true;
-        break;
-    case Player::Away:
-        text = i18nc("@info", "The player does not answer. The program tries again by itself.");
-        break;
-    case Player::Ready:
-        if (!m_player->has(u"photos"_s)) {
-            text = i18nc("@info", "The player has no photo library. It is switched on in the player’s configuration, in the section [photos].");
+    bool settingUp = false;
+    if (m_place.own()) {
+        if (m_own->isSetUp() && !m_own->isThere()) {
+            text = i18nc("@info %1: a folder", "The folder of your library, %1, is not there. If it is on a disk of its own: is that plugged in? The library comes back by itself as soon as the folder is there.", m_own->path());
+            settingUp = true;
         }
-        break;
-    case Player::Connecting:
-        break;
+    } else if (!m_begun) {
+        // It is not known yet what there is.
+    } else {
+        switch (m_player->state()) {
+        case Player::Unpaired:
+            text = m_own->isSetUp() ? QString() : i18nc("@info", "There are no photos to see yet. Set up your own library on this computer, or pair with a player to see those it has.");
+            settingUp = true;
+            pairing = true;
+            break;
+        case Player::Rejected:
+            text = i18nc("@info", "This computer is not paired with the player any more.");
+            pairing = true;
+            break;
+        case Player::Replaced:
+            text = i18nc("@info", "Another player answers at this address. Pair again if it was set up anew.");
+            pairing = true;
+            break;
+        case Player::Away:
+            text = i18nc("@info", "The player does not answer. The program tries again by itself.");
+            break;
+        case Player::Ready:
+            if (!m_player->has(u"photos"_s)) {
+                text = i18nc("@info", "The player has no photo library. It is switched on in the player’s configuration, in the section [photos].");
+            }
+            break;
+        case Player::Connecting:
+            break;
+        }
+    }
+    const auto offer = [this](const QString &icon, const QString &text, void (Window::*does)()) {
+        auto *a = new QAction(QIcon::fromTheme(icon), text, m_connection);
+        connect(a, &QAction::triggered, this, does);
+        m_connection->addAction(a);
+    };
+    if (settingUp && !m_own->isSetUp()) {
+        offer(u"folder-pictures"_s, i18nc("@action:button", "Set Up Your Library…"), &Window::setUp);
+    } else if (settingUp && m_place.own()) {
+        offer(u"document-open-folder"_s, i18nc("@action:button", "It Is Elsewhere Now…"), &Window::setUp);
     }
     if (pairing) {
-        auto *a = new QAction(QIcon::fromTheme(u"network-connect"_s), i18nc("@action:button", "Pair…"), m_connection);
-        connect(a, &QAction::triggered, this, &Window::pair);
-        m_connection->addAction(a);
+        offer(u"network-connect"_s, i18nc("@action:button", "Pair…"), &Window::pair);
     }
     if (text.isEmpty()) {
         m_connection->animatedHide();
@@ -536,12 +644,12 @@ void Window::updateConnection()
 
 void Window::updateNotices()
 {
-    const auto *a = m_place.kind == Place::AnAlbum && !onPhoto() ? m_player->album(m_place.id) : nullptr;
+    const auto *a = m_place.kind == Place::AnAlbum && !onPhoto() ? of(m_place)->album(m_place.id) : nullptr;
     for (auto *old : m_fresh->actions()) {
         m_fresh->removeAction(old);
         old->deleteLater();
     }
-    if (a && a->fresh > 0 && a->folder) {
+    if (a && a->fresh > 0 && a->folder && editable()) {
         const auto folder = a->folder->isEmpty() ? i18nc("@item", "Photo library") : nameOf(*a->folder);
         m_fresh->setText(i18np("%1 new photo in “%2”", "%1 new photos in “%2”", a->fresh, folder));
         const auto answer = [this](const QString &icon, const QString &text, std::function<void(const Then &)> does) {
@@ -552,10 +660,10 @@ void Window::updateNotices()
             m_fresh->addAction(act);
         };
         answer(u"list-add"_s, i18nc("@action:button new photos", "Add"), [this](const Then &done) {
-            m_player->post(Player::albumPath(m_place.id, u"/photos"_s), {{u"new"_s, true}}, this, done);
+            of(m_place)->post(Player::albumPath(m_place.id, u"/photos"_s), {{u"new"_s, true}}, this, done);
         });
         answer(u"dialog-cancel"_s, i18nc("@action:button new photos", "Not Wanted"), [this](const Then &done) {
-            m_player->put(Player::albumPath(m_place.id), {{u"skip_new"_s, true}}, this, done);
+            of(m_place)->put(Player::albumPath(m_place.id), {{u"skip_new"_s, true}}, this, done);
         });
         m_fresh->animatedShow();
     } else {
@@ -589,7 +697,7 @@ void Window::updateStatus()
     QStringList text;
     if (onPhoto()) {
         text.append(m_photoFile);
-    } else if (m_place.kind != Place::None && m_player->state() != Player::Unpaired) {
+    } else if (m_place.kind != Place::None && of(m_place)->state() != Player::Unpaired) {
         const int folders = m_model->rowCount() - photos;
         if (folders > 0) {
             text.append(i18np("%1 folder", "%1 folders", folders));
@@ -602,22 +710,7 @@ void Window::updateStatus()
         }
     }
     m_status->setText(text.join(u", "_s));
-    QString title;
-    switch (m_place.kind) {
-    case Place::AnAlbum:
-        if (const auto *a = m_player->album(m_place.id)) {
-            title = a->title;
-        }
-        break;
-    case Place::Loose:
-        title = i18nc("@item photos", "In no album");
-        break;
-    case Place::AFolder:
-        title = m_place.id.isEmpty() ? i18nc("@item", "Photo library") : nameOf(m_place.id);
-        break;
-    default:
-        break;
-    }
+    const auto title = titleOf(m_place);
     setCaption(title);
 }
 
@@ -652,7 +745,7 @@ void Window::reload(const std::function<void()> &then)
             then();
         }
     };
-    if (m_player->state() == Player::Unpaired || m_place.kind == Place::None) {
+    if (of(m_place)->state() == Player::Unpaired || m_place.kind == Place::None) {
         over();
         return;
     }
@@ -662,29 +755,33 @@ void Window::reload(const std::function<void()> &then)
             over();
             return;
         }
-        if (!a.ok()) {
+        // (A folder without photos is not known to the service.)
+        const bool empty = a.status == 404 && place.own() && place.kind == Place::AFolder && m_own->hasFolder(place.id);
+        if (!a.ok() && !empty) {
             if (a.status == 404 && a.error == u"not_found"_s && (place.kind == Place::AnAlbum || !place.id.isEmpty())) {
                 // It is gone, or has another name.
-                open({Place::AFolder, {}});
-            } else if (m_model->rowCount() == 0 && m_player->state() == Player::Ready) {
+                open({Place::AFolder, {}, place.side});
+            } else if (m_model->rowCount() == 0 && of(place)->state() == Player::Ready) {
                 m_view->setEmptyText(i18nc("@info", "This could not be loaded"), a.text());
             }
             over();
             return;
         }
-        QList<Folder> folders;
-        const auto list = a.json[u"folders"].toArray();
-        for (const auto &f : list) {
-            folders.append(Folder::of(f.toObject()));
-        }
+        const auto known = a.json[u"folders"].toArray();
+        const auto folders = place.own() && place.kind == Place::AFolder ? m_own->foldersIn(place.id, known) : Folder::all(known, place.side);
         if (place.kind == Place::AnAlbum) {
             m_view->setEmptyText(i18nc("@info", "No photos in this album yet"), i18nc("@info", "Open a folder, choose photos and drag them onto the album at the left."));
         } else if (place.kind == Place::Loose) {
             m_view->setEmptyText(i18nc("@info", "Every photo is in an album"));
+        } else if (place.own() && place.id.isEmpty()) {
+            m_view->setEmptyText(i18nc("@info", "Your library has no photos yet"),
+                                 i18nc("@info", "Put a memory card into this computer, or connect a camera or drive, and choose it at the left. Photos that are on this computer already you can drag here from the file manager."));
+        } else if (place.own()) {
+            m_view->setEmptyText(i18nc("@info", "This folder is empty"), i18nc("@info", "Drag photos from another folder onto this one at the left, and they move here."));
         } else {
             m_view->setEmptyText(i18nc("@info", "No photos here"), place.id.isEmpty() ? i18nc("@info", "The player shows the photos in the folder set in its configuration.") : QString());
         }
-        m_model->set(place, folders, photosOf(a.json[u"photos"]), place.kind == Place::AnAlbum ? a.json[u"album"][u"version"].toInteger() : -1);
+        m_model->set(place, folders, photosOf(a.json[u"photos"], place.side), place.kind == Place::AnAlbum ? a.json[u"album"][u"version"].toInteger() : -1);
         if (onPhoto()) {
             // The same photo, wherever it is now; else the one in its place.
             const auto &photos = m_model->photos();
@@ -712,15 +809,16 @@ void Window::reload(const std::function<void()> &then)
         updateStatus();
         over();
     };
+    auto *from = of(m_place);
     switch (m_place.kind) {
     case Place::AnAlbum:
-        m_player->get(Player::albumPath(m_place.id), {}, this, came);
+        from->get(Player::albumPath(m_place.id), {}, this, came);
         break;
     case Place::Loose:
-        m_player->get(u"/photos/loose"_s, {{u"limit"_s, u"5000"_s}}, this, came);
+        from->get(u"/photos/loose"_s, {{u"limit"_s, u"5000"_s}}, this, came);
         break;
     default:
-        m_player->get(u"/photos/folder"_s, {{u"folder"_s, m_place.id}}, this, came);
+        from->get(u"/photos/folder"_s, {{u"folder"_s, m_place.id}}, this, came);
         break;
     }
 }
@@ -741,7 +839,7 @@ void Window::showPhoto(int photo)
     }
     m_photo = photo;
     m_photoFile = photos[photo].file;
-    m_page->show(photos[photo], photo, photos.size(), m_place.kind == Place::AnAlbum);
+    m_page->show(photos[photo], photo, photos.size(), editable());
     m_pages->setCurrentWidget(m_page);
     // The next ones are there when they are wanted.
     const int size = qRound(std::max(m_page->width(), m_page->height()) * devicePixelRatioF());
@@ -778,11 +876,17 @@ void Window::updateOnTv()
 {
     const auto &s = m_player->show();
     int at = -1;
-    if (s && m_place.kind == Place::AnAlbum && s->album == m_place.id) {
+    // What the player calls the album or a photo.
+    const auto there = [this](const QString &name, const QString &before) {
+        return m_place.own() ? before + name : name;
+    };
+    if (s && m_place.kind == Place::AnAlbum && s->album == there(m_place.id, m_own->name() + u':')) {
         at = s->index;
     } else if (s && s->photo && s->folder && m_place.kind == Place::AFolder) {
         const auto &photos = m_model->photos();
-        const auto it = std::ranges::find(photos, s->photo->file, &Photo::file);
+        const auto it = std::ranges::find_if(photos, [&](const Photo &p) {
+            return there(p.file, m_own->copy().folder + u'/') == s->photo->file;
+        });
         at = it == photos.end() ? -1 : int(it - photos.begin());
     }
     m_model->setOnTv(at);
@@ -876,7 +980,7 @@ void Window::undo()
         // It is seen what comes back.
         open(m_undoIn);
         change([](const Then &done) {
-            done(Nothing);
+            done(Answer::good());
         });
     }
     for (auto it = undos.rbegin(); it != undos.rend(); ++it) {
@@ -890,13 +994,13 @@ void Window::put(const QList<int> &order, const Then &done)
     for (const int n : order) {
         o.append(n);
     }
-    m_player->put(Player::albumPath(m_place.id, u"/photos"_s), {{u"order"_s, o}}, this, done, m_model->version());
+    of(m_place)->put(Player::albumPath(m_place.id, u"/photos"_s), {{u"order"_s, o}}, this, done, m_model->version());
 }
 
 void Window::arrange(const QList<int> &order, const Then &done)
 {
     if (std::ranges::is_sorted(order)) {
-        done(Nothing);
+        done(Answer::good());
         return;
     }
     const auto files = [](const QList<Photo> &photos) {
@@ -931,7 +1035,7 @@ void Window::arrange(const QList<int> &order, const Then &done)
 void Window::edit(int photo, const QJsonObject &change, const Then &done)
 {
     if (photo < 0) {
-        done(Nothing);
+        done(Answer::good());
         return;
     }
     const auto &p = m_model->photos()[photo];
@@ -941,7 +1045,7 @@ void Window::edit(int photo, const QJsonObject &change, const Then &done)
         was[key] = all[key];
     }
     const auto send = [this](int photo, const QJsonObject &change, const Then &done) {
-        m_player->put(Player::albumPath(m_place.id, u"/photos/"_s + QString::number(photo)), change, this, done, m_model->version());
+        of(m_place)->put(Player::albumPath(m_place.id, u"/photos/"_s + QString::number(photo)), change, this, done, m_model->version());
     };
     send(photo, change, [this, send, e = entries({photo}), was, done](const Answer &a) {
         if (a.ok()) {
@@ -969,7 +1073,7 @@ void Window::turn(bool clockwise)
         change([this, e = all[n], clockwise](const Then &done) {
             const int at = places({e}).value(0, -1);
             if (at < 0) {
-                done(Nothing);
+                done(Answer::good());
                 return;
             }
             const auto &p = m_model->photos()[at];
@@ -1047,11 +1151,11 @@ void Window::removeChosen()
 void Window::putBack(const QString &album, QList<std::pair<int, Photo>> photos, const Then &done)
 {
     if (photos.isEmpty()) {
-        done(Nothing);
+        done(Answer::good());
         return;
     }
     const auto [at, photo] = photos.takeFirst();
-    m_player->post(Player::albumPath(album, u"/photos"_s), {{u"files"_s, QJsonArray{photo.file}}, {u"index"_s, at}}, this, [=, this](const Answer &a) {
+    of(photo.side)->post(Player::albumPath(album, u"/photos"_s), {{u"files"_s, QJsonArray{photo.file}}, {u"index"_s, at}}, this, [=, this](const Answer &a) {
         QJsonObject was;
         if (photo.rotate != 0 || !photo.crop.whole()) {
             was[u"rotate"] = photo.rotate;
@@ -1065,7 +1169,7 @@ void Window::putBack(const QString &album, QList<std::pair<int, Photo>> photos, 
         } else if (was.isEmpty()) {
             putBack(album, photos, done);
         } else {
-            m_player->put(Player::albumPath(album, u"/photos/"_s + QString::number(at)), was, this, [=, this](const Answer &a) {
+            of(photo.side)->put(Player::albumPath(album, u"/photos/"_s + QString::number(at)), was, this, [=, this](const Answer &a) {
                 if (a.ok()) {
                     putBack(album, photos, done);
                 } else {
@@ -1078,7 +1182,7 @@ void Window::putBack(const QString &album, QList<std::pair<int, Photo>> photos, 
 
 // ---- albums ----
 
-void Window::newAlbum(const QStringList &files, const QString &folder, const QString &title)
+void Window::newAlbum(Side side, const QStringList &files, const QString &folder, const QString &title)
 {
     bool ok = false;
     const auto label = files.isEmpty() ? i18nc("@label:textbox of an album", "Name:") : i18np("Name of the album with %1 photo:", "Name of the album with %1 photos:", files.size());
@@ -1090,7 +1194,7 @@ void Window::newAlbum(const QStringList &files, const QString &folder, const QSt
     if (!folder.isEmpty()) {
         body[u"folder"] = folder;
     }
-    m_player->post(u"/photos/albums"_s, body, this, [this, stays = !files.isEmpty()](const Answer &a) {
+    of(side)->post(u"/photos/albums"_s, body, this, [this, side, stays = !files.isEmpty()](const Answer &a) {
         if (!a.ok()) {
             check(a);
             return;
@@ -1100,18 +1204,19 @@ void Window::newAlbum(const QStringList &files, const QString &folder, const QSt
             // Whoever collects photos goes on choosing.
             say(i18np("%1 photo added to “%2”", "%1 photos added to “%2”", album.photos, album.title), true);
         } else {
-            open({Place::AnAlbum, album.id});
+            open({Place::AnAlbum, album.id, side});
         }
     });
 }
 
-void Window::addTo(const QString &album, const QStringList &files, const QStringList &folders, int index)
+void Window::addTo(const Place &album, const QStringList &files, const QStringList &folders, int index)
 {
-    const auto *a = m_player->album(album);
+    auto *in = of(album);
+    const auto *a = in->album(album.id);
     const int before = a ? a->photos : 0;
     if (!folders.isEmpty()) {
         const auto rest = folders.mid(1);
-        m_player->post(Player::albumPath(album, u"/photos"_s), {{u"folder"_s, folders.first()}, {u"unique"_s, true}}, this, [=, this](const Answer &a) {
+        in->post(Player::albumPath(album.id, u"/photos"_s), {{u"folder"_s, folders.first()}, {u"unique"_s, true}}, this, [=, this](const Answer &a) {
             if (!a.ok()) {
                 check(a);
             } else if (!rest.isEmpty() || !files.isEmpty()) {
@@ -1129,7 +1234,7 @@ void Window::addTo(const QString &album, const QStringList &files, const QString
     if (index >= 0) {
         body[u"index"] = index;
     }
-    m_player->post(Player::albumPath(album, u"/photos"_s), body, this, [this, before](const Answer &a) {
+    in->post(Player::albumPath(album.id, u"/photos"_s), body, this, [this, before](const Answer &a) {
         if (!a.ok()) {
             check(a);
             return;
@@ -1140,141 +1245,58 @@ void Window::addTo(const QString &album, const QStringList &files, const QString
     });
 }
 
-void Window::renameAlbum(const QString &id)
+void Window::renameAlbum(const Place &album)
 {
-    const auto *a = m_player->album(id);
+    auto *in = of(album);
+    const auto id = album.id;
+    const auto *a = in->album(id);
     if (!a) {
         return;
     }
     bool ok = false;
     const auto name = QInputDialog::getText(this, i18nc("@title:window", "Rename album"), i18nc("@label:textbox of an album", "Name:"), QLineEdit::Normal, a->title, &ok).trimmed();
-    a = m_player->album(id);
+    a = in->album(id);
     if (!ok || name.isEmpty() || !a || name == a->title) {
         return;
     }
-    m_player->put(Player::albumPath(id), {{u"title"_s, name}}, this, [this](const Answer &a) {
+    in->put(Player::albumPath(id), {{u"title"_s, name}}, this, [this](const Answer &a) {
         check(a);
     }, a->version);
 }
 
-void Window::deleteAlbum(const QString &id)
+void Window::deleteAlbum(const Place &album)
 {
-    const auto *a = m_player->album(id);
+    auto *in = of(album);
+    const auto id = album.id;
+    const auto *a = in->album(id);
     if (!a) {
         return;
     }
     const auto answer = KMessageBox::warningContinueCancel(this,
-                                                           i18nc("@info", "“%1” is deleted for all devices, with its order, crops and captions. The photos themselves stay in the library.", a->title),
+                                                           album.own() ? i18nc("@info", "“%1” is deleted here and on the player, with its order, crops and captions. The photos themselves stay in your library.", a->title)
+                                                                       : i18nc("@info", "“%1” is deleted for all devices, with its order, crops and captions. The photos themselves stay in the library.", a->title),
                                                            i18nc("@title:window", "Delete the album?"),
                                                            KStandardGuiItem::del(),
                                                            KStandardGuiItem::cancel(),
                                                            {},
                                                            KMessageBox::Notify | KMessageBox::Dangerous);
-    a = m_player->album(id);
+    a = in->album(id);
     if (answer != KMessageBox::Continue || !a) {
         return;
     }
-    m_player->remove(Player::albumPath(id), this, [this, id](const Answer &a) {
+    in->remove(Player::albumPath(id), this, [this, gone = album](const Answer &a) {
         check(a);
-        const Place gone{Place::AnAlbum, id};
         if (a.ok() && m_undoIn == gone) {
             m_undos.clear();
             updateActions();
         }
         if (a.ok() && m_place == gone) {
-            open({Place::AFolder, {}});
+            open({Place::AFolder, {}, gone.side});
         }
     }, a->version);
 }
 
-void Window::placeMenu(const Place &place, const QPoint &at)
-{
-    QMenu menu;
-    const auto add = [&menu, this](const QString &icon, const QString &text, const std::function<void()> &does) {
-        return menu.addAction(QIcon::fromTheme(icon), text, this, does);
-    };
-    if (place.kind == Place::Albums) {
-        add(u"folder-image"_s, i18nc("@action", "New Album…"), [this] {
-            newAlbum({});
-        });
-    }
-    if (place.shows()) {
-        add(u"video-television"_s, i18nc("@action", "Show on the TV"), [this, place] {
-            showOnTv(place, 0);
-        });
-        add(u"media-playlist-shuffle"_s, i18nc("@action", "Show in Random Order"), [this, place] {
-            showOnTv(place, 0, true);
-        });
-        menu.addSeparator();
-    }
-    if (place.kind == Place::AnAlbum) {
-        add(u"edit-rename"_s, i18nc("@action", "Rename Album…"), [this, place] {
-            renameAlbum(place.id);
-        });
-        add(u"edit-delete"_s, i18nc("@action", "Delete Album…"), [this, place] {
-            deleteAlbum(place.id);
-        });
-    } else if (place.kind == Place::AFolder && !place.id.isEmpty()) {
-        add(u"folder-image"_s, i18nc("@action", "Make an Album of It…"), [this, place] {
-            newAlbum({}, place.id, nameOf(place.id));
-        });
-    }
-    if (!menu.isEmpty()) {
-        menu.exec(at);
-    }
-}
-
-// ---- the TV, the player, cards ----
-
-void Window::showOnTv(const Place &place, int index, std::optional<bool> shuffle, bool force)
-{
-    QJsonObject body{{u"kind"_s, u"photos"_s}, {u"index"_s, index}, {u"force"_s, force}};
-    if (place.kind == Place::AnAlbum) {
-        body[u"album"] = place.id;
-    } else {
-        body[u"folder"] = place.id;
-        // By its name: the TV counts the photos of the folders in it, too.
-        if (onPhoto() && place == m_place) {
-            body.remove(u"index"_s);
-            body[u"file"] = m_photoFile;
-        }
-    }
-    if (shuffle) {
-        body[u"shuffle"] = *shuffle;
-    }
-    m_player->put(u"/player/overlay"_s, body, this, [=, this](const Answer &a) {
-        if (a.error == u"tv_in_use"_s) {
-            const auto answer = KMessageBox::questionTwoActions(this,
-                                                                i18nc("@info", "The TV is showing another input. Switch it to the player?"),
-                                                                i18nc("@title:window", "The TV is in use"),
-                                                                KGuiItem(i18nc("@action:button", "Switch"), u"video-television"_s),
-                                                                KStandardGuiItem::cancel());
-            if (answer == KMessageBox::PrimaryAction) {
-                showOnTv(place, index, shuffle, true);
-            }
-            return;
-        }
-        check(a);
-    });
-}
-
-void Window::pair()
-{
-    PairDialog d(this);
-    if (d.exec() == QDialog::Accepted) {
-        m_player->start();
-    }
-}
-
-void Window::settings()
-{
-    auto *d = new SettingsDialog(m_player, this);
-    connect(d, &SettingsDialog::pairWanted, this, &Window::pair, Qt::QueuedConnection);
-    connect(d, &SettingsDialog::failed, this, [this](const QString &why) {
-        say(why);
-    });
-    d->open();
-}
+// ---- cards ----
 
 void Window::cardMenu(const QString &udi, const QPoint &at)
 {
@@ -1308,6 +1330,17 @@ void Window::copyFrom(const QStringList &paths)
     if (paths.isEmpty()) {
         return;
     }
+    if (!m_begun) {
+        // Soon it is known where to.
+        m_toCopy = paths;
+        return;
+    }
+    if (!m_own->isSetUp() && !m_player->pairing().valid()) {
+        // There is no library yet.
+        m_toCopy = paths;
+        setUp();
+        return;
+    }
     // A card by its name, not that of its folder.
     const auto card = Cards::cardOf(paths.first());
     const auto all = m_cards->all();
@@ -1318,18 +1351,13 @@ void Window::copyFrom(const QStringList &paths)
 
 void Window::copyFrom(const QStringList &paths, const QString &name)
 {
-    if (m_player->state() == Player::Unpaired || m_player->state() == Player::Rejected) {
-        pair();
-        if (m_player->state() == Player::Unpaired || m_player->state() == Player::Rejected) {
-            return;
-        }
-    }
-    auto *d = new ImportDialog(m_player, m_cards, paths, name, this);
-    connect(d, &ImportDialog::albumWanted, this, [this](const QString &id) {
-        open({Place::AnAlbum, id});
+    const auto side = home().side;
+    auto *d = new ImportDialog(of(side), m_own, m_cards, paths, name, this);
+    connect(d, &ImportDialog::albumWanted, this, [this, side](const QString &id) {
+        open({Place::AnAlbum, id, side});
     });
-    connect(d, &ImportDialog::folderWanted, this, [this](const QString &path) {
-        open({Place::AFolder, path});
+    connect(d, &ImportDialog::folderWanted, this, [this, side](const QString &path) {
+        open({Place::AFolder, path, side});
     });
     m_imports.append(d);
     d->show();

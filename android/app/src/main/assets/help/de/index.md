@@ -25,6 +25,7 @@ prmp spielt Musik, Internetradio, Filme, Fernsehen, Online-Videos und Webseiten 
 
 ## Fotos
 - [Fotos](photos): Alben und Ordner als Diashow auf dem Fernseher, Hochladen vom Smartphone
+- [Woher Fotos kommen](photo-libraries): von der Kamera auf deinen Computer, und von dort auf den Player und den Fernseher
 
 ## Information
 - [Infoseiten](info-pages): Wetter, Fußball, Spritpreise und Autobahnen auf dem Fernseher

@@ -13,6 +13,7 @@ use crate::clock::now;
 use crate::config::RecordingsConfig;
 use crate::db::Db;
 use crate::net::short_url;
+use crate::system::{find_program, free_bytes};
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -108,15 +109,6 @@ pub struct Recorder {
     /// Those that waited for others to end (`max_parallel`).
     waited: Mutex<HashSet<i64>>,
     notify: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
-}
-
-/// Free bytes on the file system holding `dir`.
-pub(crate) fn free_bytes(dir: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: c is a valid C string and s a valid statvfs to fill.
-    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0).then(|| s.f_bavail as u64 * s.f_frsize as u64)
 }
 
 /// Local date and time for file names: "2026-12-08 20.15".
@@ -888,15 +880,6 @@ fn remove_files(dir: &Path, file: &str) {
     for name in [file.to_string(), format!("{file}.json"), format!("{file}.part")] {
         let _ = std::fs::remove_file(dir.join(name));
     }
-}
-
-/// A program on the PATH.
-pub(crate) fn find_program(name: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
 }
 
 #[cfg(test)]

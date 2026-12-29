@@ -161,6 +161,8 @@ jobs:
             # It can be installed, and starts.
             pacman -U --noconfirm dist/arch/repo/*.pkg.tar.zst
             sudo -u build env QT_QPA_PLATFORM=offscreen prmp-photos --version
+            sudo -u build prmp-photosd --version
+            XDG_RUNTIME_DIR=/run systemd-analyze --user verify /usr/lib/systemd/user/prmp-photosd.service
             chown -R "$OWNER" .'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

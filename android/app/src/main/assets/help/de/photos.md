@@ -2,7 +2,7 @@
 
 Fotos aus einem Ordner auf dem Rechner des Players, auf dem Fernseher als Diashow. Den Reiter gibt es, sobald Fotos in der Konfiguration des Players eingeschaltet sind (**[photos] enabled**, mit dem Ordner in **[photos] path**).
 
-Die **Fotobibliothek** ist dieser Ordner mit den Ordnern darin. Sie wird nie verändert: prmp verschiebt, benennt, dreht oder löscht dort kein Foto. Ein **Album** ist eine Liste von Fotos aus der Bibliothek. Drehung, Ausschnitt, Bildunterschrift und Reihenfolge gehören zum Album. Ein Foto kann deshalb in mehreren Alben sein und in jedem anders aussehen.
+Die **Fotobibliothek** ist dieser Ordner mit den Ordnern darin. Ihre Fotos kommen von den Computern der Menschen im Haushalt, von Smartphones oder wurden von Hand dorthin kopiert: siehe [Woher Fotos kommen](photo-libraries). Diese App verschiebt, benennt, dreht oder löscht dort kein Foto. Ein **Album** ist eine Liste von Fotos aus der Bibliothek. Drehung, Ausschnitt, Bildunterschrift und Reihenfolge gehören zum Album. Ein Foto kann deshalb in mehreren Alben sein und in jedem anders aussehen.
 
 ## Ordner
 Der Reiter **Ordner** zeigt die Bibliothek, wie sie ist, Ordner für Ordner.
@@ -15,7 +15,7 @@ Der Reiter **Ordner** zeigt die Bibliothek, wie sie ist, Ordner für Ordner.
 Neue Fotos in der Bibliothek erscheinen nach kurzer Zeit von selbst. **Nach neuen Fotos suchen** im Menü (⋮) des Reiters Fotos sucht sofort.
 
 ## Alben
-Der Reiter **Alben** enthält alle Alben. **+** legt ein neues an, das noch leer ist.
+Der Reiter **Alben** enthält alle Alben. Die **Für alle** werden hier angelegt und geändert; **+** legt ein neues an, das noch leer ist. **Alben von** jemandem kommen aus der Bibliothek auf dem Computer dieser Person und werden dort geändert. Hier kannst du sie ansehen und auf dem Fernseher zeigen.
 - Die Schaltfläche mit dem Fernseher zeigt das Album auf dem Fernseher. Im Menü (⋮) steht auch **In zufälliger Reihenfolge zeigen**.
 - Die Schaltfläche daneben fügt Fotos hinzu: Öffne einen Ordner, tippe auf die Fotos und dann auf **Hinzufügen**, oder füge den ganzen Ordner hinzu.
 - **Sortieren** im Menü zeigt die Fotos als Liste. Ziehe sie am Griff, oder verschiebe ein Foto über sein Menü an den Anfang oder ans Ende.
@@ -67,7 +67,7 @@ Die App lädt kurz nach dem Fotografieren hoch, wenn der Player erreichbar ist. 
 - Videos werden nicht hochgeladen.
 
 ## Von einem Computer
-**prmp Fotos** ist ein Programm für Computer mit Linux und der Arbeitsumgebung KDE. Es hat dieselbe Fotobibliothek und dieselben Alben wie diese App. Außerdem kopiert es Fotos von der Speicherkarte einer Kamera in die Bibliothek und lässt dabei die weg, die schon dort sind. Das Programm gehört zu jeder Version von prmp. Beschrieben ist es auf **github.com/hofheinz/prmp** im Dokument **docs/DESKTOP.md** (auf Englisch).
+**prmp Fotos** ist ein Programm für Computer mit Linux und der Arbeitsumgebung KDE. Damit haben alle ihre Fotos auf dem eigenen Computer, und der Player bekommt eine Kopie: siehe [Woher Fotos kommen](photo-libraries).
 
 ## Welche Dateien
 JPEG, PNG, WebP, HEIC und AVIF. HEIC ist das Format, in dem viele Smartphones Fotos speichern. HEIC und AVIF liest der Player mit ffmpeg. Rohdaten von Kameras und Videos werden nicht gezeigt.

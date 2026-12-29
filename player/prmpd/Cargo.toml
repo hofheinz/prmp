@@ -18,6 +18,7 @@ prmp-teletext.workspace = true
 prmp-dvb.workspace = true
 prmp-info.workspace = true
 prmp-photos.workspace = true
+prmp-serve = { workspace = true, features = ["music"] }
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

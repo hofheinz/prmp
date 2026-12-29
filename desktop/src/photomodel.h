@@ -11,8 +11,8 @@ class PhotoModel : public QAbstractListModel
     Q_OBJECT
 
 public:
-    /// Photos being dragged: where they are from (`album`, its `version` and
-    /// their `rows`) and which (`files`), as JSON.
+    /// Photos being dragged: whose they are (`own`), where they are from
+    /// (`album`, its `version` and their `rows`) and which (`files`), as JSON.
     static constexpr auto Mime = QLatin1StringView("application/x-prmp-photos");
 
     using QAbstractListModel::QAbstractListModel;
@@ -65,6 +65,8 @@ Q_SIGNALS:
     void moved(const QList<int> &photos, int to);
     /// Photos from elsewhere were dropped into the album.
     void dropped(const QStringList &files, int to);
+    /// Photos and folders were dropped on a folder: they move into it.
+    void movedInto(const QString &folder, const QStringList &files, const QStringList &folders);
 
 private:
     Place m_place;

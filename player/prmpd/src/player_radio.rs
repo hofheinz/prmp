@@ -676,7 +676,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn stream_through_mpv_into_the_engine() {
         let (Some(mpv_program), Some(ffmpeg)) =
-            (crate::recordings::find_program("mpv"), crate::recordings::find_program("ffmpeg"))
+            (crate::system::find_program("mpv"), crate::system::find_program("ffmpeg"))
         else {
             eprintln!("skipped: needs mpv and ffmpeg");
             return;
