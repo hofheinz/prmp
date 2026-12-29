@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include <QDialog>
+#include <KPageDialog>
 
 class Own;
 class Player;
 
-class SettingsDialog : public QDialog
+class SettingsDialog : public KPageDialog
 {
     Q_OBJECT
 
@@ -17,7 +17,6 @@ public:
 Q_SIGNALS:
     void pairWanted();
     void setUpWanted();
-    void failed(const QString &why);
 
 private:
     Player *m_player;

@@ -87,6 +87,8 @@ const MIGRATIONS: &[&str] = &[
     // v4 and v5: photos the apps uploaded.
     crate::photos::UPLOADS[0],
     crate::photos::UPLOADS[1],
+    // v6: photos whose file was changed.
+    crate::photos::UPLOADS[2],
 ];
 
 /// What a paired device may do (`admin`, `control` in JSON and in the

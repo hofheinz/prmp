@@ -163,7 +163,8 @@ public:
     // `then` is called unless `who` is gone by then.
 
     void get(const QString &path, const Query &query, QObject *who, Then then);
-    void post(const QString &path, const QJsonObject &body, QObject *who, Then then);
+    /// `minutes`: so long it may take.
+    void post(const QString &path, const QJsonObject &body, QObject *who, Then then, int minutes = 1);
     /// `version`: of the album that is changed.
     void put(const QString &path, const QJsonObject &body, QObject *who, Then then, qint64 version = -1);
     void remove(const QString &path, QObject *who, Then then, qint64 version = -1);

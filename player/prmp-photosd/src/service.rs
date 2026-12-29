@@ -2,6 +2,7 @@
 //! copying the library to the player ([`crate::copier`]).
 
 use crate::copier::Copier;
+use crate::edit::Edits;
 use crate::home::{Home, Settings};
 use crate::receive::Receiver;
 use prmp_serve::db::{Db, VALUES};
@@ -21,6 +22,8 @@ pub struct Service {
     /// An object for each change, for the clients.
     pub events: broadcast::Sender<Value>,
     pub copier: Copier,
+    /// The last changes of photos' files.
+    pub edits: Edits,
     /// Where phones in the network send photos to, if it is open.
     pub receiver: Receiver,
     /// The library is another one now: the service begins anew.
@@ -50,6 +53,7 @@ impl Service {
         Ok(Arc::new(Service {
             photos: photos.transpose()?.map(Arc::new),
             copier: Copier::new(&home, &db),
+            edits: Edits::default(),
             receiver: Receiver::default(),
             settings: Mutex::new(settings),
             home,

@@ -126,6 +126,29 @@ void setTileSize(int size)
     section("View").writeEntry("TileSize", size);
 }
 
+bool editInAlbums()
+{
+    return section("Editing").readEntry("InAlbums", true);
+}
+
+void setEditInAlbums(bool on)
+{
+    section("Editing").writeEntry("InAlbums", on);
+    write();
+}
+
+std::optional<bool> editInFolders()
+{
+    const auto g = section("Editing");
+    return g.hasKey("InFolders") ? std::optional(g.readEntry("InFolders", false)) : std::nullopt;
+}
+
+void setEditInFolders(bool on)
+{
+    section("Editing").writeEntry("InFolders", on);
+    write();
+}
+
 bool copyOthers()
 {
     return section("Copy").readEntry("FilmsAndRawFiles", true);

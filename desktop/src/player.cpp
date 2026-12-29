@@ -96,6 +96,9 @@ QString Answer::text() const
     if (side == Side::Own && error == u"disk_full") {
         return i18nc("@info", "The disk with your photo library is full.");
     }
+    if (error == u"cannot_undo") {
+        return i18nc("@info", "This cannot be undone here any more. If a part of a photo was cut off, the file as it was is in the trash.");
+    }
     if (error == u"library_album") {
         return i18nc("@info", "This album belongs to someone’s own library. Only their own devices can change it.");
     }
@@ -274,9 +277,11 @@ void Player::get(const QString &path, const Query &query, QObject *who, Then the
     call("GET", request(path, query), {}, who, std::move(then));
 }
 
-void Player::post(const QString &path, const QJsonObject &body, QObject *who, Then then)
+void Player::post(const QString &path, const QJsonObject &body, QObject *who, Then then, int minutes)
 {
-    call("POST", request(path), QJsonDocument(body).toJson(QJsonDocument::Compact), who, std::move(then));
+    auto r = request(path);
+    r.setTransferTimeout(minutes * Patience);
+    call("POST", r, QJsonDocument(body).toJson(QJsonDocument::Compact), who, std::move(then));
 }
 
 namespace

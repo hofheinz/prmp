@@ -1,8 +1,7 @@
 //! Photos: the library, its albums, and the pictures themselves.
 //!
 //! - The **library** ([`library`]) is a folder with photos in subfolders.
-//!   It is only ever read: what is in it is up to whoever copies photos
-//!   there and works on them.
+//!   What is in it is up to whoever copies photos there and works on them.
 //! - An **album** ([`album`]) is a list of photos of the library, with a
 //!   place, a rotation, a crop and a caption for each: a small text file
 //!   (TOML, `docs/PHOTO-ALBUMS.md`) outside the library, which other
@@ -11,15 +10,19 @@
 //! - [`picture`] turns a file into the pixels to show: upright, cropped and
 //!   as large as asked for. HEIC and AVIF files are read by the program
 //!   `ffmpeg`.
+//! - [`change`] turns or crops the file itself, for whoever wants a photo to be
+//!   so everywhere.
 //!
 //! All calls block.
 
 #![warn(missing_docs)]
 
 pub mod album;
+pub mod change;
 mod exif;
 mod head;
 mod heif;
+mod jpeg;
 pub mod library;
 pub mod picture;
 

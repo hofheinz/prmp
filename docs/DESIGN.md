@@ -184,7 +184,7 @@ The workspace `player/`:
 | `prmp-info` | Information pages: reading the sources, and drawing (canvas, fonts, icons), which the TV guide and the photos use too |
 | `prmp-photos` | Photos: the library's index, album files, reading and turning pictures |
 | `prmp-serve` | Serving photos over the network, for prmpd and `prmp-photosd` alike: the photos' routes, scans, uploads, copies of libraries; databases, files and hashes for both |
-| `prmp-photosd` | On people's computers, not on the player: the service with their photo library, and its copy on the player (§8.23) |
+| `prmp-photosd` | On people's computers, not on the player: the service with their photo library, and its copy on the player (§8.23, §8.24) |
 
 ### 3.1 prmpd's modules
 
@@ -1669,12 +1669,12 @@ it knows neither network nor screen. The crate `prmp-serve` makes a service of i
 the same in prmpd and on people's computers (§8.23). `prmpd/src/photos.rs` adds what
 only the player has, `player_photos.rs` the slideshow.
 
-- **The library is never changed; an album is a playlist.** `[photos] path` is a
+- **The player never changes a photo; an album is a playlist.** `[photos] path` is a
   folder with folders in it, in any order the user likes; prmpd writes only into the
   two folders in it that are meant for that, uploads and copies. An album is a small
   text file apart from it, with the paths of its photos in their order and, for
   each, a caption, a turn and a crop. So a photo can be in many albums, each time
-  cut differently, and costs nothing; an original is never written again; other
+  cut differently, and costs nothing, and the original stays as it is; other
   programs may arrange the photos as they do now. The format is meant for other
   programs too, and has a document of its own:
   [`PHOTO-ALBUMS.md`](PHOTO-ALBUMS.md). The files are the only truth: prmpd
@@ -1774,6 +1774,14 @@ Frameworks 6, as Gwenview and Dolphin are made. Using it: [`DESKTOP.md`](DESKTOP
   other side refuses, and the program shows the album as it is now. **Undo** puts back
   what the last change took away: the program remembers the entries as they were, and
   sends them again on the condition that the album still is what the change made of it.
+- **Turning and cropping** are the same buttons and keys in an album and in a folder,
+  and mean two things: in an album, how this album shows the photo; in a folder of the
+  own library, the photo's file itself (§8.24). Each can be switched off in the settings.
+  The one for files explains itself before the first time, and that is when it is
+  switched on. In both, the page with the frame says in a line what the crop is for.
+- **Scrolling while something is dragged** (`DragScroll`): near an edge, the photos and
+  the sidebar scroll, the faster the nearer, up to about two heights a second. Qt does
+  this only within 16 pixels of the edge, and so slowly that nobody notices.
 - **Copying from a card** (`ImportDialog`, `CopyJob`): the program reads size,
   beginning and date of every photo on it, asks the library which it knows, and sends
   the chosen ones, three at a time, so that small files do not wait for each other's
@@ -1939,6 +1947,54 @@ its step. It says what to do and lets the user do it; it presses nothing itself.
 
 **Planned**: a phone on a USB cable as a place to copy from, like a memory card.
 
+### 8.24 Turning and cropping a photo for good
+
+A photo taken sideways, or with a finger in its corner, is to be put right once, not in
+every album. That changes the photo's file, so it happens only where the photos have
+their owner: on the computer, in the own library, at the user's request. The player and
+the app never do it; the copy follows as it does for any changed file.
+
+- **Who does it**: the laptop's service (`edit.rs`; `POST /library/change`), with the crate
+  `prmp-photos` (`change.rs`) for the files. It has what is needed for that: the readers
+  of all formats, the index, the albums.
+- **Turning loses nothing.** For JPEG, HEIC and AVIF only the note is changed that says which
+  way is up (`Orientation` in Exif, and in XMP if it is there; `irot`): every program heeds
+  it, and it takes a few milliseconds. PNG and WebP have no such note that all heed; they
+  are written anew without loss.
+- **Cropping writes the picture anew.** A JPEG is encoded with the tables of the file
+  itself, and from the edge of a block, so that the blocks are the old ones and come out as
+  they were but for rounding; it looks the same and has the size it should. HEIC
+  and AVIF are decoded by ffmpeg and encoded by `heif-enc` (libheif) in high quality,
+  with the depth and colours of the old file. Exif (time, place, camera) and the colour
+  profile stay, in a JPEG also XMP and IPTC. Small pictures within the file go, as they
+  would show the old one, and so do depth maps, brightness maps for HDR and films inside
+  a photo.
+- **The old file goes to the trash** of the desktop whenever something is lost, so also
+  another program can bring it back. A turned photo needs no copy: turned back, it is the
+  same photo.
+- **Carefully**: the new file is made beside the old one, read again and measured, and only
+  then takes its name, if the old one is still the one that was read. It keeps the old
+  one's permissions, the tags and stars that KDE notes beside a file, and its time of
+  change but for five seconds: for a photo that does not say when it was taken, that time
+  is all there is, and five seconds are enough for the index and the copy to notice.
+  Photos in folders or files without the right to write, and animated pictures, stay as
+  they are, and prmp Photos says how many and why.
+- **Undo** (`POST /library/undo`) brings back content and time of the files, from the trash or by
+  turning back, if nobody has changed them since, and the albums as they were. The
+  service remembers the last 50 changes while it runs.
+- **Albums follow** (`Albums::follow`). An album that has turned the photo for itself goes
+  on showing it that way up, as it was turned for a reason; one that has not shows it
+  turned as the file is now. A crop of its own is worked out anew to show the same part,
+  as far as the photo still has it, and else goes. The entry gets the size and
+  fingerprint of the new file. Without this each such photo would be marked as changed
+  (§8.21).
+- **A changed photo is no new one.** What came in, and is known so that it does not come
+  again from the card or the phone, is noted by fingerprint; the service notes beside it
+  what the file has become (`became` in `state.db`), so *New* still has it.
+- **Two ways, two switches** (*Turning and Cropping* in the settings). For files, prmp Photos
+  asks before the first time and explains the difference; only then is it on. Who wants
+  their files left alone switches it off, and the buttons are grey in folders.
+
 ## 9. Versions
 
 - Player, app and desktop program share one version, `version` in
@@ -1969,7 +2025,7 @@ no tab and no settings for it.
 | Online videos | `[online_video]` | `online.rs`, `mediathek.rs`, `player_online.rs` | `online` | §8.12 | `online` | Online videos |
 | Web pages | `[web]` | `web.rs`, `player_web.rs` | `web` | §8.13 | `web` | Web pages on the TV |
 | Information pages | `[info_pages]`, `[downloads]` | `info.rs`, `player_info.rs`; `prmp-info` | `pages` | §8.14 | `info-pages` | Information pages |
-| Photos | `[photos]` | `photos.rs`, `player_photos.rs`; `prmp-photos`, `prmp-serve`; `prmp-photosd` | `photos`; `desktop/` | §8.21–§8.23 | `photos`, `photo-libraries` | Photos; DESKTOP.md |
+| Photos | `[photos]` | `photos.rs`, `player_photos.rs`; `prmp-photos`, `prmp-serve`; `prmp-photosd` | `photos`; `desktop/` | §8.21–§8.24 | `photos`, `photo-libraries` | Photos; DESKTOP.md |
 | TV power, CEC, volume | `[cec]`, `[display]`, `[audio]` | `power.rs`, `player_tvpower.rs`, `player_volume.rs`; `prmp-cec`, `prmp-display` | `settings` | §2.2, §2.3, §8.15 | `settings`, `troubleshooting` | Switching the TV off and on, Other TVs |
 | Remote controls | `[input]`, `[cec]` | `input.rs`, `keys.rs`, `actions.rs`, `player_keys.rs`, `player_remote.rs`; `prmp-bluetooth` | `settings` | §8.16 | `remote-keys` | A remote control of the player's own |
 | Lights, Zigbee | `[lights]` | `lights.rs`, `lights/`; `prmp-lights`, `prmp-zigbee` | `lights`, `widget` | §8.17–§8.19 | `lights`, `lights-…` | Lights |
@@ -1998,6 +2054,7 @@ hears it:
 - Photo libraries on computers (§8.23): how long the first copy of a real collection
   takes over Wi-Fi, a laptop that sleeps in the middle of it, and whether "more than
   a tenth" is the right measure for asking before files go from the copy.
+- Photos turned and cropped for good (§8.24), with files from many phones and cameras.
 - The ordinary sound before the audio description on every channel (§8.7).
   (HISTORY 0.8.26)
 

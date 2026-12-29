@@ -9,7 +9,7 @@ describes the file, for other programs that want to read or write one.
   with names that end in `.toml`. The name without that ending identifies
   the album.
 - The photos themselves stay where they are. An album never changes them,
-  and prmp never writes to the library's folders, except for the one that
+  and the player never writes to the library's folders, except for the one that
   phones upload to and the one with the copies of people's own libraries.
 - Such a library, on somebody's computer or as a copy on the player, has its
   albums in its folder `Albums`. Their paths are within that library; only

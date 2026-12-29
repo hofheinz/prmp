@@ -7,6 +7,7 @@
 #include <QListView>
 #include <QStyledItemDelegate>
 
+class DragScroll;
 class Thumbs;
 
 /// Draws a picture whole and as large as fits into `r`, or a place for it.
@@ -43,6 +44,9 @@ Q_SIGNALS:
 
 protected:
     void startDrag(Qt::DropActions actions) override;
+    void dragMoveEvent(QDragMoveEvent *e) override;
+    void dragLeaveEvent(QDragLeaveEvent *e) override;
+    void dropEvent(QDropEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;
     void paintEvent(QPaintEvent *e) override;
     void wheelEvent(QWheelEvent *e) override;
@@ -53,6 +57,7 @@ private:
 
     PhotoModel *m_model;
     Thumbs *m_thumbs;
+    DragScroll *m_dragScroll;
     int m_size = 170;
     QString m_emptyTitle;
     QString m_emptyText;

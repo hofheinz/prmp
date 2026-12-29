@@ -380,3 +380,85 @@ async fn a_new_computer_and_another_player() {
     new.change(|s| s.player.as_mut().unwrap().port = 1).unwrap();
     assert!(matches!(new.round().await, Err(Trouble::Away(_))));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photo_changed_for_good() {
+    use prmp_photos::album::{Album, Entry};
+    use prmp_photos::picture::View;
+    use prmp_serve::photos::About;
+
+    let d = tempfile::tempdir().unwrap();
+    let p = player(d.path()).await;
+    let (s, lib) = computer(&d.path().join("laptop"), &p.pairing);
+    let ph = s.photos.clone().unwrap();
+    std::fs::write(lib.join("own.jpg"), jpeg(300, 200)).unwrap();
+    // From a phone, which the player knows, and a photo that was here before.
+    let sent = |ph: &Photos, data: &[u8]| {
+        let mut u = ph.upload(None).unwrap();
+        u.write(data).unwrap();
+        let sha256 = u.sha256();
+        let about = About { name: "a.jpg".into(), taken: Some("2026-07-12T12:39:10".into()), ..About::default() };
+        ph.place(u, &sha256, "Phone", &about).unwrap()
+    };
+    settle(&s).await;
+    assert!(sent(&p.photos, &jpeg(200, 100)).stored);
+    p.photos.copies().unwrap().give("Phone", Some("anna")).unwrap();
+    settle(&s).await;
+    let a = "2026/2026-07/a.jpg";
+    let there = |f: &str| p.dir.join("Libraries/anna").join(f);
+    let size = |ph: &Photos, f: &str| ph.all().get(f).map(|p| (p.width, p.height));
+    let new = |ph: &Photos| ph.new_ones().unwrap().into_iter().map(|(p, _)| p.file).collect::<Vec<_>>();
+    assert_eq!((new(&ph), new(&p.photos)), (vec![a.to_string()], vec![format!("Libraries/anna/{a}")]));
+    let entry = |f: &str, rotate| Entry { rotate, ..Entry::of(ph.all().get(f).unwrap()) };
+    let album = Album::new("Sea", None, vec![entry(a, 90), entry("own.jpg", 0)]);
+    std::fs::create_dir_all(lib.join("Albums")).unwrap();
+    std::fs::write(lib.join("Albums/Sea.toml"), album.text()).unwrap();
+    let views = || {
+        let a = ph.album("Sea").unwrap().album;
+        a.photos.iter().map(|e| (e.rotate, e.crop)).collect::<Vec<_>>()
+    };
+
+    // Turned: here, there, and in the album.
+    let both = [a.to_string(), "own.jpg".into(), "none.jpg".into()];
+    let turn = |rotate| View { rotate, crop: None };
+    let first = s.change_photos(&both, turn(90)).unwrap();
+    assert_eq!((first.changed, first.kept, first.failed.len()), (2, false, 1));
+    assert_eq!((size(&ph, a), size(&ph, "own.jpg"), views()), (Some((100, 200)), Some((200, 300)), vec![(0, None); 2]));
+    assert_eq!(settle(&s).await.problems, []);
+    assert_eq!(std::fs::read(there(a)).unwrap(), std::fs::read(lib.join(a)).unwrap());
+    assert_eq!(size(&p.photos, &format!("Libraries/anna/{a}")), Some((100, 200)));
+    // It is the same new photo, and none that could come again.
+    assert_eq!((new(&ph), new(&p.photos)), (vec![a.to_string()], vec![format!("Libraries/anna/{a}")]));
+    assert!(!sent(&p.photos, &jpeg(200, 100)).stored);
+    assert!(!sent(&ph, &jpeg(300, 200)).stored);
+
+    // A part of it: the file as it was is in the trash.
+    let crop = View { rotate: 0, crop: Some([0.0, 0.5, 1.0, 1.0]) };
+    let cut = s.change_photos(&both[..1], crop).unwrap();
+    assert_eq!((cut.changed, cut.kept, size(&ph, a)), (1, true, Some((100, 100))));
+    let trash = |n| std::fs::read_dir(s.home.trash.join(n)).unwrap().count();
+    assert_eq!((trash("files"), trash("info")), (1, 1));
+    settle(&s).await;
+    assert_eq!((new(&ph), new(&p.photos)), (vec![a.to_string()], vec![format!("Libraries/anna/{a}")]));
+
+    // Back, step by step.
+    let back = s.undo_change(cut.undo.unwrap()).unwrap();
+    assert_eq!((back.changed, size(&ph, a), trash("files"), trash("info")), (1, Some((100, 200)), 0, 0));
+    let back = s.undo_change(first.undo.unwrap()).unwrap();
+    assert_eq!((back.changed, back.failed.len(), size(&ph, a)), (2, 0, Some((200, 100))));
+    assert_eq!(views(), [(90, None), (0, None)]);
+    assert!(s.undo_change(first.undo.unwrap()).is_err());
+    settle(&s).await;
+    assert_eq!(std::fs::read(there("own.jpg")).unwrap(), std::fs::read(lib.join("own.jpg")).unwrap());
+    assert_eq!((new(&ph), new(&p.photos)), (vec![a.to_string()], vec![format!("Libraries/anna/{a}")]));
+
+    // Changed by another program since: that stays.
+    let again = s.change_photos(&both[1..2], turn(180)).unwrap();
+    std::fs::write(lib.join("own.jpg"), jpeg(40, 30)).unwrap();
+    let back = s.undo_change(again.undo.unwrap()).unwrap();
+    assert_eq!((back.changed, back.failed.len()), (0, 1));
+    assert_eq!(std::fs::read(lib.join("own.jpg")).unwrap(), jpeg(40, 30));
+    for (files, view) in [(&both[..1], View::default()), (&both[..1], turn(45)), (&[][..], turn(90))] {
+        assert!(s.change_photos(files, view).is_err());
+    }
+}

@@ -6,13 +6,13 @@
 //! `ffmpeg`, which hands the pixels over a pipe.
 
 use crate::head::{self, Kind};
-use crate::heif::{self, Colours};
+use crate::heif::{self, Colours, Heif};
 use crate::{Result, bad};
 use fast_image_resize as fir;
 use image::ImageDecoder;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -94,7 +94,7 @@ impl Fit {
 /// One of the eight ways to lay a picture: turned clockwise by so many
 /// quarters, after it was mirrored (left to right) if `mirrored`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Turn {
+pub(crate) struct Turn {
     mirrored: bool,
     quarters: u8,
 }
@@ -102,7 +102,7 @@ struct Turn {
 impl Turn {
     /// What makes a picture upright, by its Exif orientation, and then
     /// turns it clockwise by `rotate` degrees.
-    fn of(orientation: Option<u8>, rotate: u16) -> Turn {
+    pub fn of(orientation: Option<u8>, rotate: u16) -> Turn {
         let (mirrored, quarters) = match orientation {
             Some(2) => (true, 0),
             Some(3) => (false, 2),
@@ -116,19 +116,40 @@ impl Turn {
         Turn { mirrored, quarters: (quarters + (rotate / 90) as u8) % 4 }
     }
 
+    /// The Exif orientation that means this.
+    pub fn orientation(self) -> u8 {
+        (1..=8).find(|o| Turn::of(Some(*o), 0) == self).expect("each of the eight ways has its number")
+    }
+
+    /// The same, turned on clockwise by `rotate` degrees.
+    pub fn further(self, rotate: u16) -> Turn {
+        Turn { quarters: (self.quarters + (rotate / 90) as u8) % 4, ..self }
+    }
+
     /// Width and height change places.
     fn swaps(self) -> bool {
         self.quarters % 2 == 1
     }
 
     /// Where the part `c` of the turned picture is in the stored one.
-    fn back(self, c: [f32; 4]) -> [f32; 4] {
+    pub fn back(self, c: [f32; 4]) -> [f32; 4] {
         let [mut l, mut t, mut r, mut b] = c;
         for _ in 0..self.quarters {
             // One quarter anticlockwise.
             (l, t, r, b) = (t, 1.0 - r, b, 1.0 - l);
         }
         if self.mirrored { [1.0 - r, t, 1.0 - l, b] } else { [l, t, r, b] }
+    }
+
+    /// A picture of any kind, laid so.
+    pub fn lay(self, img: image::DynamicImage) -> image::DynamicImage {
+        let img = if self.mirrored { img.fliph() } else { img };
+        match self.quarters {
+            0 => img,
+            1 => img.rotate90(),
+            2 => img.rotate180(),
+            _ => img.rotate270(),
+        }
     }
 
     fn apply(self, p: Rgb) -> Rgb {
@@ -197,6 +218,26 @@ impl Reader {
     /// A HEIC or AVIF file, by ffmpeg: turned as the file says.
     fn heif(&self, path: &Path) -> Result<Stored> {
         let head = heif::read(&mut BufReader::new(File::open(path)?))?;
+        let (width, height, data) = self.by_ffmpeg(path, &head, false)?;
+        Ok(Stored { pixels: Rgb { width, height, data }, orientation: None, colours: head.colours })
+    }
+
+    /// The same with its own colours, as finely as the file has them.
+    pub(crate) fn heif_picture(&self, path: &Path, head: &Heif) -> Result<image::DynamicImage> {
+        let deep = head.bits > 8;
+        let (w, h, data) = self.by_ffmpeg(path, head, deep)?;
+        let img = if deep {
+            let data = data.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
+            image::ImageBuffer::from_raw(w, h, data).map(image::DynamicImage::ImageRgb16)
+        } else {
+            image::RgbImage::from_raw(w, h, data).map(image::DynamicImage::ImageRgb8)
+        };
+        Ok(img.expect("as many pixels as it says"))
+    }
+
+    /// Width, height and pixels of a HEIC or AVIF file; `deep`: two bytes for
+    /// each number, the higher first.
+    fn by_ffmpeg(&self, path: &Path, head: &Heif, deep: bool) -> Result<(u32, u32, Vec<u8>)> {
         let ffmpeg = self.ffmpeg.as_ref().ok_or_else(|| bad("HEIC and AVIF photos need the program ffmpeg"))?;
         let pixels = head.width as u64 * head.height as u64;
         if pixels > MAX_PIXELS {
@@ -204,56 +245,63 @@ impl Reader {
         }
         let mut file = std::ffi::OsString::from("file:");
         file.push(path);
-        let mut child = Command::new(ffmpeg)
-            .args(["-v", "error", "-nostdin", "-i"])
-            .arg(file)
-            .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "ppm", "pipe:1"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| bad(format!("{}: {e}", ffmpeg.display())))?;
-        // Its pixels and its complaints, read beside each other: it waits
-        // when either is full.
-        let read = |r: Option<Box<dyn Read + Send>>, most: u64| {
-            std::thread::spawn(move || {
-                let mut out = Vec::new();
-                let _ = r.map(|r| r.take(most).read_to_end(&mut out));
-                out
-            })
-        };
-        let out = read(child.stdout.take().map(|o| Box::new(o) as _), pixels * 3 + 4096);
-        let said = read(child.stderr.take().map(|o| Box::new(o) as _), 4096);
-        let began = Instant::now();
-        let ended = loop {
-            match child.try_wait()? {
-                Some(s) => break Some(s),
-                None if began.elapsed() > PATIENCE => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-                None => std::thread::sleep(Duration::from_millis(10)),
-            }
-        };
-        let (out, said) = (out.join().unwrap_or_default(), said.join().unwrap_or_default());
-        match ended {
-            None => Err(bad("ffmpeg took too long to read the picture")),
-            Some(s) if !s.success() => {
-                let said = String::from_utf8_lossy(&said);
-                Err(bad(format!("ffmpeg: {}", said.lines().last().unwrap_or("it failed").trim())))
-            }
-            Some(_) => {
-                let pixels = ppm(out).ok_or_else(|| bad("ffmpeg gave no picture"))?;
-                Ok(Stored { pixels, orientation: None, colours: head.colours })
-            }
-        }
+        let mut c = Command::new(ffmpeg);
+        c.args(["-v", "error", "-nostdin", "-i"]).arg(file);
+        c.args(["-frames:v", "1", "-pix_fmt", if deep { "rgb48be" } else { "rgb24" }]);
+        c.args(["-f", "image2pipe", "-c:v", "ppm", "pipe:1"]);
+        let out = run(c, pixels * if deep { 6 } else { 3 } + 4096, PATIENCE)?;
+        ppm(out, deep).ok_or_else(|| bad("ffmpeg gave no picture"))
     }
 }
 
-/// The picture in a PPM file: `P6`, width, height and 255, each followed by
-/// white space, then the pixels.
-fn ppm(mut data: Vec<u8>) -> Option<Rgb> {
+/// Run a program and give back what it writes: `most` bytes at most, and only
+/// if it is done in time and says that all went well.
+pub(crate) fn run(mut c: Command, most: u64, patience: Duration) -> Result<Vec<u8>> {
+    let program = Path::new(c.get_program()).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mut child = c
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| bad(format!("{program}: {e}")))?;
+    // Its output and its complaints, read beside each other: it waits when
+    // either is full.
+    let read = |r: Option<Box<dyn Read + Send>>, most: u64| {
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            let _ = r.map(|r| r.take(most).read_to_end(&mut out));
+            out
+        })
+    };
+    let out = read(child.stdout.take().map(|o| Box::new(o) as _), most);
+    let said = read(child.stderr.take().map(|o| Box::new(o) as _), 4096);
+    let began = Instant::now();
+    let ended = loop {
+        match child.try_wait()? {
+            Some(s) => break Some(s),
+            None if began.elapsed() > patience => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+    };
+    let (out, said) = (out.join().unwrap_or_default(), said.join().unwrap_or_default());
+    match ended {
+        None => Err(bad(format!("{program} took too long"))),
+        Some(s) if !s.success() => {
+            let said = String::from_utf8_lossy(&said);
+            Err(bad(format!("{program}: {}", said.lines().last().unwrap_or("it failed").trim())))
+        }
+        Some(_) => Ok(out),
+    }
+}
+
+/// Width, height and pixels of a PPM file: `P6`, width, height and the largest
+/// number, each followed by white space, then the pixels. `deep`: with two
+/// bytes for each number.
+fn ppm(mut data: Vec<u8>, deep: bool) -> Option<(u32, u32, Vec<u8>)> {
     let mut at = 0;
     let mut word = || {
         let rest = data.get(at..)?;
@@ -265,26 +313,40 @@ fn ppm(mut data: Vec<u8>) -> Option<Rgb> {
         return None;
     }
     let (width, height): (u32, u32) = (word()?.parse().ok()?, word()?.parse().ok()?);
-    if word()? != "255" {
+    if word()? != if deep { "65535" } else { "255" } {
         return None;
     }
-    let len = (width as usize).checked_mul(height as usize)?.checked_mul(3)?;
+    let len = (width as usize).checked_mul(height as usize)?.checked_mul(if deep { 6 } else { 3 })?;
     data.drain(..at);
     data.truncate(len);
-    (len > 0 && data.len() == len).then_some(Rgb { width, height, data })
+    (len > 0 && data.len() == len).then_some((width, height, data))
 }
 
-/// A JPEG, PNG or WebP file.
-fn common(path: &Path) -> Result<Stored> {
-    let mut r = image::ImageReader::open(path)?.with_guessed_format()?;
+/// Opens a JPEG, PNG or WebP picture, unless it is too large.
+pub(crate) fn decoder<'a, R: BufRead + Seek + 'a>(r: R) -> Result<impl ImageDecoder + 'a> {
+    let mut r = image::ImageReader::new(r).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_PIXELS * 4);
     r.limits(limits);
-    let mut d = r.into_decoder().map_err(bad)?;
+    let d = r.into_decoder().map_err(bad)?;
     let (w, h) = d.dimensions();
     if w as u64 * h as u64 > MAX_PIXELS {
         return Err(bad("the picture is too large"));
     }
+    Ok(d)
+}
+
+/// The part `c` (edges from 0 to 1) of `w` × `h` pixels: left, top, width and
+/// height.
+pub(crate) fn area(c: [f32; 4], w: u32, h: u32) -> (u32, u32, u32, u32) {
+    let (cw, ch) = View { rotate: 0, crop: Some(c) }.size(w, h);
+    let from = |all: u32, at: f32, size: u32| ((all as f32 * at).round() as u32).min(all - size);
+    (from(w, c[0], cw), from(h, c[1], ch), cw, ch)
+}
+
+/// A JPEG, PNG or WebP file.
+fn common(path: &Path) -> Result<Stored> {
+    let mut d = decoder(BufReader::new(File::open(path)?))?;
     let orientation = d.exif_metadata().ok().flatten().and_then(|e| crate::exif::read(&e).orientation);
     let colours = d.icc_profile().ok().flatten().map(Colours::Icc).unwrap_or_default();
     let img = image::DynamicImage::from_decoder(d).map_err(bad)?;
@@ -502,7 +564,11 @@ mod tests {
         std::fs::write(&f, heif::sample(400, 300, 0, &Colours::Srgb, b"")).unwrap();
         let e = Reader::default().read(&f, &View::default(), Fit::Within(9, 9)).err().unwrap();
         assert!(e.to_string().contains("need the program ffmpeg"), "{e}");
-        assert!(ppm(b"P6\n2 1\n255\n123456".to_vec()).is_some_and(|p| p.data == b"123456"));
-        assert!(ppm(b"P6\n2 1\n255\n12345".to_vec()).is_none() && ppm(b"P6 9".to_vec()).is_none());
+        assert!(ppm(b"P6\n2 1\n255\n123456".to_vec(), false).is_some_and(|p| p == (2, 1, b"123456".to_vec())));
+        assert!(
+            ppm(b"P6\n1 1\n65535\n123456".to_vec(), true).is_some()
+                && ppm(b"P6\n1 1\n65535\n123456".to_vec(), false).is_none()
+        );
+        assert!(ppm(b"P6\n2 1\n255\n12345".to_vec(), false).is_none() && ppm(b"P6 9".to_vec(), false).is_none());
     }
 }

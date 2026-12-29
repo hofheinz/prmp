@@ -7,12 +7,14 @@
 //! keeps a copy of it on the player ([`copier`], [`plan`], [`remote`]).
 
 mod copier;
+mod edit;
 mod home;
 mod plan;
 mod receive;
 mod remote;
 mod server;
 mod service;
+mod trash;
 
 use home::Home;
 use prmp_serve::watch;

@@ -23,7 +23,7 @@ pub mod copies;
 use crate::db::Db;
 use crate::system;
 use copies::Copies;
-use prmp_photos::album::{Album, Albums, Elsewhere, Merged, State, Stored};
+use prmp_photos::album::{Album, Albums, Elsewhere, Merged, Renewed, State, Stored};
 use prmp_photos::library::{Found, Library, Order, Photo, Photos as All};
 use prmp_photos::picture::{Fit, Reader, Rgb, View};
 use prmp_photos::{Error, Result};
@@ -61,11 +61,14 @@ const KEEP_FREE: u64 = 1_000_000_000;
 /// The steps that make the table of the files that were uploaded, by the
 /// SHA-256 of the file and by the fingerprint the library knows photos by
 /// (NULL: from before 1.2.0), so that none comes twice, also after it was
-/// moved or deleted.
-pub const UPLOADS: [&str; 2] = [
+/// moved or deleted. `became`: the fingerprint of what it is now, if the file
+/// was changed for good. (A photo that never came, but was changed, is there,
+/// too: from its phone it is not to come again.)
+pub const UPLOADS: [&str; 3] = [
     "CREATE TABLE photo_uploads(sha256 TEXT PRIMARY KEY, file TEXT NOT NULL, added INTEGER NOT NULL) WITHOUT ROWID;",
     "ALTER TABLE photo_uploads ADD COLUMN fingerprint TEXT;
      CREATE INDEX photo_uploads_print ON photo_uploads(fingerprint);",
+    "ALTER TABLE photo_uploads ADD COLUMN became TEXT;",
 ];
 
 /// So long is waited for a scan at most.
@@ -893,6 +896,36 @@ impl Photos {
         Ok(out)
     }
 
+    /// The file of a photo is another version of it now: look at it again. It
+    /// stays the photo it was, a new one also if it was one. `sha256`: that of
+    /// the file before, if it could come here once more.
+    pub fn renew(&self, was: &Photo, sha256: Option<&str>) -> Result<Photo> {
+        let now = self.lib.add(&was.file)?;
+        let conn = self.db.conn();
+        let known = conn.execute(
+            "UPDATE photo_uploads SET became = ?2 WHERE coalesce(became, fingerprint) = ?1",
+            [&was.fingerprint, &now.fingerprint],
+        )?;
+        if let Some(sha256) = sha256.filter(|_| known == 0) {
+            conn.execute(
+                "INSERT OR REPLACE INTO photo_uploads(sha256, file, added, fingerprint, became)
+                 VALUES(?1, ?2, 0, ?3, ?4)",
+                [sha256, &was.file, &was.fingerprint, &now.fingerprint],
+            )?;
+        }
+        Ok(now)
+    }
+
+    /// Photos' files were changed for good: see [`Albums::follow`].
+    pub fn follow(&self, before: &All, all: &[Renewed]) -> Vec<(Stored, Stored)> {
+        self.albums.follow(before, all)
+    }
+
+    /// What reads its pictures.
+    pub fn reader(&self) -> &Reader {
+        &self.reader
+    }
+
     /// Whether this very file is still at its place: by now there may be
     /// another with its name.
     fn is_there(&self, file: &str, fingerprint: &str) -> bool {
@@ -900,10 +933,12 @@ impl Photos {
         there.as_deref() == Some(fingerprint)
     }
 
-    /// Where the file with this SHA-256 was put when it was uploaded.
-    fn uploaded(&self, sha256: &str) -> Result<Option<String>> {
+    /// Where the file with this SHA-256 was put when it was uploaded, and the
+    /// fingerprint it has now, if that is another one.
+    fn uploaded(&self, sha256: &str) -> Result<Option<(String, Option<String>)>> {
         let conn = self.db.conn();
-        Ok(conn.query_row("SELECT file FROM photo_uploads WHERE sha256 = ?1", [sha256], |r| r.get(0)).optional()?)
+        let mut q = conn.prepare_cached("SELECT file, became FROM photo_uploads WHERE sha256 = ?1")?;
+        Ok(q.query_row([sha256], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
     }
 
     /// The photo in the library that is this very file, however it came
@@ -961,8 +996,8 @@ impl Photos {
         u.check(sha256)?;
         let _one = self.storing.lock().unwrap();
         let fingerprint = prmp_photos::library::fingerprint_of(&u.path)?;
-        if let Some(file) = self.uploaded(sha256)?
-            && (!about.again || self.is_there(&file, &fingerprint))
+        if let Some((file, became)) = self.uploaded(sha256)?
+            && (!about.again || self.is_there(&file, became.as_ref().unwrap_or(&fingerprint)))
         {
             return Ok(Uploaded { file, stored: false });
         }
@@ -1031,7 +1066,8 @@ impl Photos {
         let all = self.all();
         let conn = self.db.conn();
         let mut q = conn.prepare_cached(
-            "SELECT file, fingerprint, added FROM photo_uploads WHERE added > ?1 ORDER BY added DESC",
+            "SELECT file, coalesce(became, fingerprint), added FROM photo_uploads WHERE added > ?1
+             ORDER BY added DESC",
         )?;
         let rows = q.query_map([system::now() - NEW_DAYS * 86_400], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?))

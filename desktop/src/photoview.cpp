@@ -1,5 +1,6 @@
 #include "photoview.h"
 
+#include "dragscroll.h"
 #include "thumbs.h"
 
 #include <KLocalizedString>
@@ -150,6 +151,7 @@ PhotoView::PhotoView(PhotoModel *model, Thumbs *thumbs, QWidget *parent)
     : QListView(parent)
     , m_model(model)
     , m_thumbs(thumbs)
+    , m_dragScroll(new DragScroll(this, 64, 1.8))
 {
     // As a list that goes on in the next line, photos can be dropped between
     // others; as "icons" they could not.
@@ -318,4 +320,25 @@ void PhotoView::startDrag(Qt::DropActions actions)
     drag->setPixmap(image);
     drag->setHotSpot({-8, -8});
     drag->exec(actions, defaultDropAction());
+}
+
+void PhotoView::dragMoveEvent(QDragMoveEvent *e)
+{
+    // (Qt's own scrolling would be in the way.)
+    setAutoScroll(false);
+    QListView::dragMoveEvent(e);
+    setAutoScroll(true);
+    m_dragScroll->over(e);
+}
+
+void PhotoView::dragLeaveEvent(QDragLeaveEvent *e)
+{
+    m_dragScroll->stop();
+    QListView::dragLeaveEvent(e);
+}
+
+void PhotoView::dropEvent(QDropEvent *e)
+{
+    m_dragScroll->stop();
+    QListView::dropEvent(e);
 }

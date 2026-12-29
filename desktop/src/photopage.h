@@ -1,4 +1,4 @@
-// One photo, large; in an album also to turn, crop and caption it.
+// One photo, large; also to turn and crop it, and in an album to caption it.
 
 #pragma once
 
@@ -60,6 +60,16 @@ private:
     Crop m_before;
 };
 
+/// What becomes of changes to a photo.
+enum class Changes {
+    /// It cannot be changed.
+    None,
+    /// They are the album's.
+    InAlbum,
+    /// They are for good: its file is changed.
+    InFile,
+};
+
 class PhotoPage : public QWidget
 {
     Q_OBJECT
@@ -67,8 +77,8 @@ class PhotoPage : public QWidget
 public:
     PhotoPage(Thumbs *thumbs, QWidget *parent);
 
-    /// Show a photo, the `n`th of `count`; `inAlbum`: it can be changed.
-    void show(const Photo &photo, int n, int count, bool inAlbum);
+    /// Show a photo, the `n`th of `count`.
+    void show(const Photo &photo, int n, int count, Changes changes);
     bool cropping() const
     {
         return m_rotate.has_value();
@@ -103,7 +113,7 @@ private:
     QToolButton *m_back;
     QToolButton *m_next;
     Photo m_photo;
-    bool m_inAlbum = false;
+    Changes m_changes = Changes::None;
     /// While cropping: how it is turned.
     std::optional<int> m_rotate;
     /// The frame as it was last drawn, and how the photo was turned then:

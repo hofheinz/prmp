@@ -9,6 +9,7 @@
 #include <QTreeView>
 
 class Cards;
+class DragScroll;
 class Own;
 class Player;
 class Thumbs;
@@ -120,6 +121,7 @@ private:
     Own *m_own;
     Cards *m_cards;
     PlacesModel *m_model;
+    DragScroll *m_dragScroll;
     Part m_mine;
     QStandardItem *m_setUp;
     Part m_theirs;

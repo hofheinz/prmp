@@ -9,6 +9,7 @@
 //! [`crate::receive`].
 
 use crate::copier::{Order, Part};
+use crate::edit::Error;
 use crate::home::{Door, Settings};
 use crate::remote::Pairing;
 use crate::service::Service;
@@ -19,6 +20,7 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use prmp_photos::picture::View;
 use prmp_serve::api::{ApiError, ApiResult, Body, blocking, internal, ok};
 use prmp_serve::photos::api::Who;
 use prmp_serve::photos::plain_name;
@@ -45,6 +47,8 @@ pub fn router(s: &Arc<Service>, token: &str) -> Router {
         .route("/library/player", put(player_put).delete(player_delete))
         .route("/library/copy", post(copy))
         .route("/library/show", post(show))
+        .route("/library/change", post(change))
+        .route("/library/undo", post(undo))
         .route("/library/receive", put(receive).delete(receive_end))
         .with_state(s.clone());
     let api = match &s.photos {
@@ -245,6 +249,44 @@ async fn show(State(s): App, Body(part): Body<Part>) -> ApiResult {
         return Err(no_library().await);
     }
     blocking(move || Ok(Json(json!(s.show(&part)?)))).await
+}
+
+impl From<Error> for ApiError {
+    fn from(e: Error) -> Self {
+        match e {
+            Error::Gone => Self::conflict("cannot_undo", e.to_string()),
+            Error::Wrong(m) => Self::bad(m),
+            Error::NoLibrary => Self::new(StatusCode::NOT_FOUND, "no_library", e.to_string()),
+        }
+    }
+}
+
+/// How the files are to be changed.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeReq {
+    files: Vec<String>,
+    #[serde(default)]
+    rotate: u16,
+    #[serde(default)]
+    crop: Option<[f32; 4]>,
+}
+
+/// Turn or crop photos for good. This may take a while; it goes on if nobody
+/// waits any more.
+async fn change(State(s): App, Body(r): Body<ChangeReq>) -> ApiResult {
+    let view = View { rotate: r.rotate, crop: r.crop };
+    blocking(move || Ok(Json(json!(s.change_photos(&r.files, view)?)))).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UndoReq {
+    undo: u64,
+}
+
+async fn undo(State(s): App, Body(r): Body<UndoReq>) -> ApiResult {
+    blocking(move || Ok(Json(json!(s.undo_change(r.undo)?)))).await
 }
 
 #[cfg(test)]

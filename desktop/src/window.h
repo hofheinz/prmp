@@ -6,6 +6,7 @@
 
 #include <KXmlGuiWindow>
 
+#include <QJsonArray>
 #include <QPointer>
 #include <QQueue>
 #include <QTimer>
@@ -74,6 +75,11 @@ private:
     bool editable() const;
     /// The photos shown are files of the own library: to move and rename.
     bool ownFiles() const;
+    /// They can be turned and cropped here, as the settings say.
+    bool canEdit() const;
+    /// Turning or cropping changes files here. False: the user does not want
+    /// that, now that they know.
+    bool mayChangeFiles();
     /// The library itself: the own one, or without it the player's.
     Place home() const;
     QString titleOf(const Place &place) const;
@@ -104,6 +110,9 @@ private:
     void arrange(const QList<int> &order, const Then &done);
     void edit(int photo, const QJsonObject &change, const Then &done);
     void turn(bool clockwise);
+    /// Turn and crop files of the own library for good.
+    void changeFiles(const QStringList &files, int rotate, const Crop &crop, const Then &done);
+    void sayWhatStayed(const QJsonArray &failed);
     void removeChosen();
     void putBack(const QString &album, QList<std::pair<int, Photo>> photos, const Then &done);
     void sortBy(bool taken);

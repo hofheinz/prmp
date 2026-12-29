@@ -406,10 +406,11 @@ impl Copies {
             ));
         }
         let put = || -> std::io::Result<()> {
-            fs::create_dir_all(to.parent().unwrap_or(&dir))?;
             if there && !is_album(file) {
+                // (Its folder goes with it, if nothing else is in it.)
                 self.discard(name, &dir, file)?;
             }
+            fs::create_dir_all(to.parent().unwrap_or(&dir))?;
             u.put(&to)
         };
         Ok(put().map_err(UploadError::from)?)

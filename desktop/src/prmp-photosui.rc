@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<gui name="prmp-photos" version="3" xmlns="http://www.kde.org/standards/kxmlgui/1.0"
+<gui name="prmp-photos" version="4" xmlns="http://www.kde.org/standards/kxmlgui/1.0"
      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
      xsi:schemaLocation="http://www.kde.org/standards/kxmlgui/1.0 http://www.kde.org/standards/kxmlgui/1.0/kxmlgui.xsd">
     <MenuBar>
@@ -13,6 +13,10 @@
             <Action name="rescan"/>
         </Menu>
         <Menu name="edit">
+            <Action name="photo_turn_left"/>
+            <Action name="photo_turn_right"/>
+            <Action name="photo_crop"/>
+            <Separator/>
             <Action name="photo_add_to"/>
             <Action name="photo_caption"/>
             <Action name="photo_remove"/>
@@ -24,10 +28,6 @@
         </Menu>
         <Menu name="album">
             <text context="@title:menu">&amp;Album</text>
-            <Action name="photo_turn_left"/>
-            <Action name="photo_turn_right"/>
-            <Action name="photo_crop"/>
-            <Separator/>
             <Action name="album_by_date"/>
             <Action name="album_by_name"/>
             <Separator/>

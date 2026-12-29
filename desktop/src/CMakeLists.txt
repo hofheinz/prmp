@@ -5,6 +5,7 @@ add_library(photos STATIC
     copyjob.cpp
     copystatus.cpp
     crop.cpp
+    dragscroll.cpp
     files.cpp
     firewall.cpp
     importdialog.cpp

@@ -270,6 +270,9 @@ Window::Window(Player *player, Own *own, Cards *cards)
                 menu.addSeparator();
                 menu.addAction(m_remove);
             } else if (ownFiles()) {
+                menu.addAction(m_left);
+                menu.addAction(m_right);
+                menu.addAction(m_crop);
                 menu.addAction(m_caption);
                 menu.addSeparator();
                 menu.addAction(m_remove);
@@ -307,6 +310,12 @@ Window::Window(Player *player, Own *own, Cards *cards)
     });
     connect(m_page, &PhotoPage::croppingChanged, this, &Window::updateActions);
     connect(m_page, &PhotoPage::viewChanged, this, [this](int rotate, const Crop &crop) {
+        if (ownFiles()) {
+            change([this, file = m_photoFile, rotate, crop](const Then &done) {
+                changeFiles({file}, rotate, crop, done);
+            });
+            return;
+        }
         const auto e = entries({m_photo});
         change([this, e, rotate, crop](const Then &done) {
             const auto at = places(e);
@@ -410,6 +419,10 @@ void Window::makeActions()
         turn(true);
     });
     m_crop = add(u"photo_crop"_s, u"transform-crop"_s, i18nc("@action", "Crop"), {Qt::SHIFT | Qt::Key_C}, [this](bool on) {
+        if (on && !mayChangeFiles()) {
+            updateActions();
+            return;
+        }
         if (!onPhoto()) {
             const auto chosen = m_view->chosen();
             if (chosen.isEmpty()) {
@@ -566,9 +579,14 @@ void Window::updateActions()
     m_open->setEnabled(!onPhoto() && m_view->currentIndex().isValid() && m_view->selectionModel()->hasSelection());
     m_back->setEnabled(onPhoto());
     m_addTo->setEnabled(ready && some && !cropping && !m_model->files(chosen).isEmpty());
-    m_left->setEnabled(album && some);
-    m_right->setEnabled(album && some);
-    m_crop->setEnabled(album && chosen.size() == 1 && there);
+    const bool edits = ready && canEdit();
+    m_left->setEnabled(edits && some);
+    m_right->setEnabled(edits && some);
+    m_crop->setEnabled(edits && chosen.size() == 1 && there);
+    for (auto *a : {m_left, m_right, m_crop}) {
+        // (Empty: its name.)
+        a->setToolTip(canEdit() || !(album || ownFiles()) ? QString() : i18nc("@info:tooltip", "%1: switched off in the settings, under “Turning and Cropping”", KLocalizedString::removeAcceleratorMarker(a->text())));
+    }
     m_crop->setChecked(cropping);
     // The keys are those one knows for files, and for an album's photos.
     m_caption->setText(files ? i18nc("@action files", "Rename…") : i18nc("@action", "Caption"));
@@ -902,7 +920,7 @@ void Window::showPhoto(int photo)
     m_tutorials->did(u"photo"_s);
     m_photo = photo;
     m_photoFile = photos[photo].file;
-    m_page->show(photos[photo], photo, photos.size(), editable());
+    m_page->show(photos[photo], photo, photos.size(), editable() ? Changes::InAlbum : ownFiles() ? Changes::InFile : Changes::None);
     m_pages->setCurrentWidget(m_page);
     // The next ones are there when they are wanted.
     const int size = qRound(std::max(m_page->width(), m_page->height()) * devicePixelRatioF());
@@ -1130,6 +1148,20 @@ void Window::turn(bool clockwise)
 {
     if (onPhoto() && m_page->cropping()) {
         m_page->turn(clockwise);
+        return;
+    }
+    if (ownFiles()) {
+        if (!mayChangeFiles()) {
+            return;
+        }
+        // Many in parts, so that it is seen how it goes on.
+        constexpr int Part = 50;
+        const auto files = m_model->files(meant());
+        for (int n = 0; n < files.size(); n += Part) {
+            change([this, part = files.mid(n, Part), clockwise](const Then &done) {
+                changeFiles(part, clockwise ? 90 : 270, {}, done);
+            }, n > 0);
+        }
         return;
     }
     // Each on its own, one after the other.

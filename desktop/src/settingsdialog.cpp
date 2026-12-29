@@ -11,32 +11,43 @@
 #include <QDate>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
-#include <QVBoxLayout>
+#include <QStyle>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
 SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
-    : QDialog(parent)
+    : KPageDialog(parent)
     , m_player(player)
     , m_own(own)
 {
     setWindowTitle(i18nc("@title:window", "Settings"));
     setAttribute(Qt::WA_DeleteOnClose);
-    auto *all = new QVBoxLayout(this);
-    auto *form = new QFormLayout;
-    all->addLayout(form);
-    const auto heading = [form](const QString &text) {
+    setFaceType(List);
+    setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    // What is written goes to the last page begun.
+    QFormLayout *form = nullptr;
+    const auto page = [&](const QString &name, const QString &icon) {
+        auto *w = new QWidget;
+        form = new QFormLayout(w);
+        // Longer texts have the width there is.
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        addPage(w, name)->setIcon(QIcon::fromTheme(icon));
+    };
+    const auto heading = [&form](const QString &text) {
         auto *l = new QLabel(u"<b>"_s + text.toHtmlEscaped() + u"</b>"_s);
         l->setContentsMargins(0, form->rowCount() > 0 ? 12 : 0, 0, 0);
         form->addRow(l);
     };
 
     const bool mine = own->isSetUp();
-    heading(i18nc("@title:group", "Your library on this computer"));
+    page(i18nc("@title:tab", "Library"), u"folder-pictures"_s);
     const auto plain = [](const QString &text) {
         auto *l = new QLabel(text);
         l->setTextFormat(Qt::PlainText);
@@ -71,13 +82,16 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
     QList<std::pair<QCheckBox *, QString>> phones;
     if (mine) {
         const auto senders = player->state() == Player::Ready ? player->senders() : QList<Sender>();
-        auto *who = new QVBoxLayout;
+        auto label = i18nc("@label phones and tablets", "Your devices:");
+        const auto row = [&](QWidget *w) {
+            form->addRow(std::exchange(label, {}), w);
+        };
         for (const auto &s : senders) {
             const bool others = !s.library.isEmpty() && s.library != own->name();
             auto *c = new QCheckBox(QString(others ? i18nc("@option:check a device, and the library its photos come into now", "%1 (now to %2)", s.name, s.library) : s.name).replace(u'&', "&&"_L1));
             c->setChecked(s.library == own->name());
             c->setEnabled(own->isOnPlayer());
-            who->addWidget(c);
+            row(c);
             phones.append({c, s.name});
         }
         auto *hint = plain(player->state() != Player::Ready ? i18nc("@info", "This can be set when the player can be reached.")
@@ -85,47 +99,7 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
                                : !own->isOnPlayer()         ? i18nc("@info", "This needs the copy of your library on the player.")
                                                             : i18nc("@info", "What the devices ticked send to the player comes into your library. In the app on them you can also change your albums."));
         hint->setForegroundRole(QPalette::PlaceholderText);
-        who->addWidget(hint);
-        form->addRow(i18nc("@label phones and tablets", "Your devices:"), who);
-    }
-
-    // Those of the own library are those of the player, too, wherever this
-    // computer is.
-    QList<Player *> both;
-    for (auto *p : {own->photos(), player}) {
-        if (p->state() == Player::Ready && p->has(u"photos"_s)) {
-            both.append(p);
-        }
-    }
-    const auto &now = both.isEmpty() ? player->settings() : both.first()->settings();
-    heading(i18nc("@title:group", "Slideshow (on every device)"));
-    auto *seconds = new QSpinBox;
-    seconds->setRange(3, 600);
-    seconds->setValue(now.seconds);
-    const auto suffix = [seconds](int n) {
-        seconds->setSuffix(i18ncp("@item:valuesuffix", " second", " seconds", n));
-    };
-    suffix(now.seconds);
-    connect(seconds, &QSpinBox::valueChanged, seconds, suffix);
-    form->addRow(i18nc("@label:spinbox", "Time per photo:"), seconds);
-    auto *order = new QComboBox;
-    order->addItem(i18nc("@item:inlistbox sort by", "Date taken"), u"taken"_s);
-    order->addItem(i18nc("@item:inlistbox sort by", "Name"), u"name"_s);
-    order->addItem(i18nc("@item:inlistbox sort by", "Date of the file"), u"modified"_s);
-    order->setCurrentIndex(std::max(order->findData(now.order), 0));
-    form->addRow(i18nc("@label:listbox", "Order of a folder’s photos:"), order);
-    auto *fade = new QCheckBox(i18nc("@option:check", "Fade from one photo into the next"));
-    fade->setChecked(now.fade);
-    form->addRow({}, fade);
-    auto *captions = new QCheckBox(i18nc("@option:check", "Show captions"));
-    captions->setChecked(now.captions);
-    form->addRow({}, captions);
-    auto *shuffle = new QCheckBox(i18nc("@option:check", "Random order"));
-    shuffle->setChecked(now.shuffle);
-    form->addRow({}, shuffle);
-    const bool ready = !both.isEmpty();
-    for (QWidget *w : {static_cast<QWidget *>(seconds), static_cast<QWidget *>(order), static_cast<QWidget *>(fade), static_cast<QWidget *>(captions), static_cast<QWidget *>(shuffle)}) {
-        w->setEnabled(ready);
+        row(hint);
     }
 
     if (!mine) {
@@ -164,7 +138,74 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
         form->addRow({}, example);
     }
 
-    heading(i18nc("@title:group", "Player"));
+    // What a crop is made of: the album's view of a photo, or its file.
+    page(i18nc("@title:tab", "Turning and Cropping"), u"transform-crop"_s);
+    auto *inAlbums = new QCheckBox(i18nc("@option:check", "In albums"));
+    inAlbums->setChecked(Settings::editInAlbums());
+    form->addRow(inAlbums);
+    const auto under = [&](const QString &text) {
+        auto *l = plain(text);
+        l->setForegroundRole(QPalette::PlaceholderText);
+        // As far in as the text of the box above.
+        l->setContentsMargins(style()->pixelMetric(QStyle::PM_IndicatorWidth) + style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing), 0, 0, 0);
+        form->addRow(l);
+        return l;
+    };
+    under(i18nc("@info", "Only that album shows the photo so. Its file stays as it is."));
+    auto *inFolders = new QCheckBox(i18nc("@option:check", "In folders"));
+    inFolders->setChecked(Settings::editInFolders().value_or(false));
+    form->addRow(inFolders);
+    auto *files = under(i18nc("@info", "The photo’s file itself is changed, so it looks that way everywhere: on this computer, on the player and in every album. If a part is cut off, the file as it was goes to the trash."));
+    for (QWidget *w : {static_cast<QWidget *>(inFolders), static_cast<QWidget *>(files)}) {
+        // Without a library of one's own, there are no files to change.
+        w->setVisible(mine);
+    }
+
+    // Those of the own library are those of the player, too, wherever this
+    // computer is.
+    QList<Player *> both;
+    for (auto *p : {own->photos(), player}) {
+        if (p->state() == Player::Ready && p->has(u"photos"_s)) {
+            both.append(p);
+        }
+    }
+    const auto &now = both.isEmpty() ? player->settings() : both.first()->settings();
+    page(i18nc("@title:tab", "Slideshow"), u"view-presentation"_s);
+    auto *everywhere = plain(i18nc("@info", "For slideshows on every device: the TV, the app and this computer."));
+    everywhere->setForegroundRole(QPalette::PlaceholderText);
+    form->addRow(everywhere);
+    auto *seconds = new QSpinBox;
+    seconds->setRange(3, 600);
+    seconds->setValue(now.seconds);
+    const auto suffix = [seconds](int n) {
+        seconds->setSuffix(i18ncp("@item:valuesuffix", " second", " seconds", n));
+    };
+    suffix(now.seconds);
+    connect(seconds, &QSpinBox::valueChanged, seconds, suffix);
+    seconds->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    form->addRow(i18nc("@label:spinbox", "Time per photo:"), seconds);
+    auto *order = new QComboBox;
+    order->addItem(i18nc("@item:inlistbox sort by", "Date taken"), u"taken"_s);
+    order->addItem(i18nc("@item:inlistbox sort by", "Name"), u"name"_s);
+    order->addItem(i18nc("@item:inlistbox sort by", "Date of the file"), u"modified"_s);
+    order->setCurrentIndex(std::max(order->findData(now.order), 0));
+    order->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    form->addRow(i18nc("@label:listbox", "Order of a folder’s photos:"), order);
+    auto *fade = new QCheckBox(i18nc("@option:check", "Fade from one photo into the next"));
+    fade->setChecked(now.fade);
+    form->addRow({}, fade);
+    auto *captions = new QCheckBox(i18nc("@option:check", "Show captions"));
+    captions->setChecked(now.captions);
+    form->addRow({}, captions);
+    auto *shuffle = new QCheckBox(i18nc("@option:check", "Random order"));
+    shuffle->setChecked(now.shuffle);
+    form->addRow({}, shuffle);
+    const bool ready = !both.isEmpty();
+    for (QWidget *w : {static_cast<QWidget *>(seconds), static_cast<QWidget *>(order), static_cast<QWidget *>(fade), static_cast<QWidget *>(captions), static_cast<QWidget *>(shuffle)}) {
+        w->setEnabled(ready);
+    }
+
+    page(i18nc("@title:tab", "Player"), u"network-server"_s);
     const auto pairing = Settings::pairing();
     auto *who = new QLabel(pairing.valid() ? (player->name().isEmpty() ? pairing.host : i18nc("@info player and its address", "%1 (%2)", player->name(), pairing.host)) : i18nc("@info", "Not paired"));
     who->setTextFormat(Qt::PlainText);
@@ -178,35 +219,31 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
     row->addStretch();
     form->addRow({}, row);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    all->addStretch();
-    all->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, this, [=, this] {
+    const int em = fontMetrics().height();
+    resize(em * 44, em * 26);
+    connect(this, &QDialog::accepted, this, [=, this] {
+        Settings::setEditInAlbums(inAlbums->isChecked());
+        // (As long as it is not decided, the user is asked when it matters.)
+        if (inFolders->isChecked() != Settings::editInFolders().value_or(false)) {
+            Settings::setEditInFolders(inFolders->isChecked());
+        }
         Settings::setCopyFolder(folder->text());
         Settings::setCopyMonthly(monthly->isChecked());
-        const auto trouble = [this](const Answer &a) {
+        // (This window is gone when the answers come.)
+        const auto trouble = [own = m_own](const Answer &a) {
             if (!a.ok()) {
-                Q_EMIT failed(a.text());
+                Q_EMIT own->failed(a.text());
             }
         };
         if (mine && copying->isChecked() != m_own->copying()) {
-            m_own->set({{u"copying"_s, copying->isChecked()}}, m_own, [own = m_own](const Answer &a) {
-                if (!a.ok()) {
-                    Q_EMIT own->failed(a.text());
-                }
-            });
+            m_own->set({{u"copying"_s, copying->isChecked()}}, m_own, trouble);
         }
         for (const auto &[box, name] : phones) {
             const auto &all = m_player->senders();
             const auto it = std::ranges::find(all, name, &Sender::name);
             const bool was = it != all.end() && it->library == m_own->name();
             if (box->isChecked() != was) {
-                m_own->setSender(name, box->isChecked(), m_own, [own = m_own](const Answer &a) {
-                    if (!a.ok()) {
-                        Q_EMIT own->failed(a.text());
-                    }
-                });
+                m_own->setSender(name, box->isChecked(), m_own, trouble);
             }
         }
         for (auto *p : both) {
@@ -223,14 +260,13 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
             put(u"shuffle"_s, shuffle->isChecked(), was.shuffle);
             put(u"order"_s, order->currentData().toString(), was.order);
             if (!change.isEmpty()) {
-                p->put(u"/photos"_s, change, parentWidget(), trouble);
+                p->put(u"/photos"_s, change, m_own, trouble);
             }
         }
-        accept();
     });
     connect(pair, &QPushButton::clicked, this, [this] {
         Q_EMIT pairWanted();
-        accept();
+        reject();
     });
     connect(unpair, &QPushButton::clicked, this, [this, mine] {
         const auto answer = KMessageBox::warningContinueCancel(this,
@@ -257,6 +293,6 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
                 forget(a);
             }
         });
-        accept();
+        reject();
     });
 }

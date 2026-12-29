@@ -118,6 +118,7 @@ other document. A new version's record goes before the last chapter.
 - [1.3.1](#131-the-sidebar-stays-where-it-is) The sidebar stays where it is
 - [1.4.0](#140-photos-from-phones-and-tutorials) Photos from phones, and tutorials
 - [1.5.0](#150-ones-own-albums-in-the-app-too) One's own albums, in the app too
+- [1.6.0](#160-photos-put-right-for-good) Photos put right for good
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -6232,6 +6233,60 @@ the computer is asleep.
   begun.
 
 *Not tried*: with real phones, and with a laptop that was away for days.
+
+## 1.6.0 Photos put right for good
+
+*Why*: a photo that was taken sideways had to be turned in each album. It should be put
+right once, in its file, on the computer it belongs to. It was also hard to drag a photo
+to a place that was not in sight, as nothing seemed to scroll meanwhile.
+
+*Changed* (DESIGN §8.24):
+
+- **prmp Photos turns and crops photos in folders**: their files, once and for all. The copy
+  on the player and the albums follow. What is lost by it is in the trash, and Undo brings
+  everything back. The player and the app still change no photo.
+- **Two settings**, for albums and for folders, on a page of their own. The second
+  explains itself before it is used for the first time.
+- **Photos and sidebar scroll while something is dragged** near their edge.
+- **The settings have pages**: Library, Turning and Cropping, Slideshow, Player. The one
+  long page had become too tall for small screens, and squeezed the list of devices.
+- A tutorial about turning and cropping.
+- The interface of the laptop's service: `/library/change` and `/library/undo`.
+
+*Found on the way*, and put right:
+
+- HEIC photos with 10 bits a colour, which some phones take, were not shown.
+- JPEG files that store their colours one after the other, which is rare, were shown
+  green. It was a fault of the library that reads them (zune-jpeg before 0.5.17).
+- Replacing the only photo of a folder in the copy on the player failed at first, as its
+  folder went with it, and worked only when the copy was compared again.
+- prmp Photos could crash if a setting of the slideshow could not be saved: the answer came
+  after the window was gone.
+
+*Considered*:
+
+- **Turning in every album at once** instead of the file. The file would stay as it is, but
+  every other program would still show the photo sideways, and so would the folders.
+- **Cropping a JPEG without encoding it anew**, as `jpegtran` does: only along the edges of
+  its blocks, so the frame would jump by 8 or 16 pixels, and it needs another library.
+  With the file's own tables and blocks nobody sees a difference, and the old file is in
+  the trash.
+- **Turning the pixels** of a JPEG instead of the note, for programs that do not heed it.
+  Those that matter all do, and a camera writes the same note.
+- **Keeping the old files in a folder of the library**: it would be one more thing to
+  explain and to empty. The desktop has a trash for this.
+- **Changing files from the app too**: then photos could change in two places, and the
+  rule that each library has one owner is what keeps the copy simple.
+- **One switch for both**: they mean different things. An album's turn can be taken back
+  at any time, that of a file is seen everywhere.
+
+*Tried* with the program, its service and a player running: JPEG, PNG, WebP and HEIC (8 and
+10 bits, with tiles) turned and cropped, taken back, and followed on the player and in albums.
+*Not tried*: files from many different phones and cameras, and the pictures some phones
+hide in a photo (for HDR and depth), which a crop drops on purpose.
+
+*Not done*: small pictures that were made of such green JPEG files stay green in the
+cache until the file changes or the cache is emptied (`cache_dir/photos/`).
 
 ## The configuration file's format, version by version
 

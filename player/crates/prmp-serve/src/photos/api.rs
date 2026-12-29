@@ -871,9 +871,15 @@ async fn library_put(
     let album = super::copies::is_album(&q.file);
     blocking(move || {
         let c = copies(&p)?;
+        let here = c.here(&name, &q.file);
+        let was = p.all().get(&here).cloned();
         c.place(arrived, &name, &q.id, &q.file, &q.sha256, q.modified)?;
+        let look = || match &was {
+            Some(w) => p.renew(w, None),
+            None => p.lib.add(&here),
+        };
         if prmp_photos::is_photo(&q.file)
-            && let Err(e) = p.lib.add(&c.here(&name, &q.file))
+            && let Err(e) = look()
         {
             // It is kept all the same; the scan lists it with the reason.
             tracing::debug!("photos: {}: {e}", q.file);

@@ -120,7 +120,8 @@ impl Entry {
                 None => return (None, State::Missing),
             },
         };
-        (Some(p), if as_before(p) { State::Ok } else { State::Changed })
+        let own = View { rotate: self.rotate, crop: self.crop } != View::default();
+        (Some(p), if as_before(p) || !own { State::Ok } else { State::Changed })
     }
 
     /// Rotation and crop as they count now.
@@ -134,15 +135,62 @@ impl Entry {
     /// Note where the photo is now, and which version of it. True if that
     /// changed anything.
     fn settle(&mut self, lib: &Photos) -> bool {
-        let Some(p) = self.find(lib).0 else { return false };
-        let same = self.file == p.file && self.fingerprint.as_ref() == Some(&p.fingerprint) && self.size.is_some();
+        let (Some(p), state) = self.find(lib) else { return false };
+        // (What it has of its own counts for the size it was made for.)
+        let size = if state == State::Changed { self.size } else { Some([p.width, p.height]) };
+        let now = (&p.file, Some(&p.fingerprint), size);
+        let same = (&self.file, self.fingerprint.as_ref(), self.size) == now;
         if !same {
-            self.file = p.file.clone();
-            self.fingerprint = Some(p.fingerprint.clone());
-            self.size.get_or_insert([p.width, p.height]);
+            (self.file, self.fingerprint, self.size) = (p.file.clone(), Some(p.fingerprint.clone()), size);
         }
         !same
     }
+
+    /// The file of its photo is another one now: go with it. What the album
+    /// turned stays as it is there; what it did not turn is turned with the
+    /// photo. Of a crop stays what the photo still has. `lib`: how it was
+    /// before.
+    fn follow(&mut self, lib: &Photos, r: &Renewed) {
+        let (Some(p), state) = self.find(lib) else { return };
+        if p.file != r.was.file {
+            return;
+        }
+        let own = self.view(state);
+        let (rotate, crop) = match own.rotate {
+            0 => (0, own.crop.map(|c| turned(c, r.view.rotate))),
+            n => ((n + 360 - r.view.rotate) % 360, own.crop),
+        };
+        // What is left of the photo, seen as the album shows it.
+        let [l, t, right, bottom] = turned(r.view.crop.unwrap_or(WHOLE), rotate);
+        let within = |v: f32, from: f32, to: f32| ((v - from) / (to - from)).clamp(0.0, 1.0);
+        let crop = crop.map(|c| {
+            [within(c[0], l, right), within(c[1], t, bottom), within(c[2], l, right), within(c[3], t, bottom)]
+        });
+        let v = View { rotate, crop }.checked().unwrap_or(View { rotate, crop: None });
+        (self.rotate, self.crop) = (v.rotate, v.crop);
+        self.file = r.is.file.clone();
+        self.fingerprint = Some(r.is.fingerprint.clone());
+        self.size = Some([r.is.width, r.is.height]);
+    }
+}
+
+/// All of a picture: its edges from 0 to 1.
+const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// Where a part of a picture is when the picture is turned clockwise.
+fn turned(part: [f32; 4], rotate: u16) -> [f32; 4] {
+    (0..rotate / 90).fold(part, |[l, t, r, b], _| [1.0 - b, l, 1.0 - t, r])
+}
+
+/// A photo whose file was changed for good ([`crate::change`]).
+#[derive(Debug, Clone)]
+pub struct Renewed {
+    /// As it was before.
+    pub was: Photo,
+    /// What the file shows now of what it showed before.
+    pub view: View,
+    /// As it is now.
+    pub is: Photo,
 }
 
 /// What to change about one photo of an album; what is left out stays.
@@ -532,6 +580,28 @@ impl Albums {
         }
     }
 
+    /// Photos' files were changed for good: the albums go with them, so that
+    /// each shows what it showed as far as that is still there. `lib`: how it
+    /// was before. Returns the albums that are different now, as they were and
+    /// as they are.
+    pub fn follow(&self, lib: &Photos, all: &[Renewed]) -> Vec<(Stored, Stored)> {
+        let mut changed = Vec::new();
+        for before in self.list().0 {
+            let r = self.edit(&before.id, None, |a| {
+                for e in &mut a.photos {
+                    all.iter().for_each(|r| e.follow(lib, r));
+                }
+                Ok(())
+            });
+            match r {
+                Ok(after) if after.version == before.version => {}
+                Ok(after) => changed.push((before, after)),
+                Err(e) => tracing::warn!("photos: the album {}: {e}", before.id),
+            }
+        }
+        changed
+    }
+
     /// Note in the albums where photos are now that were moved, and which
     /// version of them is there: after each scan. The albums changed.
     pub fn settle(&self, lib: &Photos) -> Vec<String> {
@@ -627,6 +697,11 @@ mod tests {
         let cut = with(Photo { width: 3000, height: 4000, ..photo("Trip/a.jpg", "2026", "1-new") });
         let (p, s) = a.find(&cut);
         assert_eq!((p.unwrap().width, s, a.view(s)), (3000, State::Changed, View::default()));
+        // What has no view of its own is shown like any photo.
+        let plain = Entry::of(l.get("Trip/a.jpg").unwrap());
+        assert_eq!(plain.find(&cut).1, State::Ok);
+        let mut settled = plain.clone();
+        assert!(settled.settle(&cut) && settled.size == Some([3000, 4000]) && !settled.settle(&cut));
         // Another picture took its name, and it was moved.
         let taken = Photos::new(
             vec![Photo { width: 100, ..photo("Trip/a.jpg", "2026", "9") }, photo("Other/x.jpg", "2026", "1-print")],
@@ -716,6 +791,55 @@ mod tests {
         s.delete("Mine", None).unwrap();
         assert!(matches!(s.delete("Mine", None), Err(Error::NotFound)));
         assert!(matches!(s.delete(&a.id, Some(a.version)), Err(Error::Conflict)));
+    }
+
+    #[test]
+    fn albums_go_with_a_photo_changed_for_good() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Albums::new(&d.path().join("albums"), write);
+        let l = lib();
+        let was = l.get("Trip/a.jpg").unwrap().clone();
+        let entry = |rotate, crop| Entry { rotate, crop, ..Entry::of(&was) };
+        let photos = vec![
+            entry(0, None),
+            entry(90, None),
+            entry(180, None),
+            entry(0, Some([0.0, 0.0, 0.5, 0.25])),
+            entry(90, Some([0.5, 0.0, 1.0, 1.0])),
+            Entry::of(l.get("d.jpg").unwrap()),
+        ];
+        s.create(Album::new("Sea", None, photos)).unwrap();
+        s.create(Album::new("Other", None, vec![Entry::of(l.get("d.jpg").unwrap())])).unwrap();
+        // The file is turned, and its right half is all that is left.
+        let is = Photo { width: 1500, height: 4000, fingerprint: "1-new".into(), ..was.clone() };
+        let r = Renewed { was: was.clone(), view: View { rotate: 90, crop: Some([0.5, 0.0, 1.0, 1.0]) }, is };
+        let done = s.follow(&l, std::slice::from_ref(&r));
+        assert_eq!((done.len(), done[0].0.id.as_str()), (1, "Sea"));
+        let a = s.get("Sea").unwrap().album;
+        let views: Vec<_> = a.photos.iter().map(|e| (e.rotate, e.crop)).collect();
+        assert_eq!(
+            views,
+            [
+                // As the file is now; no longer turned by the album; still
+                // upside down there.
+                (0, None),
+                (0, None),
+                (90, None),
+                // Its left upper corner is the right upper one now.
+                (0, Some([0.5, 0.0, 1.0, 0.5])),
+                (0, None),
+                (0, None),
+            ]
+        );
+        let now = Photos::new(vec![r.is.clone(), l.get("d.jpg").unwrap().clone()], vec![]);
+        assert!(a.photos.iter().all(|e| e.find(&now).1 == State::Ok) && s.settle(&now).is_empty());
+        // And as it was.
+        let (was, is) = &done[0];
+        let back = s.edit("Sea", Some(is.version), |a| {
+            *a = was.album.clone();
+            Ok(())
+        });
+        assert_eq!(back.unwrap().version, was.version);
     }
 
     /// An album changed in a copy: what each side did since both had the same.

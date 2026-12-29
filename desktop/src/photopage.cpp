@@ -249,7 +249,7 @@ PhotoPage::PhotoPage(Thumbs *thumbs, QWidget *parent)
     m_shape->addItem(i18nc("@item:inlistbox shape of the frame", "As the photo"));
     m_shape->setAccessibleName(i18nc("@label:listbox", "Shape of the frame"));
     auto *reset = new QPushButton(QIcon::fromTheme(u"edit-reset"_s), i18nc("@action:button", "Whole Photo"));
-    m_hint = new QLabel(i18nc("@info", "This applies to this album only. The photo itself is not changed."));
+    m_hint = new QLabel;
     m_hint->setWordWrap(true);
     auto *apply = new QPushButton(QIcon::fromTheme(u"dialog-ok-apply"_s), i18nc("@action:button", "Apply"));
     auto *cancel = new QPushButton(QIcon::fromTheme(u"dialog-cancel"_s), i18nc("@action:button", "Cancel"));
@@ -275,6 +275,10 @@ PhotoPage::PhotoPage(Thumbs *thumbs, QWidget *parent)
     connect(apply, &QPushButton::clicked, this, [this] {
         const int rotate = *m_rotate;
         const auto frame = m_canvas->frame();
+        if (rotate == m_photo.rotate && frame == m_photo.crop) {
+            setCropping(false);
+            return;
+        }
         // Until the player says so, it is shown as it will be.
         m_photo.rotate = rotate;
         m_photo.crop = frame;
@@ -287,13 +291,16 @@ PhotoPage::PhotoPage(Thumbs *thumbs, QWidget *parent)
     });
 }
 
-void PhotoPage::show(const Photo &photo, int n, int count, bool inAlbum)
+void PhotoPage::show(const Photo &photo, int n, int count, Changes changes)
 {
+    const bool inAlbum = changes == Changes::InAlbum;
     const bool same = photo.file == m_photo.file;
     if (!same && cropping()) {
         setCropping(false);
     }
-    m_inAlbum = inAlbum;
+    m_changes = changes;
+    m_hint->setText(inAlbum ? i18nc("@info", "This applies to this album only. The photo itself is not changed.")
+                            : i18nc("@info", "This changes the photo’s file: what is outside the frame is cut off everywhere, in all albums, too. The file as it was goes to the trash."));
     // What is being typed is not overwritten.
     if (!same || !m_caption->hasFocus()) {
         m_caption->setText(photo.caption);
@@ -322,7 +329,7 @@ void PhotoPage::show(const Photo &photo, int n, int count, bool inAlbum)
 
 void PhotoPage::setCropping(bool on)
 {
-    if (on == cropping() || (on && (!m_inAlbum || m_photo.state == Photo::Missing))) {
+    if (on == cropping() || (on && (m_changes == Changes::None || m_photo.state == Photo::Missing))) {
         Q_EMIT croppingChanged(cropping());
         return;
     }
@@ -381,7 +388,7 @@ void PhotoPage::turn(bool clockwise)
 void PhotoPage::saveCaption()
 {
     const auto text = m_caption->text().simplified();
-    if (m_inAlbum && !m_photo.file.isEmpty() && text != m_photo.caption) {
+    if (m_changes == Changes::InAlbum && !m_photo.file.isEmpty() && text != m_photo.caption) {
         m_photo.caption = text;
         Q_EMIT captionChanged(text);
     }

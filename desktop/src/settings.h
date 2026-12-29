@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 /// A player, and this computer's pairing with it; or the photo service of this
 /// computer.
 struct Pairing {
@@ -54,6 +56,14 @@ void setTutorialDone(const QString &id);
 /// The size of the pictures in the overview, in pixels.
 int tileSize();
 void setTileSize(int size);
+
+/// Whether photos can be turned and cropped in albums: for that album alone.
+bool editInAlbums();
+void setEditInAlbums(bool on);
+/// Whether they can be in folders, where that changes their files; nothing:
+/// the user was not asked yet.
+std::optional<bool> editInFolders();
+void setEditInFolders(bool on);
 
 /// Whether films and raw files are copied, too.
 bool copyOthers();

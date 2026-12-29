@@ -30,11 +30,16 @@
 
 #include <QAction>
 #include <QDir>
+#include <QGuiApplication>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QMenu>
 #include <QScreen>
 #include <QStackedWidget>
 #include <QToolBar>
+
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -57,6 +62,11 @@ bool Window::editable() const
 bool Window::ownFiles() const
 {
     return m_place.own() && (m_place.kind == Place::AFolder || m_place.kind == Place::Loose || m_place.kind == Place::New);
+}
+
+bool Window::canEdit() const
+{
+    return editable() ? Settings::editInAlbums() : ownFiles() && Settings::editInFolders().value_or(true);
 }
 
 Place Window::home() const
@@ -338,6 +348,111 @@ void Window::renameFiles(const QStringList &files)
     m_message->addAction(m_undo);
     updateActions();
     rescan(Side::Own);
+}
+
+bool Window::mayChangeFiles()
+{
+    if (!ownFiles() || Settings::editInFolders()) {
+        return !ownFiles() || *Settings::editInFolders();
+    }
+    const auto answer = KMessageBox::questionTwoActions(this,
+                                                        i18nc("@info",
+                                                              "<p>In a folder, turning or cropping changes <b>the photo’s file itself</b>. It then looks that way everywhere: on this computer, on the player and in every album. This is right for a photo that lies on its side, for example.</p>"
+                                                              "<p>Turning loses nothing. When you crop a photo, the file as it was goes to the trash of this computer.</p>"
+                                                              "<p>To show a photo turned or cropped in one album only, open the album and do it there. Its file then stays as it is.</p>"
+                                                              "<p>In the settings, you can switch off either of the two.</p>"),
+                                                        i18nc("@title:window", "Change the photos’ files?"),
+                                                        KGuiItem(i18nc("@action:button", "Change Files"), u"dialog-ok-apply"_s),
+                                                        KStandardGuiItem::cancel());
+    if (answer != KMessageBox::PrimaryAction) {
+        return false;
+    }
+    Settings::setEditInFolders(true);
+    return true;
+}
+
+namespace
+{
+/// As long as there is one, the pointer says that something goes on; not
+/// before half a second, as most is done by then.
+struct Busy {
+    Busy()
+    {
+        m_soon.setSingleShot(true);
+        m_soon.callOnTimeout([this] {
+            m_shown = true;
+            QGuiApplication::setOverrideCursor(Qt::BusyCursor);
+        });
+        m_soon.start(500);
+    }
+    ~Busy()
+    {
+        if (m_shown) {
+            QGuiApplication::restoreOverrideCursor();
+        }
+    }
+    Q_DISABLE_COPY_MOVE(Busy)
+
+    QTimer m_soon;
+    bool m_shown = false;
+};
+}
+
+void Window::changeFiles(const QStringList &files, int rotate, const Crop &crop, const Then &done)
+{
+    QJsonObject body{{u"files"_s, QJsonArray::fromStringList(files)}, {u"rotate"_s, rotate}};
+    if (!crop.whole()) {
+        body[u"crop"_s] = crop.numbers();
+    }
+    // A large HEIC photo can take ten seconds.
+    m_own->photos()->post(u"/library/change"_s, body, this, [this, done, busy = std::make_shared<Busy>()](const Answer &a) {
+        if (!a.ok()) {
+            done(a);
+            return;
+        }
+        if (const auto &n = a.json[u"undo"]; n.isDouble()) {
+            m_tutorials->did(u"changed"_s);
+            canUndo([this, n](const Then &done) {
+                m_own->photos()->post(u"/library/undo"_s, {{u"undo"_s, n}}, this, [this, done](const Answer &a) {
+                    sayWhatStayed(a.json[u"failed"].toArray());
+                    done(a);
+                }, 10);
+            });
+        }
+        if (a.json[u"kept"].toBool()) {
+            const int count = a.json[u"changed"].toInt();
+            say(i18np("%1 photo changed. The file as it was is in the trash.", "%1 photos changed. The files as they were are in the trash.", count), true);
+            m_message->addAction(m_undo);
+        }
+        sayWhatStayed(a.json[u"failed"].toArray());
+        done(a);
+    }, 10);
+}
+
+/// Photos whose files could not be changed.
+void Window::sayWhatStayed(const QJsonArray &failed)
+{
+    if (failed.isEmpty()) {
+        return;
+    }
+    QStringList lines;
+    for (const auto &v : failed) {
+        const auto f = v.toObject();
+        const auto name = f[u"file"].toString().section(u'/', -1);
+        const auto code = f[u"error"].toString();
+        lines.append(code == u"protected" ? i18nc("@info", "“%1” stays as it is: the file is protected against changes.", name)
+                         : code == u"moving" ? i18nc("@info", "“%1” stays as it is: it is a picture that moves.", name)
+                         : code == u"changed" ? i18nc("@info", "“%1” stays as it is: another program changed or moved the file.", name)
+                                              : i18nc("@info %2: the reason, in English", "“%1” stays as it is (%2).", name, f[u"why"].toString()));
+        if (lines.size() == 3 && failed.size() > 4) {
+            lines.append(i18np("%1 more photo stays as it is, too.", "%1 more photos stay as they are, too.", failed.size() - 3));
+            break;
+        }
+    }
+    for (auto &l : lines) {
+        l = l.toHtmlEscaped();
+    }
+    say(lines.join(u"<br>"_s));
 }
 
 void Window::filesChanged(KJob *job, const QString &done, bool undo)
@@ -826,8 +941,6 @@ void Window::settings()
     auto *d = new SettingsDialog(m_player, m_own, this);
     connect(d, &SettingsDialog::pairWanted, this, &Window::pair, Qt::QueuedConnection);
     connect(d, &SettingsDialog::setUpWanted, this, &Window::setUp, Qt::QueuedConnection);
-    connect(d, &SettingsDialog::failed, this, [this](const QString &why) {
-        say(why);
-    });
+    connect(d, &QDialog::accepted, this, &Window::updateActions);
     d->open();
 }

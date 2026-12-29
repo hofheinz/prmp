@@ -45,8 +45,8 @@ that belong to Plasma. Player and program should have the same version.
 The program explains this too, with the steps for every day: menu → **How prmp Photos
 Works**, or F1. And it has **tutorials**, which show one thing at a time, in the window
 itself: finding your way around, photos from a camera, photos from a phone at home and
-on a trip, sorting into folders, making an album, a slideshow. They are in the menu,
-under **Tutorials**; one can be left and gone on with later.
+on a trip, sorting into folders, making an album, turning and cropping, a slideshow.
+They are in the menu, under **Tutorials**; one can be left and gone on with later.
 
 ## Installing
 
@@ -79,7 +79,7 @@ For previews of HEIC photos that are still on a memory card (those of the librar
 need nothing more):
 
 ```bash
-sudo pacman -S --needed kimageformats libheif
+sudo pacman -S --needed kimageformats
 ```
 
 ## Setting up
@@ -106,7 +106,8 @@ take some hours; you can go on working and close the program. The player needs a
 folder it can write the copies to: *Photos* in
 [INSTALL.md](../deploy/INSTALL.md#photos).
 
-Folder, name, pairing and the copy can be changed in **Settings**.
+Folder, name, pairing and the copy can be changed in **Settings**, on the page
+**Library**.
 
 ## Photos from a memory card
 
@@ -142,7 +143,9 @@ on while you use the rest of the program, and Plasma shows how far it is.
 Sorting photos into folders is up to you; months will do. Under **My photos**:
 
 - **Move** photos by dragging them onto a folder. What belongs to a photo and has the
-  same name (a raw file, a film, digiKam's `.xmp` file) goes with it.
+  same name (a raw file, a film, digiKam's `.xmp` file) goes with it. If the folder is
+  not in sight, hold the photos near the upper or lower edge of the sidebar: it scrolls,
+  the faster the nearer. The photos scroll in the same way.
 - A folder's menu (right click) has **New Folder in It…**, **Rename…** and **Move to
   Trash…**. Photos have **Rename…** too; several get a number each.
 - **Undo** (Ctrl+Z) takes back the last of these. The trash is that of the desktop.
@@ -150,11 +153,30 @@ Sorting photos into folders is up to you; months will do. Under **My photos**:
 Albums notice when a photo has moved or has another name, and keep it. The same
 goes for changes made with Dolphin or another program.
 
+### Turning and cropping a photo for good
+
+If a photo lies on its side, put it right in its folder: then it is right everywhere, on
+this computer, on the player and in every album.
+
+- **Turn** with Ctrl+L and Ctrl+R, or the buttons at the top, several at once if you
+  like. Nothing of the picture is lost.
+- **Crop**: open the photo with a double click, then **Crop**. What is outside the frame
+  goes; the file as it was is in the trash.
+- **Undo** (Ctrl+Z) brings back the photo as it was.
+
+This changes the photo's file. prmp Photos explains that before the first time and asks
+whether you want it. In **Settings**, on the page **Turning and Cropping**, it can be
+switched off and on, separately from turning and cropping in albums. It works in the
+folders of your own library, in **New** and in **In no album**, and with JPEG, HEIC, AVIF,
+PNG and WebP photos. When it was taken, where and with what camera stays in the file.
+
+If a photo is to look different in one album only, turn and crop it there.
+
 ## Albums
 
 An album is a list of photos with an order of its own. A photo can be in several, each
-time turned, cut and labelled differently. The photo itself is never changed, and stays
-in its folder when it is taken out of an album or the album is deleted.
+time turned, cropped and labelled differently. The photo itself is not changed by that, and
+stays in its folder when it is taken out of an album or the album is deleted.
 
 There are two kinds in the sidebar:
 
@@ -188,8 +210,8 @@ The app has to know that the device is yours. There are three ways to say so:
 
 - in the app, choose your name under **Upload from this device** → **Into whose library**;
 - in the app, open one of your albums and tap **This is my library**;
-- here, in **Settings**, tick the device under **Your devices**. (It is listed once it has
-  sent photos or chosen a library.)
+- here, in **Settings**, on the page **Library**, tick the device under **Your devices**.
+  (It is listed once it has sent photos or chosen a library.)
 
 Such albums can have only photos of your library, and those the device has uploaded for
 it. What you change in the app is on the TV at once. This computer takes it over as soon
@@ -213,7 +235,8 @@ player. The arrow keys go to the photo before and after, Space pauses, Esc ends 
 you move the pointer, buttons for this appear, also for a random order; on a touchscreen
 they come with the first touch.
 
-The time per photo, the fade and the captions are in **Settings**.
+The time per photo, the fade and the captions are in **Settings**, on the page
+**Slideshow**.
 
 ## The copy on the player
 

@@ -1,6 +1,7 @@
 #include "sidebar.h"
 
 #include "cards.h"
+#include "dragscroll.h"
 #include "own.h"
 #include "photomodel.h"
 #include "photoview.h"
@@ -241,6 +242,7 @@ Sidebar::Sidebar(Player *player, Own *own, Thumbs *thumbs, Cards *cards, QWidget
     , m_own(own)
     , m_cards(cards)
     , m_model(new PlacesModel(player, own, this))
+    , m_dragScroll(new DragScroll(this, 36, 0.9))
     , m_mine(part(own->photos()))
     , m_setUp(entry(M::SetUp, i18nc("@item", "Set Up Your Library…"), u"folder-new"_s))
     , m_theirs(part(player))
@@ -576,8 +578,11 @@ void Sidebar::dragEnterEvent(QDragEnterEvent *e)
 
 void Sidebar::dragMoveEvent(QDragMoveEvent *e)
 {
-    // Near an edge, it scrolls.
+    // (Qt's own scrolling near an edge would be in the way.)
+    const bool before = hasAutoScroll();
+    setAutoScroll(false);
     QTreeView::dragMoveEvent(e);
+    setAutoScroll(before);
     const auto t = target(e->position().toPoint());
     m_over = t ? indexAt(e->position().toPoint()) : QModelIndex();
     if (t) {
@@ -587,10 +592,12 @@ void Sidebar::dragMoveEvent(QDragMoveEvent *e)
         e->ignore();
     }
     viewport()->update();
+    m_dragScroll->over(e);
 }
 
 void Sidebar::dragLeaveEvent(QDragLeaveEvent *e)
 {
+    m_dragScroll->stop();
     m_over = QModelIndex();
     viewport()->update();
     QTreeView::dragLeaveEvent(e);
@@ -598,6 +605,7 @@ void Sidebar::dragLeaveEvent(QDragLeaveEvent *e)
 
 void Sidebar::dropEvent(QDropEvent *e)
 {
+    m_dragScroll->stop();
     m_over = QModelIndex();
     viewport()->update();
     setState(NoState);

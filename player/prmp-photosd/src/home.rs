@@ -25,6 +25,8 @@ pub struct Home {
     pub data: PathBuf,
     pub cache: PathBuf,
     pub runtime: PathBuf,
+    /// The user's trash.
+    pub trash: PathBuf,
 }
 
 impl Home {
@@ -34,8 +36,10 @@ impl Home {
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
         let runtime = var("XDG_RUNTIME_DIR").unwrap_or_else(|| format!("/run/user/{uid}").into());
+        let data = var("XDG_DATA_HOME").unwrap_or_else(|| user.join(".local/share"));
         Ok(Home {
-            data: var("XDG_DATA_HOME").unwrap_or_else(|| user.join(".local/share")).join("prmp-photos"),
+            data: data.join("prmp-photos"),
+            trash: data.join("Trash"),
             cache: var("XDG_CACHE_HOME").unwrap_or_else(|| user.join(".cache")).join("prmp-photos/library"),
             runtime: runtime.join("prmp-photos"),
             user,
@@ -183,7 +187,7 @@ pub mod tests {
     /// Everything in one folder.
     pub fn home(dir: &Path) -> Home {
         let of = |n: &str| dir.join(n);
-        Home { user: of("home"), data: of("data"), cache: of("cache"), runtime: of("run") }
+        Home { user: of("home"), data: of("data"), cache: of("cache"), runtime: of("run"), trash: of("trash") }
     }
 
     #[test]
