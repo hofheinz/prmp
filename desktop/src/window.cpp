@@ -4,6 +4,7 @@
 #include "copystatus.h"
 #include "importdialog.h"
 #include "own.h"
+#include "phonedialog.h"
 #include "photomodel.h"
 #include "photopage.h"
 #include "photoview.h"
@@ -12,6 +13,7 @@
 #include "showbar.h"
 #include "sidebar.h"
 #include "thumbs.h"
+#include "tutorials.h"
 
 #include <KActionCollection>
 #include <KActionMenu>
@@ -98,6 +100,8 @@ Window::Window(Player *player, Own *own, Cards *cards)
     m_connection->setCloseButtonVisible(false);
     m_question = message(KMessageWidget::Warning);
     m_question->setCloseButtonVisible(false);
+    m_whose = message(KMessageWidget::Information);
+    m_whose->setCloseButtonVisible(false);
     m_message = message(KMessageWidget::Information);
     m_fresh = message(KMessageWidget::Information);
     m_fresh->setCloseButtonVisible(false);
@@ -111,9 +115,31 @@ Window::Window(Player *player, Own *own, Cards *cards)
     auto *bar = new ShowBar(player, nullptr);
     all->addWidget(bar);
     split->addWidget(right);
+    m_tutorials = new Tutorials([this](const QString &what) {
+        if (what == u"card") {
+            return !m_cards->all().isEmpty();
+        }
+        if (what == u"new") {
+            return m_place.kind == Place::New;
+        }
+        if (what == u"place") {
+            return m_place.shows();
+        }
+        return (what == u"chosen" && !m_view->chosen().isEmpty()) || (what == u"code" && m_phone);
+    });
+    m_tutorials->hide();
+    split->addWidget(m_tutorials);
     split->setStretchFactor(1, 1);
-    split->setSizes({260, 900});
+    split->setSizes({260, 900, 300});
     setCentralWidget(split);
+    m_pointer = new Pointer(this);
+    connect(m_tutorials, &Tutorials::pointWanted, this, &Window::pointAt);
+    connect(m_tutorials, &Tutorials::closed, m_tutorials, &QWidget::hide);
+    connect(cards, &Cards::changed, this, [this] {
+        if (!m_cards->all().isEmpty()) {
+            m_tutorials->did(u"card"_s);
+        }
+    });
 
     m_status = new QLabel;
     statusBar()->addWidget(m_status, 1);
@@ -124,6 +150,7 @@ Window::Window(Player *player, Own *own, Cards *cards)
     m_zoom->setToolTip(i18nc("@info:tooltip", "Size of the pictures"));
     m_zoom->setAccessibleName(m_zoom->toolTip());
     auto *copy = new CopyStatus(own, player);
+    m_copyStatus = copy;
     connect(copy, &CopyStatus::explanationWanted, this, &Window::explain);
     connect(copy, &CopyStatus::pairWanted, this, &Window::pair);
     statusBar()->addPermanentWidget(copy);
@@ -158,7 +185,7 @@ Window::Window(Player *player, Own *own, Cards *cards)
             }
         });
         connect(p, &Player::albumChanged, this, [this, side](const QString &id) {
-            if (m_place.side == side && (m_place.kind == Place::Loose || (m_place.kind == Place::AnAlbum && (id.isEmpty() || id == m_place.id)))) {
+            if (m_place.side == side && (m_place.kind == Place::Loose || m_place.kind == Place::New || (m_place.kind == Place::AnAlbum && (id.isEmpty() || id == m_place.id)))) {
                 m_reloadSoon.start();
             }
         });
@@ -181,7 +208,11 @@ Window::Window(Player *player, Own *own, Cards *cards)
     }
     connect(player, &Player::showChanged, this, &Window::updateOnTv);
     connect(own, &Own::changed, this, &Window::begin);
-    connect(own, &Own::copyChanged, this, &Window::updateQuestion);
+    connect(own, &Own::copyChanged, this, [this] {
+        updateQuestion();
+        updateSenders();
+    });
+    connect(player, &Player::sendersChanged, this, &Window::updateSenders);
     connect(own, &Own::failed, this, [this](const QString &why) {
         say(why);
         // Without it, there still is the player.
@@ -199,9 +230,16 @@ Window::Window(Player *player, Own *own, Cards *cards)
     connect(m_sidebar, &Sidebar::cardMenuWanted, this, &Window::cardMenu);
     connect(m_sidebar, &Sidebar::menuWanted, this, &Window::placeMenu);
     connect(m_sidebar, &Sidebar::setUpWanted, this, &Window::setUp);
+    connect(m_sidebar, &Sidebar::phoneWanted, this, &Window::fromPhone);
     connect(m_sidebar, &Sidebar::dropped, this, &Window::dropOn);
 
     connect(m_view, &PhotoView::chosenChanged, this, [this] {
+        if (const int chosen = m_view->chosen().size(); chosen > 0) {
+            m_tutorials->did(u"chosen"_s);
+            if (chosen > 1) {
+                m_tutorials->did(u"several"_s);
+            }
+        }
         updateActions();
         updateStatus();
     });
@@ -307,6 +345,10 @@ void Window::begin()
             QMetaObject::invokeMethod(this, &Window::setUp, Qt::QueuedConnection);
             return;
         }
+        if (m_own->isSetUp() && !Settings::tutorialsOffered()) {
+            // Once, by themselves.
+            teach();
+        }
         copyFrom(std::exchange(m_toCopy, {}));
     }
     updateConnection();
@@ -336,6 +378,12 @@ void Window::makeActions()
         if (!dir.isEmpty()) {
             copyFrom({dir});
         }
+    });
+    m_fromPhone = add(u"from_phone"_s, u"smartphone"_s, i18nc("@action", "Photos from a Phone…"), {Qt::CTRL | Qt::SHIFT | Qt::Key_I}, [this] {
+        fromPhone();
+    });
+    add(u"tutorials"_s, u"help-hint"_s, i18nc("@action", "Tutorials"), {}, [this] {
+        teach();
     });
     m_open = add(u"photo_open"_s, u"document-preview"_s, i18nc("@action", "Open"), {Qt::Key_Return, Qt::Key_Enter}, [this] {
         const auto i = m_view->currentIndex();
@@ -528,6 +576,7 @@ void Window::updateActions()
     m_undo->setEnabled(ready && !cropping && !m_changing && !m_undos.isEmpty());
     m_folderOf->setEnabled(there && chosen.size() == 1 && m_place.kind != Place::AFolder);
     m_folderOf->setVisible(m_place.kind != Place::AFolder);
+    m_fromPhone->setVisible(m_own->isSetUp());
     m_newFolder->setVisible(m_own->isSetUp());
     m_newFolder->setEnabled(files);
     m_inFiles->setVisible(m_own->isSetUp());
@@ -731,6 +780,11 @@ void Window::open(const Place &place, const QString &photo)
         m_model->set(place, {}, {});
         m_sidebar->show(place);
     }
+    if (place.kind == Place::New) {
+        m_tutorials->did(u"new"_s);
+    } else if (place.shows()) {
+        m_tutorials->did(u"place"_s);
+    }
     updateNotices();
     updateActions();
     updateStatus();
@@ -773,6 +827,8 @@ void Window::reload(const std::function<void()> &then)
             m_view->setEmptyText(i18nc("@info", "No photos in this album yet"), i18nc("@info", "Open a folder, choose photos and drag them onto the album at the left."));
         } else if (place.kind == Place::Loose) {
             m_view->setEmptyText(i18nc("@info", "Every photo is in an album"));
+        } else if (place.kind == Place::New) {
+            m_view->setEmptyText(i18nc("@info", "Nothing new in the last 30 days"), i18nc("@info", "Photos you copy from a card or a drive are here first, and those from phones. They also are in a folder of the library, as always."));
         } else if (place.own() && place.id.isEmpty()) {
             m_view->setEmptyText(i18nc("@info", "Your library has no photos yet"),
                                  i18nc("@info", "Put a memory card into this computer, or connect a camera or drive, and choose it at the left. Photos that are on this computer already you can drag here from the file manager."));
@@ -814,6 +870,9 @@ void Window::reload(const std::function<void()> &then)
     case Place::AnAlbum:
         from->get(Player::albumPath(m_place.id), {}, this, came);
         break;
+    case Place::New:
+        from->get(u"/photos/new"_s, {}, this, came);
+        break;
     case Place::Loose:
         from->get(u"/photos/loose"_s, {{u"limit"_s, u"5000"_s}}, this, came);
         break;
@@ -837,6 +896,7 @@ void Window::showPhoto(int photo)
     if (onPhoto() && photo != m_photo) {
         m_page->saveCaption();
     }
+    m_tutorials->did(u"photo"_s);
     m_photo = photo;
     m_photoFile = photos[photo].file;
     m_page->show(photos[photo], photo, photos.size(), editable());
@@ -1019,6 +1079,7 @@ void Window::arrange(const QList<int> &order, const Then &done)
     }
     put(order, [this, files, back, are, done](const Answer &a) {
         if (a.ok()) {
+            m_tutorials->did(u"arranged"_s);
             canUndo([this, files, back, are](const Then &done) {
                 // An order of what was there would drop what came since.
                 if (files(m_model->photos()) == are) {
@@ -1049,6 +1110,7 @@ void Window::edit(int photo, const QJsonObject &change, const Then &done)
     };
     send(photo, change, [this, send, e = entries({photo}), was, done](const Answer &a) {
         if (a.ok()) {
+            m_tutorials->did(u"edited"_s);
             canUndo([this, send, e, was](const Then &done) {
                 if (const auto at = places(e); !at.isEmpty()) {
                     send(at.first(), was, done);
@@ -1200,6 +1262,7 @@ void Window::newAlbum(Side side, const QStringList &files, const QString &folder
             return;
         }
         const auto album = Album::of(a.json);
+        m_tutorials->did(u"album"_s);
         if (stays) {
             // Whoever collects photos goes on choosing.
             say(i18np("%1 photo added to “%2”", "%1 photos added to “%2”", album.photos, album.title), true);
@@ -1222,6 +1285,7 @@ void Window::addTo(const Place &album, const QStringList &files, const QStringLi
             } else if (!rest.isEmpty() || !files.isEmpty()) {
                 addTo(album, files, rest);
             } else {
+                m_tutorials->did(u"added"_s);
                 say(i18nc("@info", "The photos of the folder are in “%1”", Album::of(a.json).title), true);
             }
         });
@@ -1241,6 +1305,7 @@ void Window::addTo(const Place &album, const QStringList &files, const QStringLi
         }
         const auto now = Album::of(a.json);
         const int added = now.photos - before;
+        m_tutorials->did(u"added"_s);
         say(added > 0 ? i18np("%1 photo added to “%2”", "%1 photos added to “%2”", added, now.title) : i18nc("@info", "“%1” has these photos already", now.title), true);
     });
 }
@@ -1359,8 +1424,12 @@ void Window::copyFrom(const QStringList &paths, const QString &name)
     connect(d, &ImportDialog::folderWanted, this, [this, side](const QString &path) {
         open({Place::AFolder, path, side});
     });
+    connect(d, &ImportDialog::copied, this, [this] {
+        m_tutorials->did(u"copied"_s);
+    });
     m_imports.append(d);
     d->show();
+    m_tutorials->did(u"import"_s);
 }
 
 bool Window::queryClose()

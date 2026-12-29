@@ -20,8 +20,9 @@ How the app looks and works. These settings apply to this device only.
 - **Tapping a track**, **Long-pressing a track or album**, and the long-press and swipe gestures in the queue and playlists: what each of them does, for example play the album from this track or show the menu.
 - **Volume keys**: where the volume keys of this device go. *Output device* (the default) works like the volume buttons in Now playing. *The player’s own volume* changes the player's volume instead. *This device* leaves the keys to this device. **Also outside the app** lets them work with the screen locked or another app in front, while something plays.
 
-**Photos** (only if the player takes photos from devices)
-- **Upload from this device**: sends new photos of this device to the player by itself (see [Photos](photos)).
+**Photos**
+- **Upload from this device**: sends new photos of this device to the player by itself (see [Photos](photos)). It is here only if the player takes photos from devices.
+- **Send to a computer**: sends photos of this device straight into your library, for example on a trip (see [How photos get here](photo-libraries)). It works without the player.
 
 **About**: the app's version and licence, and a link to the **Source code**.
 

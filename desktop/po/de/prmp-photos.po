@@ -97,6 +97,13 @@ msgstr[1] "Zurückholen vom Player: noch %1 Dateien"
 
 #, kde-format
 msgctxt "@info:status"
+msgid "Photos from phones: %1 is still coming"
+msgid_plural "Photos from phones: %1 are still coming"
+msgstr[0] "Fotos von Smartphones: %1 kommt noch"
+msgstr[1] "Fotos von Smartphones: %1 kommen noch"
+
+#, kde-format
+msgctxt "@info:status"
 msgid "The copy has a question"
 msgstr "Die Kopie hat eine Frage"
 
@@ -186,9 +193,24 @@ msgstr[0] "%1 Datei kommt noch vom Player in deine Bibliothek."
 msgstr[1] "%1 Dateien kommen noch vom Player in deine Bibliothek."
 
 #, kde-format
+msgid ""
+"%1 photo from a phone is still to come from the player into your library. "
+"Then you find it at the left under “New”."
+msgid_plural ""
+"%1 photos from phones are still to come from the player into your library. "
+"Then you find them at the left under “New”."
+msgstr[0] ""
+"%1 Foto von einem Smartphone kommt noch vom Player in deine Bibliothek. Dann"
+" findest du es links unter „Neu“."
+msgstr[1] ""
+"%1 Fotos von Smartphones kommen noch vom Player in deine Bibliothek. Dann "
+"findest du sie links unter „Neu“."
+
+#, kde-format
 msgctxt "@info"
 msgid ""
-"Something has to be decided first: see the question at the top of the window."
+"Something has to be decided first: see the question at the top of the "
+"window."
 msgstr ""
 "Zuerst ist etwas zu entscheiden: Sieh dir die Frage oben im Fenster an."
 
@@ -207,8 +229,8 @@ msgid ""
 "Everything in your library is on the player, too. The TV and the app can "
 "show it, also while this computer is switched off."
 msgstr ""
-"Alles in deiner Bibliothek ist auch auf dem Player. Fernseher und App können "
-"es zeigen, auch während dieser Computer ausgeschaltet ist."
+"Alles in deiner Bibliothek ist auch auf dem Player. Fernseher und App können"
+" es zeigen, auch während dieser Computer ausgeschaltet ist."
 
 #, kde-format
 msgctxt "@info %1: date and time"
@@ -267,8 +289,8 @@ msgstr " und "
 msgctxt "@info %1: what, such as “3 photos”"
 msgid ""
 "This moves %1 to the trash of this computer, and out of your library. The "
-"copy on the player follows. There, too, the files are kept in a trash for 30 "
-"days."
+"copy on the player follows. There, too, the files are kept in a trash for 30"
+" days."
 msgstr ""
 "Das legt %1 in den Papierkorb dieses Computers, und damit nicht mehr in "
 "deine Bibliothek. Die Kopie auf dem Player folgt. Auch dort bleiben die "
@@ -283,6 +305,14 @@ msgstr "In den Papierkorb legen?"
 msgctxt "@action:button"
 msgid "Move to Trash"
 msgstr "In den Papierkorb"
+
+#, kde-format
+msgctxt "@info %1: a command"
+msgid ""
+"The firewall could not be changed from here. In a terminal, this does it: %1"
+msgstr ""
+"Die Firewall ließ sich von hier aus nicht ändern. In einem Terminal geht es "
+"damit: %1"
 
 #, kde-format
 msgctxt "@info a photo of a memory card"
@@ -306,8 +336,8 @@ msgid ""
 "Nothing on the card or in the folder they come from is changed or deleted. "
 "The player at home then gets them from here by itself."
 msgstr ""
-"Die Fotos mit Häkchen werden in deine Bibliothek auf diesem Computer kopiert "
-"(%1). Auf der Karte oder in dem Ordner, aus dem sie kommen, wird nichts "
+"Die Fotos mit Häkchen werden in deine Bibliothek auf diesem Computer kopiert"
+" (%1). Auf der Karte oder in dem Ordner, aus dem sie kommen, wird nichts "
 "geändert oder gelöscht. Der Player zu Hause bekommt sie dann von selbst von "
 "hier."
 
@@ -574,11 +604,12 @@ msgstr ""
 msgctxt "@info"
 msgid ""
 "The folder of your photo library is not there, or cannot be read. If it is "
-"on another disk: is that plugged in? Until then nothing is copied or removed."
+"on another disk: is that plugged in? Until then nothing is copied or "
+"removed."
 msgstr ""
 "Der Ordner deiner Fotobibliothek ist nicht da oder kann nicht gelesen "
-"werden. Wenn er auf einer anderen Festplatte ist: Ist sie angeschlossen? Bis "
-"dahin wird nichts kopiert oder entfernt."
+"werden. Wenn er auf einer anderen Festplatte ist: Ist sie angeschlossen? Bis"
+" dahin wird nichts kopiert oder entfernt."
 
 #, kde-format
 msgctxt "@info"
@@ -629,8 +660,8 @@ msgid ""
 "The photo service of this computer does not start. Its messages: journalctl "
 "--user -u prmp-photosd"
 msgstr ""
-"Der Fotodienst dieses Computers startet nicht. Seine Meldungen: journalctl --"
-"user -u prmp-photosd"
+"Der Fotodienst dieses Computers startet nicht. Seine Meldungen: journalctl "
+"--user -u prmp-photosd"
 
 #, kde-format
 msgctxt "@title:window"
@@ -701,6 +732,159 @@ msgstr "Ist das der Player?"
 msgctxt "@action:button two fingerprints"
 msgid "They Are the Same"
 msgstr "Stimmt überein"
+
+#, kde-format
+msgctxt "@title:window"
+msgid "Photos from a phone"
+msgstr "Fotos von einem Smartphone"
+
+#, kde-format
+msgctxt "@info"
+msgid "Code for the prmp app"
+msgstr "Code für die prmp-App"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"<ol style=\"margin-left:-20px\"><li><b>Bring both into the same Wi-Fi</b>, "
+"the phone and this computer. At home that is the case "
+"already.</li><li><b>Read this code with the phone</b>, with its camera, or "
+"in the prmp app under Settings, tab App: “Send to a "
+"computer”.</li><li><b>Choose on the phone</b> from which day on, and press "
+"“Send”.</li></ol><p>The photos go straight into your library, each into the "
+"folder of its month. Those that are in it already are left out, and nothing "
+"is deleted on the phone.</p>"
+msgstr ""
+"<ol style=\"margin-left:-20px\"><li><b>Bring beide in dasselbe WLAN</b>, das"
+" Smartphone und diesen Computer. Zu Hause ist das schon so.</li><li><b>Lies "
+"diesen Code mit dem Smartphone</b>, mit der Kamera oder in der prmp-App "
+"unter Einstellungen, Reiter App: „An einen Computer "
+"senden“.</li><li><b>Wähle auf dem Smartphone</b>, ab welchem Tag, und drücke"
+" „Senden“.</li></ol><p>Die Fotos kommen direkt in deine Bibliothek, jedes in"
+" den Ordner seines Monats. Was schon darin ist, wird ausgelassen, und auf "
+"dem Smartphone wird nichts gelöscht.</p>"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"<b>No Wi-Fi, or it does not work?</b> In hotels, devices often cannot reach "
+"each other. Then switch on the hotspot of the phone, connect this computer "
+"to it, and read the code again. The photos do not go over the mobile network"
+" that way."
+msgstr ""
+"<b>Kein WLAN, oder es geht nicht?</b> In Hotels können Geräte einander oft "
+"nicht erreichen. Schalte dann den Hotspot des Smartphones ein, verbinde "
+"diesen Computer damit und lies den Code noch einmal. Die Fotos gehen auch so"
+" nicht über das Mobilfunknetz."
+
+#, kde-format
+msgctxt "@info"
+msgid "Waiting for a phone…"
+msgstr "Wartet auf ein Smartphone…"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Show the New Photos"
+msgstr "Die neuen Fotos zeigen"
+
+#, kde-format
+msgctxt "@title"
+msgid "prmp Photos"
+msgstr "prmp Fotos"
+
+#, kde-format
+msgctxt "@info a reason not to go to sleep"
+msgid "Photos come from a phone"
+msgstr "Fotos kommen von einem Smartphone"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"This computer is not in a network. Connect it to the same Wi-Fi as the "
+"phone, or to the hotspot of the phone. The code comes by itself then."
+msgstr ""
+"Dieser Computer ist in keinem Netzwerk. Verbinde ihn mit demselben WLAN wie "
+"das Smartphone oder mit dem Hotspot des Smartphones. Der Code kommt dann von"
+" selbst."
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"The folder of your library is not there. If it is on another disk: is that "
+"plugged in?"
+msgstr ""
+"Der Ordner deiner Bibliothek ist nicht da. Falls er auf einer anderen "
+"Festplatte ist: Ist sie angeschlossen?"
+
+#, kde-format
+msgctxt "@info %1: a phone"
+msgid ""
+"%1 compares its photos with your library, or you are choosing there which "
+"ones to send."
+msgstr ""
+"%1 vergleicht seine Fotos mit deiner Bibliothek, oder du wählst dort gerade "
+"aus, welche gesendet werden."
+
+#, kde-format
+msgctxt "@info %1: a phone, %2 of %3 photos"
+msgid "%1 is sending: %2 of %3 are here"
+msgstr "%1 sendet: %2 von %3 sind hier"
+
+#, kde-format
+msgctxt "@info %2: a phone"
+msgid ""
+"%2 does not answer any more, and %1 photo is missing. Read the code again on"
+" the phone: it goes on where it was."
+msgid_plural ""
+"%2 does not answer any more, and %1 photos are missing. Read the code again "
+"on the phone: it goes on where it was."
+msgstr[0] ""
+"%2 antwortet nicht mehr, und %1 Foto fehlt noch. Lies den Code auf dem "
+"Smartphone noch einmal: Es geht weiter, wo es war."
+msgstr[1] ""
+"%2 antwortet nicht mehr, und %1 Fotos fehlen noch. Lies den Code auf dem "
+"Smartphone noch einmal: Es geht weiter, wo es war."
+
+#, kde-format
+msgctxt "@info %1: a phone"
+msgid "%1 does not answer any more. Read the code again on the phone."
+msgstr ""
+"%1 antwortet nicht mehr. Lies den Code auf dem Smartphone noch einmal."
+
+#, kde-format
+msgctxt "@info %2: a phone"
+msgid "%2: %1 photo is in your library now."
+msgid_plural "%2: all %1 photos are in your library now."
+msgstr[0] "%2: %1 Foto ist jetzt in deiner Bibliothek."
+msgstr[1] "%2: Alle %1 Fotos sind jetzt in deiner Bibliothek."
+
+#, kde-format
+msgctxt "@info %1: a phone"
+msgid "%1: all of its photos were in your library already."
+msgstr "%1: Alle Fotos waren schon in deiner Bibliothek."
+
+#, kde-format
+msgctxt "@info %1: ufw or firewalld"
+msgid ""
+"The firewall of this computer (%1) keeps phones out until it is told to let "
+"them in. This is needed only once; the password of this computer is asked "
+"for."
+msgstr ""
+"Die Firewall dieses Computers (%1) lässt Smartphones erst herein, wenn man "
+"es ihr sagt. Das ist nur einmal nötig; dabei wird nach dem Passwort dieses "
+"Computers gefragt."
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Let Phones In"
+msgstr "Smartphones hereinlassen"
+
+#, kde-format
+msgctxt "@info"
+msgid "The firewall lets phones in now. Read the code with the phone."
+msgstr ""
+"Die Firewall lässt Smartphones jetzt herein. Lies den Code mit dem "
+"Smartphone."
 
 #, kde-format
 msgctxt "@info"
@@ -920,8 +1104,8 @@ msgstr "keine"
 msgctxt "@info"
 msgid "To change that: right click on a folder, “Only on This Computer”."
 msgstr ""
-"Ändern kannst du das mit einem Rechtsklick auf einen Ordner: „Nur auf diesem "
-"Computer“."
+"Ändern kannst du das mit einem Rechtsklick auf einen Ordner: „Nur auf diesem"
+" Computer“."
 
 #, kde-format
 msgctxt "@info:tooltip"
@@ -952,6 +1136,42 @@ msgstr "Ändern…"
 msgctxt "@action:button"
 msgid "Set Up…"
 msgstr "Einrichten…"
+
+#, kde-format
+msgctxt "@option:check a device, and the library its photos come into now"
+msgid "%1 (now to %2)"
+msgstr "%1 (jetzt zu %2)"
+
+#, kde-format
+msgctxt "@info"
+msgid "This can be set when the player can be reached."
+msgstr "Das lässt sich einstellen, wenn der Player erreichbar ist."
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"No device has sent photos to the player yet. The prmp app does so, with "
+"“Upload from this device”."
+msgstr ""
+"Noch hat kein Gerät Fotos an den Player gesendet. Die prmp-App tut das, mit "
+"„Hochladen von diesem Gerät“."
+
+#, kde-format
+msgctxt "@info"
+msgid "This needs the copy of your library on the player."
+msgstr ""
+"Dafür muss die Kopie deiner Bibliothek auf dem Player eingeschaltet sein."
+
+#, kde-format
+msgctxt "@info"
+msgid "What the devices ticked send to the player comes into your library."
+msgstr ""
+"Was die Geräte mit Häkchen an den Player senden, kommt in deine Bibliothek."
+
+#, kde-format
+msgctxt "@label devices"
+msgid "Photos from phones:"
+msgstr "Fotos von Smartphones:"
 
 #, kde-format
 msgctxt "@title:group"
@@ -1058,8 +1278,8 @@ msgstr "Entkoppeln…"
 #, kde-format
 msgctxt "@info"
 msgid ""
-"Your photos stay on this computer, and the copy on the player stays as it is "
-"now. To go on with it, you need a new code from the player."
+"Your photos stay on this computer, and the copy on the player stays as it is"
+" now. To go on with it, you need a new code from the player."
 msgstr ""
 "Deine Fotos bleiben auf diesem Computer, und die Kopie auf dem Player "
 "bleibt, wie sie jetzt ist. Um damit weiterzumachen, brauchst du einen neuen "
@@ -1069,7 +1289,8 @@ msgstr ""
 msgctxt "@info"
 msgid "To use the program again, you need a new code from the player."
 msgstr ""
-"Um das Programm wieder zu verwenden, brauchst du einen neuen Code vom Player."
+"Um das Programm wieder zu verwenden, brauchst du einen neuen Code vom "
+"Player."
 
 #, kde-format
 msgctxt "@title:window"
@@ -1104,8 +1325,8 @@ msgstr "Dein Name:"
 #, kde-format
 msgctxt "@info"
 msgid ""
-"The others see your photos and albums under this name, in the app and on the "
-"player."
+"The others see your photos and albums under this name, in the app and on the"
+" player."
 msgstr ""
 "Unter diesem Namen sehen die anderen deine Fotos und Alben, in der App und "
 "auf dem Player."
@@ -1122,8 +1343,8 @@ msgid ""
 "folders in it stay as they are. prmp Photos puts new photos there and "
 "otherwise changes only what you change with it."
 msgstr ""
-"Wähle den Ordner, in dem deine Fotos sind oder sein sollen. Fotos und Ordner "
-"darin bleiben, wie sie sind. prmp Fotos legt neue Fotos dorthin und ändert "
+"Wähle den Ordner, in dem deine Fotos sind oder sein sollen. Fotos und Ordner"
+" darin bleiben, wie sie sind. prmp Fotos legt neue Fotos dorthin und ändert "
 "sonst nur, was du damit änderst."
 
 #, kde-format
@@ -1140,8 +1361,8 @@ msgstr "Der Player zu Hause"
 msgctxt "@info"
 msgid ""
 "With the copy, the TV and the app can show your photos while this computer "
-"is switched off or away. It also is a second place for them if this computer "
-"breaks. Everyone who is paired with the player can see it."
+"is switched off or away. It also is a second place for them if this computer"
+" breaks. Everyone who is paired with the player can see it."
 msgstr ""
 "Mit der Kopie können Fernseher und App deine Fotos zeigen, während dieser "
 "Computer ausgeschaltet oder unterwegs ist. Außerdem gibt es sie so an einem "
@@ -1159,8 +1380,12 @@ msgstr ""
 
 #, kde-format
 msgctxt "@info"
-msgid "All this is also in the menu: “How prmp Photos Works”."
-msgstr "All das steht auch im Menü: „So funktioniert prmp Fotos“."
+msgid ""
+"All this is also in the menu: “How prmp Photos Works”. The tutorials, which "
+"open beside your photos now, show it step by step."
+msgstr ""
+"All das steht auch im Menü: „So funktioniert prmp Fotos“. Die Anleitungen, "
+"die jetzt neben deinen Fotos aufgehen, zeigen es Schritt für Schritt."
 
 #, kde-format
 msgctxt "@title"
@@ -1260,6 +1485,11 @@ msgstr[0] "%1 neu"
 msgstr[1] "%1 neu"
 
 #, kde-format
+msgctxt "@item photos of the last weeks"
+msgid "New"
+msgstr "Neu"
+
+#, kde-format
 msgctxt "@item photos"
 msgid "In no album"
 msgstr "In keinem Album"
@@ -1270,19 +1500,43 @@ msgid "Folders"
 msgstr "Ordner"
 
 #, kde-format
+msgctxt "@info:tooltip"
+msgid ""
+"The photos of the last 30 days, wherever they are in the library: from "
+"cards, drives and phones"
+msgstr ""
+"Die Fotos der letzten 30 Tage, wo immer sie in der Bibliothek sind: von "
+"Karten, Laufwerken und Smartphones"
+
+#, kde-format
 msgctxt "@item"
 msgid "Set Up Your Library…"
 msgstr "Bibliothek einrichten…"
 
 #, kde-format
 msgctxt "@title:group"
-msgid "Cards and drives"
-msgstr "Karten und Laufwerke"
+msgid "Cards, drives and phones"
+msgstr "Karten, Laufwerke und Smartphones"
+
+#, kde-format
+msgctxt "@item"
+msgid "From a Phone…"
+msgstr "Von einem Smartphone…"
 
 #, kde-format
 msgctxt "@info:tooltip"
 msgid ""
-"For your own photos on this computer, which the player at home gets a copy of"
+"Photos from a phone that is in the same Wi-Fi as this computer, at home or "
+"on a trip"
+msgstr ""
+"Fotos von einem Smartphone, das im selben WLAN ist wie dieser Computer, zu "
+"Hause oder unterwegs"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid ""
+"For your own photos on this computer, which the player at home gets a copy "
+"of"
 msgstr ""
 "Für deine eigenen Fotos auf diesem Computer, von denen der Player zu Hause "
 "eine Kopie bekommt"
@@ -1359,6 +1613,828 @@ msgid "Slideshow"
 msgstr "Diashow"
 
 #, kde-format
+msgctxt "@title a tutorial"
+msgid "Finding your way around"
+msgstr "Sich zurechtfinden"
+
+#, kde-format
+msgctxt "@info a tutorial"
+msgid "What is where in this window"
+msgstr "Was in diesem Fenster wo ist"
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Your photos"
+msgstr "Deine Fotos"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Under “My photos” at the left are all photos of your library. “New” has "
+"those of the last 30 days. “Folders” has all of them, in the same folders in"
+" which they are on this computer."
+msgstr ""
+"Unter „Meine Fotos“ links sind alle Fotos deiner Bibliothek. In „Neu“ sind "
+"die der letzten 30 Tage, in „Ordner“ alle, in denselben Ordnern wie auf "
+"diesem Computer."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Your albums"
+msgstr "Deine Alben"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Under “My albums” are your albums. An album is a list of photos in the order"
+" you like, for a slideshow for example. The photos stay in their folders, "
+"and one photo can be in several albums."
+msgstr ""
+"Unter „Meine Alben“ sind deine Alben. Ein Album ist eine Liste von Fotos in "
+"der Reihenfolge, die dir gefällt, zum Beispiel für eine Diashow. Die Fotos "
+"bleiben in ihren Ordnern, und ein Foto kann in mehreren Alben sein."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Where new photos come from"
+msgstr "Woher neue Fotos kommen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Under “Cards, drives and phones” you find the ways into your library. A "
+"memory card or a drive appears here as soon as it is connected. “From a "
+"Phone…” takes photos from a phone in the same Wi-Fi."
+msgstr ""
+"Unter „Karten, Laufwerke und Smartphones“ findest du die Wege in deine "
+"Bibliothek. Eine Speicherkarte oder ein Laufwerk erscheint hier, sobald du "
+"es anschließt. „Von einem Smartphone…“ holt Fotos von einem Smartphone im "
+"selben WLAN."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Looking at a photo"
+msgstr "Ein Foto ansehen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Open “New” or a folder at the left. Then double click a photo to see it "
+"large. The arrow keys go to the next one and the one before, and Esc goes "
+"back to the overview."
+msgstr ""
+"Öffne links „Neu“ oder einen Ordner. Mit einem Doppelklick siehst du ein "
+"Foto groß. Die Pfeiltasten gehen zum nächsten und zum vorigen, und mit Esc "
+"kommst du zurück zur Übersicht."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Choosing several photos"
+msgstr "Mehrere Fotos auswählen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Click a photo, hold down Ctrl and click others. Or draw a frame around them "
+"with the mouse. For a long row, click the first one, hold down Shift and "
+"click the last one. What you do then is done with all of them. A right click"
+" shows what that can be."
+msgstr ""
+"Klicke auf ein Foto, halte Strg gedrückt und klicke auf weitere. Oder ziehe "
+"mit der Maus einen Rahmen um sie. Für eine lange Reihe klickst du auf das "
+"erste, hältst die Umschalttaste gedrückt und klickst auf das letzte. Was du "
+"dann tust, gilt für alle. Ein Rechtsklick zeigt, was das sein kann."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "The copy on the player"
+msgstr "Die Kopie auf dem Player"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"The player at home keeps a copy of your library, for the TV and the app. At "
+"the bottom right you see how it is doing. It is kept up to date by itself. "
+"Click there for more about it."
+msgstr ""
+"Der Player zu Hause hat eine Kopie deiner Bibliothek, für den Fernseher und "
+"die App. Unten rechts siehst du, wie es um sie steht. Sie bleibt von selbst "
+"auf dem neuesten Stand. Mit einem Klick erfährst du mehr."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "The menu"
+msgstr "Das Menü"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"All that can be done is in the menu at the top right, with the keys for it. "
+"The settings and these tutorials are there, too."
+msgstr ""
+"Alles, was du tun kannst, ist im Menü oben rechts, mit den Tasten dafür. "
+"Dort sind auch die Einstellungen und diese Anleitungen."
+
+#, kde-format
+msgctxt "@title a tutorial"
+msgid "Photos from a camera"
+msgstr "Fotos von einer Kamera"
+
+#, kde-format
+msgctxt "@info a tutorial"
+msgid "From a memory card or a drive into your library"
+msgstr "Von einer Speicherkarte oder einem Laufwerk in deine Bibliothek"
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Connect the card"
+msgstr "Die Karte anschließen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Put the memory card into this computer. A card reader, a camera or a drive "
+"can be connected with USB. After a few seconds it appears at the left, under"
+" “Cards, drives and phones”.<br><br>If the desktop shows a popup, you can "
+"choose “Copy Photos with prmp Photos” there: that is the next step already."
+msgstr ""
+"Stecke die Speicherkarte in diesen Computer. Ein Kartenleser, eine Kamera "
+"oder ein Laufwerk lässt sich mit USB anschließen. Nach ein paar Sekunden "
+"erscheint sie links, unter „Karten, Laufwerke und Smartphones“.<br><br>Wenn "
+"die Arbeitsumgebung ein Fenster dazu zeigt, kannst du dort „Fotos mit prmp "
+"Fotos kopieren“ wählen: Das ist schon der nächste Schritt."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Open it"
+msgstr "Sie öffnen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Click the card at the left. A window opens and compares the photos on the "
+"card with your library. That can take a moment."
+msgstr ""
+"Klicke links auf die Karte. Ein Fenster geht auf und vergleicht die Fotos "
+"auf der Karte mit deiner Bibliothek. Das kann einen Moment dauern."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Copy"
+msgstr "Kopieren"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"The photos your library does not have yet are ticked. You can take the tick "
+"from those you do not want.<br><br>All else can stay as it is: each photo "
+"goes into the folder of its month. If you prefer one folder for all of them,"
+" choose “This one:” and give it a name. You can also put them into an album "
+"at once.<br><br>Then press “Copy”. Nothing on the card is changed or "
+"deleted."
+msgstr ""
+"Die Fotos, die deine Bibliothek noch nicht hat, haben ein Häkchen. Bei "
+"denen, die du nicht möchtest, kannst du es wegnehmen.<br><br>Alles andere "
+"kann bleiben, wie es ist: Jedes Foto kommt in den Ordner seines Monats. Wenn"
+" du lieber einen Ordner für alle möchtest, wähle „Dieser:“ und gib ihm einen"
+" Namen. Du kannst sie auch gleich in ein Album legen.<br><br>Drücke dann "
+"„Kopieren“. Auf der Karte wird nichts geändert oder gelöscht."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Take out the card"
+msgstr "Die Karte herausnehmen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"When the window says that the files are in the library, press “Safely "
+"Remove” there. The card can be taken out then. When you use it again, the "
+"photos you have already are left out."
+msgstr ""
+"Wenn das Fenster sagt, dass die Dateien in der Bibliothek sind, drücke dort "
+"„Sicher entfernen“. Dann kannst du die Karte herausnehmen. Wenn du sie "
+"wieder verwendest, werden die Fotos, die du schon hast, ausgelassen."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "See what came"
+msgstr "Ansehen, was gekommen ist"
+
+#, kde-format
+msgctxt "@info a step"
+msgid "Click “New” at the left: the photos that came last are at the top."
+msgstr ""
+"Klicke links auf „Neu“: Die Fotos, die zuletzt gekommen sind, stehen oben."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "That is all"
+msgstr "Das ist alles"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"The player at home gets the photos by itself. On a trip that waits until you"
+" are back.<br><br>How to sort the photos and make an album of them is in "
+"other tutorials. You can do that whenever you like, or leave them as they "
+"are."
+msgstr ""
+"Der Player zu Hause bekommt die Fotos von selbst. Unterwegs wartet das, bis "
+"du zurück bist.<br><br>Wie du die Fotos sortierst und ein Album daraus "
+"machst, steht in anderen Anleitungen. Das kannst du tun, wann du möchtest, "
+"oder sie lassen, wie sie sind."
+
+#, kde-format
+msgctxt "@title a tutorial"
+msgid "Photos from a phone, at home"
+msgstr "Fotos von einem Smartphone, zu Hause"
+
+#, kde-format
+msgctxt "@info a tutorial"
+msgid "Set up once; from then on they come by themselves"
+msgstr "Einmal einrichten; von da an kommen sie von selbst"
+
+#, kde-format
+msgctxt "@title a step"
+msgid "What you need"
+msgstr "Was du brauchst"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"The phone needs the prmp app, paired with the player at home. This computer "
+"needs to be paired with it, too; the status bar at the bottom says whether "
+"it is.<br><br>For either, the command “prmpctl pair” on the player shows a "
+"code."
+msgstr ""
+"Auf dem Smartphone brauchst du die prmp-App, gekoppelt mit dem Player zu "
+"Hause. Auch dieser Computer muss mit ihm gekoppelt sein; ob er das ist, "
+"steht unten in der Statusleiste.<br><br>Für beides zeigt der Befehl „prmpctl"
+" pair“ auf dem Player einen Code."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Switch it on in the app"
+msgstr "In der App einschalten"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"On the phone, open the prmp app and there the tab Photos. In the menu (⋮) "
+"choose “Upload from this device” and switch on “Upload new photos”. Android "
+"asks whether the app may see the photos: allow all of them.<br><br>Under "
+"“From when on” you choose whether older photos are to come, too."
+msgstr ""
+"Öffne auf dem Smartphone die prmp-App und dort den Reiter Fotos. Wähle im "
+"Menü (⋮) „Hochladen von diesem Gerät“ und schalte „Neue Fotos hochladen“ "
+"ein. Android fragt, ob die App die Fotos sehen darf: Erlaube "
+"alle.<br><br>Unter „Ab wann“ wählst du, ob auch ältere Fotos kommen sollen."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Say that they are yours"
+msgstr "Sagen, dass es deine sind"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Several people send photos to the player. So that yours come to you, choose "
+"your name on the phone, under “Into whose library”.<br><br>You can also "
+"wait: this program asks you about photos that wait on the player and have no"
+" owner yet. In the settings you can change it at any time."
+msgstr ""
+"Mehrere Personen senden Fotos an den Player. Damit deine zu dir kommen, "
+"wähle auf dem Smartphone deinen Namen, unter „In wessen "
+"Bibliothek“.<br><br>Du kannst auch warten: Dieses Programm fragt dich nach "
+"Fotos, die auf dem Player warten und noch zu niemandem gehören. In den "
+"Einstellungen kannst du es jederzeit ändern."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "What happens by itself"
+msgstr "Was von selbst geschieht"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"The phone sends each new photo to the player when it is in the Wi-Fi at "
+"home. The TV can show it at once. As soon as this computer is on and at "
+"home, it fetches the photo into your library, into the folder of its "
+"month.<br><br>What you delete here does not come back. What you delete on "
+"the phone stays in the library."
+msgstr ""
+"Das Smartphone schickt jedes neue Foto an den Player, wenn es zu Hause im "
+"WLAN ist. Der Fernseher kann es sofort zeigen. Sobald dieser Computer an und"
+" zu Hause ist, holt er das Foto in deine Bibliothek, in den Ordner seines "
+"Monats.<br><br>Was du hier löschst, kommt nicht wieder. Was du auf dem "
+"Smartphone löschst, bleibt in der Bibliothek."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Find them"
+msgstr "Sie finden"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Click “New” at the left. New photos of the phone are there within a few "
+"minutes."
+msgstr ""
+"Klicke links auf „Neu“. Neue Fotos des Smartphones sind innerhalb von ein "
+"paar Minuten dort."
+
+#, kde-format
+msgctxt "@title a tutorial"
+msgid "Photos from a phone, on a trip"
+msgstr "Fotos von einem Smartphone, unterwegs"
+
+#, kde-format
+msgctxt "@info a tutorial"
+msgid "Straight from the phone into this computer, without the player"
+msgstr "Direkt vom Smartphone auf diesen Computer, ohne den Player"
+
+#, kde-format
+msgctxt "@title a step"
+msgid "The same Wi-Fi"
+msgstr "Dasselbe WLAN"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"The phone and this computer have to be in the same Wi-Fi. If there is none, "
+"switch on the hotspot of the phone and connect this computer to it. That "
+"also helps in hotels, where devices often cannot reach each "
+"other.<br><br>The phone needs the prmp app. It does not have to be paired."
+msgstr ""
+"Das Smartphone und dieser Computer müssen im selben WLAN sein. Wenn es keins"
+" gibt, schalte den Hotspot des Smartphones ein und verbinde diesen Computer "
+"damit. Das hilft auch in Hotels, wo Geräte einander oft nicht erreichen "
+"können.<br><br>Auf dem Smartphone brauchst du die prmp-App. Gekoppelt sein "
+"muss sie nicht."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Open the window with the code"
+msgstr "Das Fenster mit dem Code öffnen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Click “From a Phone…” at the left. If the window says something about the "
+"firewall, press “Let Phones In” there. That is needed only once."
+msgstr ""
+"Klicke links auf „Von einem Smartphone…“. Wenn in dem Fenster etwas über die"
+" Firewall steht, drücke dort „Smartphones hereinlassen“. Das ist nur einmal "
+"nötig."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Read the code with the phone"
+msgstr "Den Code mit dem Smartphone lesen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Point the camera of the phone at the code and open the link it offers. Or, "
+"in the prmp app: Settings, tab App, “Send to a computer”.<br><br>The phone "
+"then says how many of its photos your library does not have yet."
+msgstr ""
+"Richte die Kamera des Smartphones auf den Code und öffne den Link, den sie "
+"anbietet. Oder in der prmp-App: Einstellungen, Reiter App, „An einen "
+"Computer senden“.<br><br>Das Smartphone sagt dann, wie viele seiner Fotos "
+"deine Bibliothek noch nicht hat."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Send"
+msgstr "Senden"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Choose on the phone from which day on, and press “Send”. The window here "
+"shows how far it is. If something interrupts it, read the code again: it "
+"goes on where it was."
+msgstr ""
+"Wähle auf dem Smartphone, ab welchem Tag, und drücke „Senden“. Das Fenster "
+"hier zeigt, wie weit es ist. Wenn etwas dazwischenkommt, lies den Code noch "
+"einmal: Es geht weiter, wo es war."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Go on as at home"
+msgstr "Weiter wie zu Hause"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"You find the photos at the left under “New”. You can sort them, make albums "
+"and start a slideshow on this computer, all without the player. Back at "
+"home, it gets everything by itself. Photos that the phone sends to it as "
+"well do not come twice."
+msgstr ""
+"Du findest die Fotos links unter „Neu“. Du kannst sie sortieren, Alben "
+"machen und auf diesem Computer eine Diashow starten, alles ohne den Player. "
+"Wieder zu Hause, bekommt er alles von selbst. Fotos, die das Smartphone auch"
+" an ihn schickt, kommen nicht doppelt."
+
+#, kde-format
+msgctxt "@title a tutorial"
+msgid "Sorting photos into folders"
+msgstr "Fotos in Ordner sortieren"
+
+#, kde-format
+msgctxt "@info a tutorial"
+msgid "For an event, a trip or a person, if you like"
+msgstr "Für ein Ereignis, eine Reise oder eine Person, wenn du magst"
+
+#, kde-format
+msgctxt "@title a step"
+msgid "What is there already"
+msgstr "Was schon da ist"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"New photos go into the folder of their month, such as 2026/2026-07. You can "
+"leave them there: nothing has to be sorted. A folder of its own is good for "
+"photos you will look for together, such as those of a trip."
+msgstr ""
+"Neue Fotos kommen in den Ordner ihres Monats, zum Beispiel 2026/2026-07. Du "
+"kannst sie dort lassen: Sortiert werden muss nichts. Ein eigener Ordner ist "
+"gut für Fotos, die du zusammen suchen wirst, wie die einer Reise."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Make a folder"
+msgstr "Einen Ordner anlegen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Right click the folder at the left in which the new one is to be, or "
+"“Folders” itself. Choose “New Folder in It…” and give it a name, such as "
+"“2026-07 Baltic Sea”."
+msgstr ""
+"Klicke links mit der rechten Maustaste auf den Ordner, in den der neue soll,"
+" oder auf „Ordner“ selbst. Wähle „Neuer Ordner darin…“ und gib ihm einen "
+"Namen, zum Beispiel „2026-07 Ostsee“."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Choose the photos"
+msgstr "Die Fotos auswählen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Open “New” or the folder that has them, and choose some: draw a frame around"
+" them, or click them while you hold down Ctrl."
+msgstr ""
+"Öffne „Neu“ oder den Ordner, in dem sie sind, und wähle welche aus: Ziehe "
+"einen Rahmen um sie, oder klicke sie an, während du Strg gedrückt hältst."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Drag them onto the folder"
+msgstr "Sie auf den Ordner ziehen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Drag the photos with the mouse onto the new folder at the left. They move "
+"there, on this computer and in the copy on the player. If they are in an "
+"album, they stay in it."
+msgstr ""
+"Ziehe die Fotos mit der Maus links auf den neuen Ordner. Sie kommen dorthin,"
+" auf diesem Computer und in der Kopie auf dem Player. Wenn sie in einem "
+"Album sind, bleiben sie darin."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "If something went wrong"
+msgstr "Wenn etwas schiefgegangen ist"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Ctrl+Z takes the last change back. Photos you do not want at all you choose "
+"and move to the trash with the Delete key; there you can get them back, too."
+msgstr ""
+"Strg+Z nimmt die letzte Änderung zurück. Fotos, die du gar nicht möchtest, "
+"wählst du aus und legst sie mit der Taste Entf in den Papierkorb; von dort "
+"kannst du sie auch zurückholen."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Only for you"
+msgstr "Nur für dich"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"If a folder is not to be seen on the TV and in the app, right click it at "
+"the left and choose “Only on This Computer”. It is never copied to the "
+"player then."
+msgstr ""
+"Wenn ein Ordner nicht auf dem Fernseher und in der App zu sehen sein soll, "
+"klicke ihn links mit der rechten Maustaste an und wähle „Nur auf diesem "
+"Computer“. Er wird dann nie auf den Player kopiert."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "With other programs"
+msgstr "Mit anderen Programmen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"The library is an ordinary folder. You can also sort it with the file "
+"manager or another photo program; prmp Photos notices what has changed."
+msgstr ""
+"Die Bibliothek ist ein gewöhnlicher Ordner. Du kannst sie auch mit der "
+"Dateiverwaltung oder einem anderen Fotoprogramm sortieren; prmp Fotos merkt,"
+" was sich geändert hat."
+
+#, kde-format
+msgctxt "@title a tutorial"
+msgid "Making an album"
+msgstr "Ein Album machen"
+
+#, kde-format
+msgctxt "@info a tutorial"
+msgid "Your best photos in the order you like, with captions"
+msgstr ""
+"Deine besten Fotos in der Reihenfolge, die dir gefällt, mit "
+"Bildunterschriften"
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Choose photos"
+msgstr "Fotos auswählen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Open a folder or “New”, and choose the photos for the album: draw a frame "
+"around them, or click them while you hold down Ctrl. You can add more later."
+msgstr ""
+"Öffne einen Ordner oder „Neu“ und wähle die Fotos für das Album aus: Ziehe "
+"einen Rahmen um sie, oder klicke sie an, während du Strg gedrückt hältst. Du"
+" kannst später weitere hinzufügen."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Make the album"
+msgstr "Das Album anlegen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Drag the photos onto “My albums” at the left, and give the album a name. The"
+" photos themselves stay where they are."
+msgstr ""
+"Ziehe die Fotos links auf „Meine Alben“ und gib dem Album einen Namen. Die "
+"Fotos selbst bleiben, wo sie sind."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Add more"
+msgstr "Weitere hinzufügen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Open another folder, choose photos and drag them onto the album at the left."
+" The button “Add to Album” does the same."
+msgstr ""
+"Öffne einen anderen Ordner, wähle Fotos aus und ziehe sie links auf das "
+"Album. Die Schaltfläche „Zu Album hinzufügen“ tut dasselbe."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Put them in order"
+msgstr "Die Reihenfolge ändern"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Click the album at the left. Drag a photo to its new place between the "
+"others. The menu “Album” can also sort all of them by date or by name. The "
+"Delete key takes a photo out of the album, not out of the library."
+msgstr ""
+"Klicke links auf das Album. Ziehe ein Foto an seinen neuen Platz zwischen "
+"den anderen. Das Menü „Album“ kann auch alle nach Datum oder Namen "
+"sortieren. Die Taste Entf nimmt ein Foto aus dem Album, nicht aus der "
+"Bibliothek."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Turn, crop, write captions"
+msgstr "Drehen, zuschneiden, Bildunterschriften"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Double click a photo of the album. At the top are buttons to turn and to "
+"crop it, and below the photo you can write a caption. This is for the album "
+"only: the photo in the library stays as it is."
+msgstr ""
+"Mach einen Doppelklick auf ein Foto des Albums. Oben sind Schaltflächen zum "
+"Drehen und Zuschneiden, und unter dem Foto kannst du eine Bildunterschrift "
+"eingeben. Das gilt nur für das Album: Das Foto in der Bibliothek bleibt, wie"
+" es ist."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Rename or delete it"
+msgstr "Umbenennen oder löschen"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Right click the album at the left. Deleting an album deletes no photos."
+msgstr ""
+"Klicke links mit der rechten Maustaste auf das Album. Wenn du ein Album "
+"löschst, wird kein Foto gelöscht."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "An album for everyone"
+msgstr "Ein Album für alle"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Your albums can be seen by everyone at home, but only you can change them. "
+"For an album with photos of several people, drag photos onto “Albums on the "
+"player” instead: everyone can go on with those, also in the app."
+msgstr ""
+"Deine Alben können alle zu Hause sehen, aber nur du kannst sie ändern. Für "
+"ein Album mit Fotos von mehreren Personen ziehe Fotos stattdessen auf „Alben"
+" auf dem Player“: Daran können alle weitermachen, auch in der App."
+
+#, kde-format
+msgctxt "@title a tutorial"
+msgid "A slideshow"
+msgstr "Eine Diashow"
+
+#, kde-format
+msgctxt "@info a tutorial"
+msgid "On the TV at home, or on this computer anywhere"
+msgstr "Zu Hause auf dem Fernseher, oder überall auf diesem Computer"
+
+#, kde-format
+msgctxt "@title a step"
+msgid "Open what you want to show"
+msgstr "Öffnen, was du zeigen möchtest"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Click an album or a folder at the left. A slideshow of a folder has the "
+"photos of the folders in it, too."
+msgstr ""
+"Klicke links auf ein Album oder einen Ordner. Eine Diashow eines Ordners "
+"zeigt auch die Fotos der Ordner darin."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "On this computer"
+msgstr "Auf diesem Computer"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"Press “Slideshow Here” or F11. The arrow keys go forward and back, the space"
+" bar pauses, and Esc ends it. This works anywhere, also without the player."
+msgstr ""
+"Drücke „Diashow hier“ oder F11. Die Pfeiltasten gehen vor und zurück, die "
+"Leertaste hält an, und Esc beendet sie. Das geht überall, auch ohne den "
+"Player."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "On the TV"
+msgstr "Auf dem Fernseher"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"At home, press “Show on the TV” or F5. The player switches the TV on if "
+"needed. If photos are not on the player yet, they are copied first, and the "
+"slideshow begins by itself."
+msgstr ""
+"Drücke zu Hause „Auf dem Fernseher zeigen“ oder F5. Der Player schaltet den "
+"Fernseher ein, wenn es nötig ist. Wenn Fotos noch nicht auf dem Player sind,"
+" werden sie zuerst kopiert, und die Diashow beginnt von selbst."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "While it runs"
+msgstr "Während sie läuft"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"At the bottom of this window you can pause the slideshow, go forward and "
+"back, mix the photos and close it. The remote control of the TV and the app "
+"can do the same."
+msgstr ""
+"Unten in diesem Fenster kannst du die Diashow anhalten, vor- und "
+"zurückgehen, die Fotos mischen und sie beenden. Die Fernbedienung des "
+"Fernsehers und die App können das auch."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "How long each photo is shown"
+msgstr "Wie lange jedes Foto gezeigt wird"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"That is in the settings, in the menu at the top right, with the fade between"
+" photos and the captions. It is the same for every device."
+msgstr ""
+"Das steht in den Einstellungen, im Menü oben rechts, zusammen mit dem "
+"Übergang zwischen Fotos und den Bildunterschriften. Es gilt für alle Geräte."
+
+#, kde-format
+msgctxt "@title a step"
+msgid "With the phone"
+msgstr "Mit dem Smartphone"
+
+#, kde-format
+msgctxt "@info a step"
+msgid ""
+"In the prmp app, the tab Photos has all albums and folders that are on the "
+"player. It can show them on the TV also while this computer is switched off."
+msgstr ""
+"In der prmp-App hat der Reiter Fotos alle Alben und Ordner, die auf dem "
+"Player sind. Sie kann sie auch auf dem Fernseher zeigen, während dieser "
+"Computer ausgeschaltet ist."
+
+#, kde-format
+msgctxt "@title"
+msgid "Tutorials"
+msgstr "Anleitungen"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Close the tutorials; they are in the menu"
+msgstr "Die Anleitungen schließen; sie sind im Menü"
+
+#, kde-format
+msgctxt "@action"
+msgid "Close the tutorials"
+msgstr "Die Anleitungen schließen"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "All Tutorials"
+msgstr "Alle Anleitungen"
+
+#, kde-format
+msgctxt "@action:button where something is"
+msgid "Show Me"
+msgstr "Zeig es mir"
+
+#, kde-format
+msgctxt "@info a step of a tutorial"
+msgid "You have done this."
+msgstr "Das hast du gemacht."
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Back"
+msgstr "Zurück"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"Each goes through one thing step by step, while you do it with your own "
+"photos. A finished one has a tick."
+msgstr ""
+"Jede geht eine Sache Schritt für Schritt durch, während du sie mit deinen "
+"eigenen Fotos machst. Eine beendete hat ein Häkchen."
+
+#, kde-format
+msgctxt "@info"
+msgid "Step %1 of %2"
+msgstr "Schritt %1 von %2"
+
+#, kde-format
+msgctxt "@action:button end of a tutorial"
+msgid "Finish"
+msgstr "Fertig"
+
+#, kde-format
+msgctxt "@action:button next step"
+msgid "Next"
+msgstr "Weiter"
+
+#, kde-format
 msgctxt "@info:tooltip"
 msgid "Size of the pictures"
 msgstr "Größe der Bilder"
@@ -1388,6 +2464,16 @@ msgstr "Fotos aus einem Ordner kopieren…"
 msgctxt "@title:window"
 msgid "Copy photos from"
 msgstr "Fotos kopieren aus"
+
+#, kde-format
+msgctxt "@action"
+msgid "Photos from a Phone…"
+msgstr "Fotos von einem Smartphone…"
+
+#, kde-format
+msgctxt "@action"
+msgid "Tutorials"
+msgstr "Anleitungen"
 
 #, kde-format
 msgctxt "@action"
@@ -1522,8 +2608,8 @@ msgstr "In den Papierkorb…"
 #, kde-format
 msgctxt "@info %1: a folder"
 msgid ""
-"The folder of your library, %1, is not there. If it is on a disk of its own: "
-"is that plugged in? The library comes back by itself as soon as the folder "
+"The folder of your library, %1, is not there. If it is on a disk of its own:"
+" is that plugged in? The library comes back by itself as soon as the folder "
 "is there."
 msgstr ""
 "Der Ordner deiner Bibliothek, %1, ist nicht da. Wenn er auf einer eigenen "
@@ -1533,8 +2619,8 @@ msgstr ""
 #, kde-format
 msgctxt "@info"
 msgid ""
-"There are no photos to see yet. Set up your own library on this computer, or "
-"pair with a player to see those it has."
+"There are no photos to see yet. Set up your own library on this computer, or"
+" pair with a player to see those it has."
 msgstr ""
 "Hier sind noch keine Fotos zu sehen. Richte deine eigene Bibliothek auf "
 "diesem Computer ein, oder koppele mit einem Player, um seine zu sehen."
@@ -1595,8 +2681,8 @@ msgid ""
 "%1 photo has another size than when it was turned or cropped here. It is "
 "shown as it is until you edit it again."
 msgid_plural ""
-"%1 photos have another size than when they were turned or cropped here. They "
-"are shown as they are until you edit them again."
+"%1 photos have another size than when they were turned or cropped here. They"
+" are shown as they are until you edit them again."
 msgstr[0] ""
 "%1 Foto hat eine andere Größe als beim Drehen oder Zuschneiden. Es wird so "
 "gezeigt, wie es ist, bis du es neu bearbeitest."
@@ -1630,12 +2716,28 @@ msgstr "Noch keine Fotos in diesem Album"
 #, kde-format
 msgctxt "@info"
 msgid "Open a folder, choose photos and drag them onto the album at the left."
-msgstr "Öffne einen Ordner, wähle Fotos aus und ziehe sie links auf das Album."
+msgstr ""
+"Öffne einen Ordner, wähle Fotos aus und ziehe sie links auf das Album."
 
 #, kde-format
 msgctxt "@info"
 msgid "Every photo is in an album"
 msgstr "Jedes Foto ist in einem Album"
+
+#, kde-format
+msgctxt "@info"
+msgid "Nothing new in the last 30 days"
+msgstr "Nichts Neues in den letzten 30 Tagen"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"Photos you copy from a card or a drive are here first, and those from "
+"phones. They also are in a folder of the library, as always."
+msgstr ""
+"Fotos, die du von einer Karte oder einem Laufwerk kopierst, sind zuerst "
+"hier, und die von Smartphones. Außerdem sind sie wie immer in einem Ordner "
+"der Bibliothek."
 
 #, kde-format
 msgctxt "@info"
@@ -1646,11 +2748,11 @@ msgstr "In deiner Bibliothek sind noch keine Fotos"
 msgctxt "@info"
 msgid ""
 "Put a memory card into this computer, or connect a camera or drive, and "
-"choose it at the left. Photos that are on this computer already you can drag "
-"here from the file manager."
+"choose it at the left. Photos that are on this computer already you can drag"
+" here from the file manager."
 msgstr ""
-"Stecke eine Speicherkarte in diesen Computer, oder schließe eine Kamera oder "
-"ein Laufwerk an, und wähle sie links aus. Fotos, die schon auf diesem "
+"Stecke eine Speicherkarte in diesen Computer, oder schließe eine Kamera oder"
+" ein Laufwerk an, und wähle sie links aus. Fotos, die schon auf diesem "
 "Computer sind, kannst du aus der Dateiverwaltung hierher ziehen."
 
 #, kde-format
@@ -1676,7 +2778,8 @@ msgstr "Hier sind keine Fotos"
 msgctxt "@info"
 msgid "The player shows the photos in the folder set in its configuration."
 msgstr ""
-"Der Player zeigt die Fotos aus dem Ordner, der in seiner Konfiguration steht."
+"Der Player zeigt die Fotos aus dem Ordner, der in seiner Konfiguration "
+"steht."
 
 #, kde-format
 msgctxt "@info"
@@ -1852,8 +2955,8 @@ msgstr "Ordner umbenennen"
 #, kde-format
 msgctxt "@info"
 msgid ""
-"The folder cannot be called “%1”: there is one already, or it is no name for "
-"a folder."
+"The folder cannot be called “%1”: there is one already, or it is no name for"
+" a folder."
 msgstr ""
 "Der Ordner kann nicht „%1“ heißen: Es gibt schon einen, oder das ist kein "
 "Name für einen Ordner."
@@ -1925,8 +3028,8 @@ msgid ""
 "there is no second copy of them."
 msgstr ""
 "Die Fotos in „%1“ werden dann nicht auf den Player kopiert, und die schon "
-"dort sind, werden dort gelöscht, auch aus dem Papierkorb. Niemand sonst kann "
-"sie sehen, und es gibt keine zweite Kopie von ihnen."
+"dort sind, werden dort gelöscht, auch aus dem Papierkorb. Niemand sonst kann"
+" sie sehen, und es gibt keine zweite Kopie von ihnen."
 
 #, kde-format
 msgctxt "@title:window"
@@ -1954,12 +3057,13 @@ msgstr ""
 msgctxt "@info"
 msgid ""
 "The player has a library “%1” from another computer already. If that is "
-"yours, and this is your new computer, its photos and albums come here. If it "
-"is somebody else’s, choose another name for yours."
+"yours, and this is your new computer, its photos and albums come here. If it"
+" is somebody else’s, choose another name for yours."
 msgstr ""
 "Der Player hat schon eine Bibliothek „%1“ von einem anderen Computer. Wenn "
 "das deine ist und dies dein neuer Computer, kommen ihre Fotos und Alben "
-"hierher. Wenn sie jemand anderem gehört, wähle für deine einen anderen Namen."
+"hierher. Wenn sie jemand anderem gehört, wähle für deine einen anderen "
+"Namen."
 
 #, kde-format
 msgctxt "@action:button"
@@ -2016,8 +3120,8 @@ msgstr ""
 #, kde-format
 msgctxt "@info"
 msgid ""
-"Your library is not copied to the player, so the TV cannot show it. The copy "
-"can be switched on in the settings."
+"Your library is not copied to the player, so the TV cannot show it. The copy"
+" can be switched on in the settings."
 msgstr ""
 "Deine Bibliothek wird nicht auf den Player kopiert, deshalb kann der "
 "Fernseher sie nicht zeigen. Einschalten kannst du die Kopie in den "
@@ -2049,8 +3153,8 @@ msgstr "Darin ist kein Foto, das auf dem Player ist."
 #, kde-format
 msgctxt "@info %1 of %2 photos"
 msgid ""
-"The photos are being copied to the player: %1 of %2 are there. The slideshow "
-"begins by itself as soon as the first ones are."
+"The photos are being copied to the player: %1 of %2 are there. The slideshow"
+" begins by itself as soon as the first ones are."
 msgstr ""
 "Die Fotos werden auf den Player kopiert: %1 von %2 sind dort. Die Diashow "
 "beginnt von selbst, sobald die ersten da sind."
@@ -2066,15 +3170,59 @@ msgid "There are no photos to show here."
 msgstr "Hier sind keine Fotos zum Zeigen."
 
 #, kde-format
+msgctxt "@info %2: a device"
+msgid ""
+"%1 photo from “%2” waits on the player. Is it yours? Then it comes into your"
+" library, and the next ones by themselves."
+msgid_plural ""
+"%1 photos from “%2” wait on the player. Are they yours? Then they come into "
+"your library, and the next ones by themselves."
+msgstr[0] ""
+"%1 Foto von „%2“ wartet auf dem Player. Ist es deins? Dann kommt es in deine"
+" Bibliothek, und die nächsten von selbst."
+msgstr[1] ""
+"%1 Fotos von „%2“ warten auf dem Player. Sind es deine? Dann kommen sie in "
+"deine Bibliothek, und die nächsten von selbst."
+
+#, kde-format
+msgctxt "@action:button these photos are mine"
+msgid "Yes, Mine"
+msgstr "Ja, meine"
+
+#, kde-format
+msgctxt "@info %1: a device"
+msgid ""
+"The photos from “%1” come into your library now. You find them at the left "
+"under “New”."
+msgstr ""
+"Die Fotos von „%1“ kommen jetzt in deine Bibliothek. Du findest sie links "
+"unter „Neu“."
+
+#, kde-format
+msgctxt "@action:button these photos are not mine"
+msgid "No"
+msgstr "Nein"
+
+#, kde-format
+msgctxt "@info:tooltip"
+msgid ""
+"You are not asked about them again. You can still take them, in the "
+"settings."
+msgstr ""
+"Du wirst nicht wieder danach gefragt. In den Einstellungen kannst du sie "
+"trotzdem noch nehmen."
+
+#, kde-format
 msgctxt "@info the drawing in words"
 msgid ""
-"You copy the photos of a memory card to your library on this computer. The "
-"player at home gets a copy of it by itself. From there, the TV and the app "
-"show them."
+"You copy the photos of a memory card to your library on this computer. Those"
+" of a phone come by themselves at home. The player at home gets a copy of "
+"the library by itself. From there, the TV and the app show them."
 msgstr ""
-"Du kopierst die Fotos einer Speicherkarte in deine Bibliothek auf diesem "
-"Computer. Der Player zu Hause bekommt von selbst eine Kopie davon. Von dort "
-"zeigen sie der Fernseher und die App."
+"Die Fotos einer Speicherkarte kopierst du in deine Bibliothek auf diesem "
+"Computer. Die eines Smartphones kommen zu Hause von selbst. Der Player zu "
+"Hause bekommt von selbst eine Kopie der Bibliothek. Von dort zeigen sie der "
+"Fernseher und die App."
 
 #, kde-format
 msgctxt "@info in a drawing"
@@ -2085,6 +3233,11 @@ msgstr "Speicherkarte"
 msgctxt "@info in a drawing"
 msgid "or a drive"
 msgstr "oder ein Laufwerk"
+
+#, kde-format
+msgctxt "@info in a drawing"
+msgid "Phone"
+msgstr "Smartphone"
 
 #, kde-format
 msgctxt "@info in a drawing"
@@ -2122,6 +3275,11 @@ msgid "you copy"
 msgstr "du kopierst"
 
 #, kde-format
+msgctxt "@info in a drawing, under an arrow"
+msgid "by itself, at home"
+msgstr "von selbst, zu Hause"
+
+#, kde-format
 msgctxt "@info in a drawing, over an arrow"
 msgid "by itself, at home"
 msgstr "von selbst, zu Hause"
@@ -2138,13 +3296,13 @@ msgstr ""
 #, kde-format
 msgctxt "@info"
 msgid ""
-"<b>Your photos live on this computer</b>, in an ordinary folder. What you do "
-"with your photos, you do here: copy new ones from the camera, sort them into "
-"folders, put albums together."
+"<b>Your photos live on this computer</b>, in an ordinary folder. What you do"
+" with your photos, you do here: sort them into folders, put albums together,"
+" take new ones from the camera."
 msgstr ""
-"<b>Deine Fotos sind auf diesem Computer zu Hause</b>, in einem gewöhnlichen "
-"Ordner. Was du mit deinen Fotos machst, machst du hier: neue von der Kamera "
-"kopieren, sie in Ordner sortieren, Alben zusammenstellen."
+"<b>Deine Fotos sind auf diesem Computer</b>, in einem gewöhnlichen Ordner. "
+"Was du mit deinen Fotos tust, tust du hier: sie in Ordner sortieren, Alben "
+"zusammenstellen, neue von der Kamera holen."
 
 #, kde-format
 msgctxt "@info"
@@ -2154,8 +3312,8 @@ msgid ""
 "is added, moved or deleted there. There is nothing to press and nothing to "
 "remember."
 msgstr ""
-"<b>Der Player zu Hause bekommt eine Kopie, von selbst.</b> Immer wenn dieser "
-"Computer zu Hause ist, wird die Kopie auf den neuesten Stand gebracht: Was "
+"<b>Der Player zu Hause bekommt eine Kopie, von selbst.</b> Immer wenn dieser"
+" Computer zu Hause ist, wird die Kopie auf den neuesten Stand gebracht: Was "
 "du hier hinzufügst, verschiebst oder löschst, wird auch dort hinzugefügt, "
 "verschoben oder gelöscht. Du musst nichts drücken und an nichts denken."
 
@@ -2167,8 +3325,8 @@ msgid ""
 "Computer” are never copied."
 msgstr ""
 "<b>Alle zu Hause können die Kopie sehen</b>, auf dem Fernseher und in der "
-"prmp-App, auch während dieser Computer ausgeschaltet ist. Ordner, die du mit "
-"„Nur auf diesem Computer“ kennzeichnest, werden nie kopiert."
+"prmp-App, auch während dieser Computer ausgeschaltet ist. Ordner, die du mit"
+" „Nur auf diesem Computer“ kennzeichnest, werden nie kopiert."
 
 #, kde-format
 msgctxt "@info"
@@ -2176,95 +3334,112 @@ msgid ""
 "<b>New photos from a camera</b><ol><li>Put the memory card into this "
 "computer, or connect the camera or drive with USB.</li><li>Choose “Copy "
 "Photos with prmp Photos” in the popup of the desktop, or the card at the "
-"left of this program, under “Cards and drives”.</li><li>The photos your "
-"library does not have yet are ticked. Press “Copy”. They go into a folder "
-"for their month, such as 2026/2026-07, or into one you name.</li><li>When "
-"the program says that they are in the library, the card can be taken out and "
-"used again.</li></ol>"
+"left of this program, under “Cards, drives and phones”.</li><li>The photos "
+"your library does not have yet are ticked. Press “Copy”. They go into a "
+"folder for their month, such as 2026/2026-07, or into one you "
+"name.</li><li>When the program says that they are in the library, the card "
+"can be taken out and used again.</li></ol>"
 msgstr ""
-"<b>Neue Fotos von einer Kamera</b><ol><li>Stecke die Speicherkarte in diesen "
-"Computer, oder schließe Kamera oder Laufwerk mit USB an.</li><li>Wähle "
-"„Fotos mit prmp Fotos kopieren“ in der Meldung der Arbeitsfläche, oder die "
-"Karte links in diesem Programm, unter „Karten und Laufwerke“.</li><li>Fotos, "
-"die deine Bibliothek noch nicht hat, haben ein Häkchen. Drücke „Kopieren“. "
-"Die kopierten kommen in einen Ordner für ihren Monat, etwa 2026/2026-07, "
-"oder in einen, dem du einen Namen gibst.</li><li>Wenn das Programm sagt, "
-"dass sie in der Bibliothek sind, kannst du die Karte herausnehmen und wieder "
-"verwenden.</li></ol>"
+"<b>Neue Fotos von einer Kamera</b><ol><li>Stecke die Speicherkarte in diesen"
+" Computer, oder schließe die Kamera oder das Laufwerk mit USB "
+"an.</li><li>Wähle „Fotos mit prmp Fotos kopieren“ im Fenster der "
+"Arbeitsumgebung oder die Karte links in diesem Programm, unter „Karten, "
+"Laufwerke und Smartphones“.</li><li>Die Fotos, die deine Bibliothek noch "
+"nicht hat, haben ein Häkchen. Drücke „Kopieren“. Sie kommen in einen Ordner "
+"für ihren Monat, zum Beispiel 2026/2026-07, oder in einen, dem du einen "
+"Namen gibst.</li><li>Wenn das Programm sagt, dass sie in der Bibliothek "
+"sind, kannst du die Karte herausnehmen und wieder verwenden.</li></ol>"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"<b>New photos from a phone</b><ul><li>At home they come by themselves: in "
+"the prmp app on the phone, switch on “Upload from this device” (tab Photos, "
+"menu ⋮) and choose your name there. The phone sends new photos to the "
+"player, and this computer fetches them from there.</li><li>On a trip, press "
+"“From a Phone…” at the left and read the code with the phone. The photos "
+"then come straight into this computer.</li><li>Either way, each photo comes "
+"only once, and those you delete here do not come back.</li></ul>"
+msgstr ""
+"<b>Neue Fotos von einem Smartphone</b><ul><li>Zu Hause kommen sie von "
+"selbst: Schalte in der prmp-App auf dem Smartphone „Hochladen von diesem "
+"Gerät“ ein (Reiter Fotos, Menü ⋮) und wähle dort deinen Namen. Das "
+"Smartphone schickt neue Fotos an den Player, und dieser Computer holt sie "
+"von dort.</li><li>Unterwegs drückst du links auf „Von einem Smartphone…“ und"
+" liest den Code mit dem Smartphone. Die Fotos kommen dann direkt auf diesen "
+"Computer.</li><li>So oder so kommt jedes Foto nur einmal, und die du hier "
+"löschst, kommen nicht wieder.</li></ul>"
+
+#, kde-format
+msgctxt "@info"
+msgid ""
+"<b>See what came</b><br>“New” at the left has the photos of the last 30 days"
+" from everywhere, the latest first. They also are in the folders of their "
+"months."
+msgstr ""
+"<b>Ansehen, was gekommen ist</b><br>In „Neu“ links sind die Fotos der "
+"letzten 30 Tage, egal woher, die neuesten zuerst. Sie sind auch in den "
+"Ordnern ihrer Monate."
 
 #, kde-format
 msgctxt "@info"
 msgid ""
 "<b>Arrange them, if you like</b><ul><li>Folders: drag photos onto a folder "
 "at the left, and they move there. A right click makes new folders, renames "
-"them, or moves them to the trash. You can do the same in the file manager or "
-"another photo program: prmp Photos notices.</li><li>Albums: drag photos onto "
-"“My albums” at the left. An album is a list of photos in the order you "
+"them, or moves them to the trash. You can do the same in the file manager or"
+" another photo program: prmp Photos notices.</li><li>Albums: drag photos "
+"onto “My albums” at the left. An album is a list of photos in the order you "
 "choose, with captions and crops. The photos stay in their folders, "
 "unchanged, and one photo can be in several albums.</li></ul>"
 msgstr ""
 "<b>Ordne sie, wenn du magst</b><ul><li>Ordner: Ziehe Fotos links auf einen "
 "Ordner, und sie kommen dorthin. Mit einem Rechtsklick legst du neue Ordner "
 "an, benennst sie um oder legst sie in den Papierkorb. Das geht auch in der "
-"Dateiverwaltung oder einem anderen Fotoprogramm: prmp Fotos merkt es.</"
-"li><li>Alben: Ziehe Fotos links auf „Meine Alben“. Ein Album ist eine Liste "
-"von Fotos in der Reihenfolge, die du wählst, mit Bildunterschriften und "
-"Ausschnitten. Die Fotos bleiben unverändert in ihren Ordnern, und ein Foto "
-"kann in mehreren Alben sein.</li></ul>"
+"Dateiverwaltung oder einem anderen Fotoprogramm: prmp Fotos merkt "
+"es.</li><li>Alben: Ziehe Fotos links auf „Meine Alben“. Ein Album ist eine "
+"Liste von Fotos in der Reihenfolge, die du wählst, mit Bildunterschriften "
+"und Ausschnitten. Die Fotos bleiben unverändert in ihren Ordnern, und ein "
+"Foto kann in mehreren Alben sein.</li></ul>"
 
 #, kde-format
 msgctxt "@info"
 msgid ""
-"<b>Show them</b><ul><li>On the TV: open an album or a folder and press “Show "
-"on the TV”. What the player does not have yet is copied first.</li><li>On "
+"<b>Show them</b><ul><li>On the TV: open an album or a folder and press “Show"
+" on the TV”. What the player does not have yet is copied first.</li><li>On "
 "this computer: press “Slideshow Here”. That needs no player, so it works on "
 "a trip, too.</li><li>With the phone: the tab Photos of the prmp app has all "
 "albums that are on the player.</li></ul>"
 msgstr ""
-"<b>Zeige sie</b><ul><li>Auf dem Fernseher: Öffne ein Album oder einen Ordner "
-"und drücke „Auf dem Fernseher zeigen“. Was der Player noch nicht hat, wird "
+"<b>Zeige sie</b><ul><li>Auf dem Fernseher: Öffne ein Album oder einen Ordner"
+" und drücke „Auf dem Fernseher zeigen“. Was der Player noch nicht hat, wird "
 "zuerst kopiert.</li><li>Auf diesem Computer: Drücke „Diashow hier“. Dafür "
 "braucht es keinen Player, es geht also auch auf Reisen.</li><li>Mit dem "
-"Smartphone: Im Reiter Fotos der prmp-App sind alle Alben, die auf dem Player "
-"sind.</li></ul>"
+"Smartphone: Im Reiter Fotos der prmp-App sind alle Alben, die auf dem Player"
+" sind.</li></ul>"
 
 #, kde-format
 msgctxt "@info"
 msgid ""
-"<b>Photos from a phone</b><br>The prmp app sends them to the player, into "
-"the folder for uploads; at the left it is under “Photos on the player”. From "
-"there they do not come into your library by themselves yet. To have them in "
-"it, connect the phone with a USB cable and copy its photos in the file "
-"manager into a folder of your library."
+"<b>On a trip</b><br>Copy from the camera and the phone, sort and put albums "
+"together as at home. The status bar says that the player is away and how "
+"many photos are waiting. Once you are back, they are copied by themselves."
 msgstr ""
-"<b>Fotos von einem Smartphone</b><br>Die prmp-App schickt sie an den Player, "
-"in den Ordner für hochgeladene Fotos; links ist er unter „Fotos auf dem "
-"Player“. Von dort kommen sie noch nicht von selbst in deine Bibliothek. Um "
-"sie darin zu haben, schließe das Smartphone mit einem USB-Kabel an und "
-"kopiere seine Fotos in der Dateiverwaltung in einen Ordner deiner Bibliothek."
-
-#, kde-format
-msgctxt "@info"
-msgid ""
-"<b>On a trip</b><br>Copy, sort and put albums together as at home. The "
-"status bar says that the player is away and how many photos are waiting. "
-"Once you are back, they are copied by themselves."
-msgstr ""
-"<b>Auf Reisen</b><br>Kopiere, sortiere und stelle Alben zusammen wie zu "
-"Hause. In der Statusleiste steht, dass der Player nicht da ist und wie viele "
-"Fotos warten. Wenn du zurück bist, werden sie von selbst kopiert."
+"<b>Unterwegs</b><br>Kopiere von der Kamera und vom Smartphone, sortiere und "
+"stelle Alben zusammen wie zu Hause. In der Statusleiste steht, dass der "
+"Player nicht da ist und wie viele Fotos warten. Wenn du zurück bist, werden "
+"sie von selbst kopiert."
 
 #, kde-format
 msgctxt "@info"
 msgid ""
 "<b>When something was deleted by mistake</b><br>What you delete here is in "
 "the trash of this computer. On the player, too, it is kept for 30 days, in "
-"the hidden folder .trash beside the copy. When many photos are gone at once, "
-"for example because a disk is not plugged in, the program asks before it "
+"the hidden folder .trash beside the copy. When many photos are gone at once,"
+" for example because a disk is not plugged in, the program asks before it "
 "removes them from the player."
 msgstr ""
-"<b>Wenn etwas aus Versehen gelöscht wurde</b><br>Was du hier löschst, ist im "
-"Papierkorb dieses Computers. Auch auf dem Player bleibt es 30 Tage, im "
+"<b>Wenn etwas aus Versehen gelöscht wurde</b><br>Was du hier löschst, ist im"
+" Papierkorb dieses Computers. Auch auf dem Player bleibt es 30 Tage, im "
 "versteckten Ordner .trash neben der Kopie. Wenn viele Fotos auf einmal weg "
 "sind, zum Beispiel weil eine Festplatte nicht angeschlossen ist, fragt das "
 "Programm, bevor es sie vom Player entfernt."
@@ -2294,6 +3469,15 @@ msgid "How prmp Photos works"
 msgstr "So funktioniert prmp Fotos"
 
 #, kde-format
+msgctxt "@info"
+msgid ""
+"This is the whole of it at a glance. The tutorials (button below) go through"
+" one thing at a time, while you do it."
+msgstr ""
+"Das ist alles auf einen Blick. Die Anleitungen (Schaltfläche unten) gehen "
+"eine Sache nach der anderen durch, während du sie machst."
+
+#, kde-format
 msgctxt "@info %1: a folder, %2: a name"
 msgid "Your library is the folder %1. On the player it is called %2."
 msgstr "Deine Bibliothek ist der Ordner %1. Auf dem Player heißt sie %2."
@@ -2307,3 +3491,8 @@ msgstr "Im Alltag"
 msgctxt "@title:group"
 msgid "Good to know"
 msgstr "Gut zu wissen"
+
+#, kde-format
+msgctxt "@action:button"
+msgid "Tutorials"
+msgstr "Anleitungen"

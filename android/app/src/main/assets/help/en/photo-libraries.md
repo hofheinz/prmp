@@ -2,8 +2,11 @@
 
 Everyone in the household keeps their photos on their own computer, in an ordinary folder: their **photo library**. The program **prmp Photos** on that computer makes a copy of it on the player, by itself. The TV and this app show the copies, also while the computers are switched off or away.
 
+The **tutorials** show each way step by step: **Tutorials** in the menu (⋮) of the Photos tab.
+
 ## The way of a photo
 - **From a camera to your computer**: put the memory card into the computer and copy the photos with prmp Photos. It leaves out those that are there already.
+- **From a phone to your computer**: at home this happens by itself, by way of the player. On a trip, the phone sends its photos straight to the computer.
 - **On your computer** you keep and arrange them: sort them into folders, put albums together, turn and crop them, write captions. Do as much of this as you like; none of it is necessary.
 - **From your computer to the player**: this happens by itself whenever the computer is at home. What you add, move or delete on the computer is added, moved or deleted in the copy.
 - **From the player to the TV and this app**: everything that has been copied can be shown, at any time.
@@ -21,11 +24,23 @@ Everyone in the household keeps their photos on their own computer, in an ordina
 
 **How photos get here**, in the menu (⋮) of the Photos tab, lists the libraries on the player and says when each copy was last complete.
 
-## Photos of a phone
-This app can send new photos to the player: **Upload from this device** in the menu (⋮) of the Photos tab. They go into the player’s folder for uploads, and the TV can show them at once. They do not come into the library on your computer by themselves yet. To have them there, connect the phone to the computer with a USB cable and copy them into a folder of your library.
+## Photos of a phone, at home
+- Switch on **Upload from this device**, in the menu (⋮) of the Photos tab. The phone then sends its new photos to the player by itself, and the TV can show them at once. [Photos](photos) says more about it.
+- Say whose they are: choose your name under **Into whose library**. Or wait: prmp Photos on your computer asks whether the photos that wait on the player are yours.
+- As soon as your computer is on and at home, it fetches the photos into your library, each into the folder of its month. In prmp Photos they are under **New**. On the player they move from the folder of the phone into the copy of your library; albums that have them keep them.
+
+What you delete in your library does not come back from the phone. What you delete on the phone stays in the library.
 
 ## On a trip
 Take the computer with you and go on as at home: copy photos from the camera, sort them, put albums together, show a slideshow on the computer. prmp Photos says how many photos are waiting. Back home, they are copied by themselves.
+
+Photos of the phone go straight to the computer, without the player and without the internet:
+- Connect both to the same Wi-Fi, or the computer to the hotspot of the phone.
+- On the computer, click **From a Phone…** in prmp Photos. A window shows a code. If the window says something about the firewall, press **Let Phones In** there; that is needed only once.
+- Scan the code with **Send to a computer**. It is in the menu (⋮) of the Photos tab and in [Settings](settings) → App. On a trip only the settings have it, as the Photos tab needs the player. The camera of the phone can read the code, too: it offers a link that opens the app.
+- The app says how many of the photos the library does not have yet. Choose the folders and from when on, and tap **Send**. Leave the app open until all are there. If something interrupts it, scan the code again: it goes on where it was.
+
+The app sends photos only to a computer nearby, never through the internet. The code is good only while the window on the computer is open. Photos that the phone also sends to the player do not come twice.
 
 ## Who sees what
 Everyone paired with the player sees the copies of all libraries. prmp Photos asks at the beginning which folders are to stay on your computer. Later, right click on a folder and choose **Only on This Computer**. It is then never copied, and what was already copied of it is deleted on the player.

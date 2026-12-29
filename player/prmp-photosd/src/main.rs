@@ -3,12 +3,13 @@
 //! and talks to it ([`server`]).
 //!
 //! The library is an ordinary folder ([`service`]); the service keeps an
-//! index of it, takes in photos from cameras, and keeps a copy of it on the
-//! player ([`copier`], [`plan`], [`remote`]).
+//! index of it, takes in photos from cameras and phones ([`receive`]), and
+//! keeps a copy of it on the player ([`copier`], [`plan`], [`remote`]).
 
 mod copier;
 mod home;
 mod plan;
+mod receive;
 mod remote;
 mod server;
 mod service;

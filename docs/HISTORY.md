@@ -116,6 +116,7 @@ other document. A new version's record goes before the last chapter.
 - [1.2.1](#121-a-soundbar-that-sleeps-and-no-stop-after-a-channel-has-come) A soundbar that sleeps, and no stop after a channel has come
 - [1.3.0](#130-a-photo-library-on-everyones-own-computer) A photo library on everyone's own computer
 - [1.3.1](#131-the-sidebar-stays-where-it-is) The sidebar stays where it is
+- [1.4.0](#140-photos-from-phones-and-tutorials) Photos from phones, and tutorials
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -6144,9 +6145,51 @@ moment later. And some German texts read as if the reader were addressed formall
 - **The sidebar scrolls to the place that is shown only when another place is shown.**
   It did so whenever it was filled again: for every photo that arrived and every change
   of the copy's state, which is all the time while something is copied. The other
-  lists were tried the same way, before and after photos arrived, and stay.
+  lists were tried the same way, before and after photos arrived, and stay. While 900
+  photos were copied, the bar of the old program jumped back, that of the new one stayed.
 - **German texts**: no sentence begins with "Ihr…", or with "Sie" and a plural verb,
   where things are meant. STYLE.md has the rule.
+
+## 1.4.0 Photos from phones, and tutorials
+
+*Why*: photos from phones went into a folder of the player and stayed there. It grew
+without end, and they were in nobody's library. On a trip they could not get to the
+laptop at all but by cable. And with libraries, copies and phones, someone new needs
+more than a page that explains the whole: they want to do one thing, now.
+
+*Changed* (DESIGN §8.21, §8.23):
+
+- **The folder for uploads is an inbox.** Each device in it belongs to one library; the
+  app or prmp Photos says to which, and prmp Photos asks if nobody has. The laptop
+  fetches the photos into the folders of their months. The player then moves its file to
+  the place the photo has in the copy, so albums and the TV never miss it.
+- **Straight from the phone to the laptop**, by a QR code: over TLS, with a key for the
+  occasion, through a door that is open as long as the window is. The app needs no
+  player for that and need not be paired. Tried with the app itself against the laptop's
+  service: menu, question, comparing, sending, done; and with a stand-in phone for what
+  goes wrong on the way.
+- **Photos are recognised by size and beginning** (`POST /photos/uploads/known`) on both
+  ways, so one that takes both comes once. The app asked with the hash of the whole file
+  before, for which it read each photo; `/photos/uploads/wanted` stays for apps before.
+- **New**, in prmp Photos: what came in the last 30 days, together what came together.
+- **Tutorials** in prmp Photos (seven) and in the app (six), in English and German.
+- The TLS server and the pieces of the system that prmpd and prmp-photosd share moved
+  into `prmp-serve`.
+
+*Considered*:
+
+- **Fetching the photos from the phone** instead of the phone sending them: Android lets
+  no app listen for long in the background, and at home the phone is there more often
+  than the laptop is on. The player is on all the time.
+- **The laptop as a player for the app to pair with**: the pairing would last, and with it
+  a door open at all times. A code for each time is no more work.
+
+*Tried and dropped*: the app's connection to the laptop first used the proxy that is set
+for the internet, if there is one, and hung. The last report ("done") came only when the
+app's screen was looked at; it is now sent before anything else.
+
+*Not tried*: real phones, their hotspots and hotel networks; Plasma with ufw switched on
+(the profile and the command were tried without it).
 
 ## The configuration file's format, version by version
 

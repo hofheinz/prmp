@@ -357,6 +357,11 @@ data class UiPrefs(
     val guideNarrow: Boolean = false,
     /** The Photos tab has explained once where the photos come from. */
     val photosExplained: Boolean = false,
+    /** The tutorial being done, by its key, and its step (from 0). */
+    val tutorial: String? = null,
+    val tutorialStep: Int = 0,
+    /** The tutorials gone through to the end. */
+    val tutorialsDone: Set<String> = emptySet(),
     /** Light, dark or as Android is set. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** The app's colours. */
@@ -497,6 +502,9 @@ class UiSettings(context: Context) {
             tvView = enumOf("tv_view", d.tvView),
             guideNarrow = prefs.getBoolean("guide_narrow", d.guideNarrow),
             photosExplained = prefs.getBoolean("photos_explained", d.photosExplained),
+            tutorial = prefs.getString("tutorial", null),
+            tutorialStep = prefs.getInt("tutorial_step", 0),
+            tutorialsDone = prefs.getStringSet("tutorials_done", null)?.toSet().orEmpty(),
             themeMode = enumOf("theme", d.themeMode),
             palette = enumOf("palette", d.palette),
             pureBlack = prefs.getBoolean("pure_black", d.pureBlack),
@@ -544,6 +552,9 @@ class UiSettings(context: Context) {
             putString("tv_view", p.tvView.name)
             putBoolean("guide_narrow", p.guideNarrow)
             putBoolean("photos_explained", p.photosExplained)
+            putString("tutorial", p.tutorial)
+            putInt("tutorial_step", p.tutorialStep)
+            putStringSet("tutorials_done", p.tutorialsDone)
             putString("theme", p.themeMode.name)
             putString("palette", p.palette.name)
             putBoolean("pure_black", p.pureBlack)

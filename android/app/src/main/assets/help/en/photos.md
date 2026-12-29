@@ -57,6 +57,7 @@ New photos of a phone or tablet can go to the player by themselves. They go into
 - **Folders on this device**: the camera's at first. You can choose others, for example for pictures from a messenger.
 - **From when on**: *From today on* leaves the older photos out, *All there are* uploads those too. That can take several hours. It is faster with **Upload now** and the app left open.
 - **Only on Wi-Fi** applies to uploading in the background. **Upload now** uses the network there is.
+- **Into whose library**: with your name here, your computer fetches the photos into your library (see [How photos get here](photo-libraries)).
 - With several players, **To which player** chooses one.
 
 The app uploads shortly after you take photos, if the player can be reached. Away from home it waits, and tries again later. Android decides when exactly apps may work in the background; a few hours can pass while the battery saver is on.

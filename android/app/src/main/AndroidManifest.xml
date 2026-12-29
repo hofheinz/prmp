@@ -49,12 +49,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Pairing links from the QR code shown by `prmpctl pair`. -->
+            <!-- The links in QR codes: of `prmpctl pair`, and of prmp Photos on a computer that takes photos from phones. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="prmp" android:host="pair" />
+                <data android:scheme="prmp" />
+                <data android:host="pair" />
+                <data android:host="photos" />
             </intent-filter>
             <!-- Web addresses shared from other apps: played as online videos. -->
             <intent-filter>

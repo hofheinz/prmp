@@ -756,7 +756,11 @@ What is deleted in a library stays in `Libraries/.trash` for 30 days. Setting it
 [DESKTOP.md](../docs/DESKTOP.md).
 
 **From a phone**: uploading is switched on for each phone in the menu ⋮ of the
-Photos tab. The photos are in `Uploads`, by device and month.
+Photos tab. The photos are in `Uploads`, by device and month. If their owner has a
+library, choose it there under **Into whose library**: the owner's computer then
+fetches them, and `Uploads` does not grow. `prmpctl photos` lists what
+waits there and for whom, `prmpctl photos sender "Anna's phone" anna` sets it. On a trip, a phone can send its photos straight to the
+computer: [DESKTOP.md](../docs/DESKTOP.md#photos-from-a-phone).
 
 A slideshow uses the remote control: left and right for the photo before and
 after, OK to stop and go on, up and down for the date and the place in the

@@ -1704,9 +1704,8 @@ only the player has, `player_photos.rs` the slideshow.
   cores (`BlackScreen::mix`). Music and the radio go on; a film, a channel or a web
   page ends for the photos, and starting one ends them. While photos are shown the
   TV does not go off as idle, unless the show has been paused for an hour.
-- **From the phone**: the app asks which photos the player lacks, by the SHA-256 of
-  their bytes, and sends those as they are, one after the other. prmpd writes each
-  next to its place, compares the hash, looks whether it is a photo at all and only
+- **From the phone**: the app asks which photos the player lacks, and sends those as they
+  are, one after the other. prmpd writes each next to its place, compares its SHA-256, looks whether it is a photo at all and only
   then gives it its name, in `Uploads/<device>/<year>-<month>/`. It remembers the
   hashes (`photo_uploads` in `state.db`), so a photo deleted or moved on the player
   does not come again, unless the sender says `again`. It never writes over a file: a
@@ -1860,17 +1859,55 @@ Anywhere    memory card ──► laptop: library
   the library from it.
 - It is a copy, no backup: what is deleted and not missed for 30 days is gone.
 
-**Planned**, in this order:
+**Photos from phones** reach a library in two ways. Neither changes or deletes anything
+on the phone, and a photo that comes both ways is there once.
 
-1. *Photos from phones reach the laptop.* The folder for uploads becomes an inbox for
-   each person: the laptop fetches what is in it into its library, and when a photo is
-   back as part of the copy, the inbox's is deleted. On a trip, prmp Photos shows a QR
-   code with the laptop's address, and the phone sends what the laptop lacks directly;
-   the service listens on the network only while that window is open. The phone delivers
-   to both, laptop and player, and each asks only for what it lacks: so photos from a
-   trip can be shown on the TV before the laptop has been switched on. A phone on a USB
-   cable appears like a memory card. New photos go into folders by month, and a view
-   lists what is new, so nobody has to sort them.
+- **At home, by way of the player.** The app sends new photos to the player's folder for
+  uploads by itself, as in §8.21. That folder is an inbox: `Uploads/<sender>/…`, a
+  sender being a phone (or whoever sends from a computer without a library). Each sender
+  belongs to one library, noted beside its copy (`senders` in `.prmp-library.json`); the
+  phone's app or prmp Photos says to which. The laptop's service looks into its inbox
+  whenever it compares, and every two minutes besides, which is one small request.
+- **The laptop decides, the player does it**, as for the copy. For each file of the
+  inbox the service asks its own library by fingerprint. If the library does not know
+  it, it fetches the file and puts it into the folder for its month. If the library has
+  it, the player moves its file from the inbox to the place the photo has in the copy:
+  so nothing is sent back, albums find it again, and at no time is it missing on the
+  player. If it came once and has been deleted since, it goes to the trash. What is
+  to stay on the laptop only is deleted from the inbox.
+- **Nothing of the inbox is touched while a question is open** (many files gone, a
+  library that is not there): a photo that seems to be deleted might only be out of reach.
+- **On a trip, directly.** *From a phone* in prmp Photos shows a QR code: a link
+  `prmp://photos` with the laptop's addresses, port, the fingerprint of its certificate
+  and a key. The app reads it, asks what the library lacks and sends that. For this the
+  service opens a second door, the only one it has to the network (`receive.rs`): TLS with a
+  certificate made for the occasion, the key as the token, and only the routes a sender
+  needs, none that shows or changes a photo. It closes with the window, or a minute after
+  the program has gone. Its port is always 7444, so that a firewall can be told.
+- **The app's side of it** (`PhotoHandover`) works without a player and without being
+  paired: it is in Settings → App, on the pairing screen, and in the Photos tab. It goes
+  only to addresses in a network the phone is part of (`LocalNetwork.way`), over that
+  network's own sockets, as Android prefers mobile data to a Wi-Fi without internet, and
+  past any proxy. A link that another app opens is asked about first, as anyone can make
+  one. If the computer stops answering, the app tries for half a minute, then says so and
+  offers to go on. Each photo arrives whole or not at all.
+- **Which photos are missing** is asked by fingerprint (`POST /photos/uploads/known`), on
+  both ways, and the app keeps the fingerprints it has read. So the player does not
+  take a photo again that has come to it with a library's copy.
+- **New**: what came in the last 30 days, from cards and phones, latest first. The
+  service knows it from the list of files it has taken in, wherever they were moved since.
+
+**Explanations.** The way of a photo has several parts on two or three devices, and
+nobody has it in mind from the start. So each program explains it in three depths, in
+the reader's words: a drawing of the way (*How prmp Photos Works*, *How photos get
+here*), tutorials, and the help pages or DESKTOP.md. A tutorial is one errand in four or
+five steps. It stays beside what it speaks of (a panel in prmp Photos, which can point
+at the button it means; a bar at the bottom in the app, which leads back), and remembers
+its step. It says what to do and lets the user do it; it presses nothing itself.
+
+**Planned**:
+
+1. *A phone on a USB cable* as a place to copy from, like a memory card.
 2. *Personal albums can be changed in the app.* Album files are then the only thing
    that changes on both sides; if one was changed on both since the last time, both
    versions are kept.

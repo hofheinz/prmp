@@ -27,7 +27,10 @@ class QLabel;
 class QSlider;
 class QStackedWidget;
 class Sidebar;
+class PhoneDialog;
+class Pointer;
 class Thumbs;
+class Tutorials;
 struct Answer;
 
 class Window : public KXmlGuiWindow
@@ -146,6 +149,16 @@ private:
     void pair();
     void setUp();
     void explain();
+    /// Photos from a phone in the same network.
+    void fromPhone();
+    /// Whether photos of a phone that wait on the player are the user's.
+    void updateSenders();
+    /// The tutorials beside the photos; `id`: right one of them.
+    void teach(const QString &id = {});
+    /// Show where something is, for a tutorial: a part of the sidebar (see
+    /// Sidebar::rectOf()), `photos`, `status`, `menu`, or an action of the
+    /// toolbar (`action:slideshow`).
+    void pointAt(const QString &what);
     /// With an own library or without one: what to show first.
     void begin();
     void settings();
@@ -162,11 +175,19 @@ private:
     PhotoView *m_view;
     PhotoPage *m_page;
     QStackedWidget *m_pages;
+    Tutorials *m_tutorials;
+    Pointer *m_pointer;
+    QWidget *m_copyStatus;
+    QPointer<PhoneDialog> m_phone;
     QLabel *m_status;
     QSlider *m_zoom;
 
     KMessageWidget *m_connection;
     KMessageWidget *m_question;
+    /// Whose photos those of a phone are.
+    KMessageWidget *m_whose;
+    /// The one asked about.
+    QString m_sender;
     KMessageWidget *m_fresh;
     KMessageWidget *m_hint;
     KMessageWidget *m_message;
@@ -176,6 +197,7 @@ private:
     KActionMenu *m_addTo;
     QAction *m_new;
     QAction *m_copy;
+    QAction *m_fromPhone;
     QAction *m_remove;
     QAction *m_undo;
     QAction *m_open;

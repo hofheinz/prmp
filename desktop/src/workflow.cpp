@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
@@ -24,19 +25,19 @@ WayOfPhotos::WayOfPhotos(QWidget *parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     // For whoever cannot see it.
     setAccessibleName(i18nc("@info the drawing in words",
-                            "You copy the photos of a memory card to your library on this computer. The player at home gets a copy of it by itself. From there, the TV and the app show them."));
+                            "You copy the photos of a memory card to your library on this computer. Those of a phone come by themselves at home. The player at home gets a copy of the library by itself. From there, the TV and the app show them."));
 }
 
 QSize WayOfPhotos::sizeHint() const
 {
     const int line = fontMetrics().height();
-    return {line * 40, line * 13};
+    return {line * 40, line * 13 + line / 2};
 }
 
 QSize WayOfPhotos::minimumSizeHint() const
 {
     const int line = fontMetrics().height();
-    return {line * 34, line * 13};
+    return {line * 34, line * 13 + line / 2};
 }
 
 void WayOfPhotos::changeEvent(QEvent *e)
@@ -56,10 +57,11 @@ void WayOfPhotos::paintEvent(QPaintEvent *)
     const QColor ink = colours.color(QPalette::WindowText);
     const QColor accent = colours.color(QPalette::Highlight);
     const int line = fontMetrics().height();
-    // Four columns with arrows between them; the last has two boxes.
+    // Four columns with arrows between them; the first and the last have two
+    // boxes.
     const double gap = width() * 0.115;
     const double w = (width() - 3 * gap - 4) / 4;
-    const double h = line * 9.2;
+    const double h = line * 9.6;
     const double top = line * 0.7;
     const auto column = [&](int n) {
         return 2 + n * (w + gap);
@@ -75,25 +77,27 @@ void WayOfPhotos::paintEvent(QPaintEvent *)
         p.setBrush(fill);
         p.drawRoundedRect(r, 8, 8);
         p.setPen(ink);
+        // The icon, and the words below it; in a small box with one word both
+        // are in its middle.
         const bool flat = r.height() < h * 0.7;
-        const int size = flat ? line * 2 : line * 3;
+        const double size = flat ? line * 1.7 : line * 3;
+        const double above = !flat ? line * 0.5 : text.isEmpty() ? (r.height() - size - line * 1.1) / 2 : line * 0.3;
         QIcon icon;
         for (const auto &i : icons) {
             icon = icon.isNull() ? QIcon::fromTheme(i) : icon;
         }
-        const QRectF at = flat ? QRectF(r.left() + line * 0.5, r.center().y() - size / 2.0, size, size) : QRectF(r.center().x() - size / 2.0, r.top() + line * 0.5, size, size);
-        icon.paint(&p, at.toRect());
-        const QRectF words = flat ? r.adjusted(line * 0.8 + size, 2, -4, -2) : r.adjusted(5, line * 0.7 + size, -5, -4);
-        const auto how = flat ? int(Qt::AlignVCenter | Qt::AlignLeft) : int(Qt::AlignHCenter | Qt::AlignTop);
+        icon.paint(&p, QRectF(r.center().x() - size / 2, r.top() + above, size, size).toRect());
+        const auto words = r.adjusted(3, above + size + line * 0.1, -3, -2);
+        constexpr int how = int(Qt::AlignHCenter | Qt::AlignTop) | Qt::TextWordWrap;
         p.setFont(bold);
-        p.drawText(words, how | Qt::TextWordWrap, title);
+        p.drawText(words, how, title);
         if (!text.isEmpty()) {
-            const auto used = QFontMetricsF(bold).boundingRect(words, how | Qt::TextWordWrap, title);
+            const auto used = QFontMetricsF(bold).boundingRect(words, how, title);
             p.setFont(font());
-            p.drawText(QRectF(words.left(), used.bottom() + 1, words.width(), words.bottom() - used.bottom()), how | Qt::TextWordWrap, text);
+            p.drawText(QRectF(words.left(), used.bottom() + 1, words.width(), words.bottom() - used.bottom()), how, text);
         }
     };
-    const auto arrow = [&](QPointF from, QPointF to, const QString &text, bool byItself) {
+    const auto arrow = [&](QPointF from, QPointF to, const QString &text, bool byItself, bool below = false) {
         QColor c = byItself ? accent : ink;
         p.setPen(QPen(c, 2, byItself ? Qt::SolidLine : Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);
@@ -108,17 +112,20 @@ void WayOfPhotos::paintEvent(QPaintEvent *)
         if (!text.isEmpty()) {
             p.setPen(ink);
             p.setFont(font());
-            p.drawText(QRectF(from.x() - 4, from.y() - line * 3.4, to.x() - from.x() + 8, line * 3), Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, text);
+            const double y = below ? std::max(from.y(), to.y()) + line * 0.4 : std::min(from.y(), to.y()) - line * 3.4;
+            p.drawText(QRectF(from.x() - 4, y, to.x() - from.x() + 8, line * 3), Qt::AlignHCenter | (below ? Qt::AlignTop : Qt::AlignBottom) | Qt::TextWordWrap, text);
         }
     };
     const double middle = top + h / 2;
-    box({column(0), top, w, h}, {u"media-flash-sd-mmc"_s, u"media-flash"_s, u"camera-photo"_s}, i18nc("@info in a drawing", "Memory card"), i18nc("@info in a drawing", "or a drive"), false);
+    const double half = (h - line * 0.8) / 2;
+    box({column(0), top, w, half}, {u"media-flash-sd-mmc"_s, u"media-flash"_s, u"camera-photo"_s}, i18nc("@info in a drawing", "Memory card"), i18nc("@info in a drawing", "or a drive"), false);
+    box({column(0), top + h - half, w, half}, {u"smartphone"_s, u"phone"_s}, i18nc("@info in a drawing", "Phone"), {}, false);
     box({column(1), top, w, h}, {u"computer-laptop"_s, u"computer"_s}, i18nc("@info in a drawing", "This computer"), i18nc("@info in a drawing", "your library: you keep and arrange it here"), true);
     box({column(2), top, w, h}, {u"network-server"_s, u"drive-harddisk"_s}, i18nc("@info in a drawing", "Player at home"), i18nc("@info in a drawing", "a copy of your library, for everyone"), false);
-    const double half = (h - line * 0.8) / 2;
     box({column(3), top, w, half}, {u"video-television"_s}, i18nc("@info in a drawing", "TV"), {}, false);
     box({column(3), top + h - half, w, half}, {u"smartphone"_s, u"phone"_s}, i18nc("@info in a drawing", "App"), {}, false);
-    arrow({column(0) + w, middle}, {column(1), middle}, i18nc("@info in a drawing, over an arrow", "you copy"), false);
+    arrow({column(0) + w, top + half / 2}, {column(1), middle - line * 1.6}, i18nc("@info in a drawing, over an arrow", "you copy"), false);
+    arrow({column(0) + w, top + h - half / 2}, {column(1), middle + line * 1.6}, i18nc("@info in a drawing, under an arrow", "by itself, at home"), true, true);
     arrow({column(1) + w, middle}, {column(2), middle}, i18nc("@info in a drawing, over an arrow", "by itself, at home"), true);
     arrow({column(2) + w, middle}, {column(3), top + half / 2}, {}, true);
     arrow({column(2) + w, middle}, {column(3), top + h - half / 2}, {}, true);
@@ -157,7 +164,7 @@ QList<QWidget *> idea()
     return {
         point(u"folder-pictures"_s,
               i18nc("@info",
-                    "<b>Your photos live on this computer</b>, in an ordinary folder. What you do with your photos, you do here: copy new ones from the camera, sort them into folders, put albums together.")),
+                    "<b>Your photos live on this computer</b>, in an ordinary folder. What you do with your photos, you do here: sort them into folders, put albums together, take new ones from the camera.")),
         point(u"network-server"_s,
               i18nc("@info",
                     "<b>The player at home gets a copy, by itself.</b> Whenever this computer is at home, the copy is brought up to date: what you add, move or delete here is added, moved or deleted there. There is nothing to press and nothing to remember.")),
@@ -173,9 +180,17 @@ QList<QWidget *> daily()
         point(u"media-flash-sd-mmc"_s,
               i18nc("@info",
                     "<b>New photos from a camera</b><ol><li>Put the memory card into this computer, or connect the camera or drive with USB.</li>"
-                    "<li>Choose “Copy Photos with prmp Photos” in the popup of the desktop, or the card at the left of this program, under “Cards and drives”.</li>"
+                    "<li>Choose “Copy Photos with prmp Photos” in the popup of the desktop, or the card at the left of this program, under “Cards, drives and phones”.</li>"
                     "<li>The photos your library does not have yet are ticked. Press “Copy”. They go into a folder for their month, such as 2026/2026-07, or into one you name.</li>"
                     "<li>When the program says that they are in the library, the card can be taken out and used again.</li></ol>")),
+        point(u"smartphone"_s,
+              i18nc("@info",
+                    "<b>New photos from a phone</b><ul><li>At home they come by themselves: in the prmp app on the phone, switch on “Upload from this device” (tab Photos, menu ⋮) and choose your name there. The phone sends new photos to the player, and this computer fetches them from there.</li>"
+                    "<li>On a trip, press “From a Phone…” at the left and read the code with the phone. The photos then come straight into this computer.</li>"
+                    "<li>Either way, each photo comes only once, and those you delete here do not come back.</li></ul>")),
+        point(u"document-open-recent"_s,
+              i18nc("@info",
+                    "<b>See what came</b><br>“New” at the left has the photos of the last 30 days from everywhere, the latest first. They also are in the folders of their months.")),
         point(u"folder-image"_s,
               i18nc("@info",
                     "<b>Arrange them, if you like</b><ul><li>Folders: drag photos onto a folder at the left, and they move there. A right click makes new folders, renames them, or moves them to the trash. You can do the same in the file manager or another photo program: prmp Photos notices.</li>"
@@ -193,12 +208,9 @@ namespace
 QList<QWidget *> more(const Own *own)
 {
     return {
-        point(u"smartphone"_s,
-              i18nc("@info",
-                    "<b>Photos from a phone</b><br>The prmp app sends them to the player, into the folder for uploads; at the left it is under “Photos on the player”. From there they do not come into your library by themselves yet. To have them in it, connect the phone with a USB cable and copy its photos in the file manager into a folder of your library.")),
         point(u"computer-laptop"_s,
               i18nc("@info",
-                    "<b>On a trip</b><br>Copy, sort and put albums together as at home. The status bar says that the player is away and how many photos are waiting. Once you are back, they are copied by themselves.")),
+                    "<b>On a trip</b><br>Copy from the camera and the phone, sort and put albums together as at home. The status bar says that the player is away and how many photos are waiting. Once you are back, they are copied by themselves.")),
         point(u"user-trash"_s,
               i18nc("@info",
                     "<b>When something was deleted by mistake</b><br>What you delete here is in the trash of this computer. On the player, too, it is kept for 30 days, in the hidden folder .trash beside the copy. When many photos are gone at once, for example because a disk is not plugged in, the program asks before it removes them from the player.")),
@@ -230,6 +242,9 @@ WorkflowDialog::WorkflowDialog(const Own *own, QWidget *parent)
         l->setContentsMargins(0, 10, 0, 2);
         lines->addWidget(l);
     };
+    auto *shorter = new QLabel(i18nc("@info", "This is the whole of it at a glance. The tutorials (button below) go through one thing at a time, while you do it."));
+    shorter->setWordWrap(true);
+    lines->addWidget(shorter);
     lines->addWidget(new WayOfPhotos);
     const auto add = [lines](const QList<QWidget *> &points) {
         for (auto *w : points) {
@@ -248,6 +263,12 @@ WorkflowDialog::WorkflowDialog(const Own *own, QWidget *parent)
     scroll->setWidget(page);
     all->addWidget(scroll);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    auto *tutorials = buttons->addButton(i18nc("@action:button", "Tutorials"), QDialogButtonBox::HelpRole);
+    tutorials->setIcon(QIcon::fromTheme(u"help-hint"_s));
+    connect(tutorials, &QPushButton::clicked, this, [this] {
+        Q_EMIT tutorialsWanted();
+        accept();
+    });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     all->addWidget(buttons);
     resize(780, 720);

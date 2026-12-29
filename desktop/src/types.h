@@ -121,9 +121,29 @@ struct Show {
     static Show of(const QJsonObject &o);
 };
 
+/// A device that sends photos to the player.
+struct Sender {
+    QString name;
+    /// So many of its photos wait on the player.
+    int photos = 0;
+    /// The library they come into; empty: that was not said yet.
+    QString library;
+
+    static QList<Sender> all(const QJsonArray &a);
+    bool operator==(const Sender &) const = default;
+};
+
 /// What the window shows, and the TV can show.
 struct Place {
-    enum Kind { None, Albums, AnAlbum, Loose, AFolder };
+    enum Kind {
+        None,
+        Albums,
+        AnAlbum,
+        Loose,
+        /// The photos of the last weeks, wherever they are.
+        New,
+        AFolder,
+    };
 
     Kind kind = None;
     /// The album's ID or the folder's path; empty: all of the library.

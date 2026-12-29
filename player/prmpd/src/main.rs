@@ -62,7 +62,6 @@ mod scan;
 mod screen_guide;
 mod state;
 mod teletext;
-mod tls;
 mod tv;
 mod tv_guide;
 mod tv_guide_update;
@@ -73,7 +72,7 @@ mod words;
 mod xmltv;
 
 // What prmpd has in common with the photo service of a computer.
-use prmp_serve::{db, files, photos, system, watch};
+use prmp_serve::{db, files, photos, system, tls, watch};
 
 pub use scan::ScanControl;
 
@@ -395,7 +394,9 @@ async fn tell_of_update() {
 }
 
 async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow::Result<()> {
-    let identity = Arc::new(tls::Identity::load_or_create(&cfg.state.dir)?);
+    let host = nix::unistd::gethostname().ok().and_then(|h| h.into_string().ok()).filter(|h| !h.is_empty());
+    let identity = tls::Identity::load_or_create(&cfg.state.dir, host.as_deref().unwrap_or("prmp"))?;
+    let identity = Arc::new(identity);
     tracing::info!("TLS certificate fingerprint {}", identity.fingerprint_short());
     let db = Arc::new(state::StateDb::open(&cfg.state.dir.join("state.db"))?);
     if let Some(changes) = switched_since_last_start(&db, &cfg) {
@@ -710,7 +711,9 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         watchers.extend(w.await);
     }
     for l in listeners {
-        tokio::spawn(api::serve_tls(l, filter.clone(), tls_cfg.clone(), router.clone()));
+        let filter = filter.clone();
+        let allowed = move |from, to| filter.allowed(from, to);
+        tokio::spawn(tls::serve(l, allowed, tls_cfg.clone(), router.clone()));
     }
     tokio::spawn(async move {
         if let Err(e) = axum::serve(admin_listener, admin_router).await {

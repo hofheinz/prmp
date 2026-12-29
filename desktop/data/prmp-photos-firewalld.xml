@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>prmp Photos</short>
+  <description>Photos from phones in the same network, while prmp Photos shows its code.</description>
+  <port port="7444" protocol="tcp"/>
+</service>

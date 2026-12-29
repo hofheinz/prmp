@@ -72,6 +72,9 @@ pub enum Cmd {
         #[arg(long)]
         order: Option<Order>,
     },
+    /// Say to whose library the photos belong that a device uploads (its name
+    /// as in `list`): to the copied library with this name, or to none.
+    Sender { device: String, library: Option<String> },
     /// Save a photo as the player shows it, upright and at most 2160 pixels
     /// wide or high (JPEG).
     Picture { photo: String, file: PathBuf },
@@ -155,6 +158,23 @@ pub fn run(p: &Player, cmd: Cmd) -> anyhow::Result<()> {
                     t => format!("as of {}", crate::times::fmt_time(t)),
                 };
                 println!("{:>6}  {} ({when})", l["photos"], s(&l["name"]));
+            }
+            let senders = p.get("/photos/uploads/senders").unwrap_or_default();
+            let senders: Vec<_> = list(&senders, "senders").iter().filter(|s| s["you"] != true).collect();
+            for (i, d) in senders.iter().enumerate() {
+                if i == 0 {
+                    println!("Uploads that wait for their library, by device:");
+                }
+                let whose = d["library"].as_str().map_or("nobody's yet".into(), |l| format!("for {l}"));
+                println!("{:>6}  {} ({whose})", d["photos"], s(&d["name"]));
+            }
+        }
+        Cmd::Sender { device, library } => {
+            let to = format!("/photos/uploads/senders/{}", percent_encode(&device));
+            p.put(&to, json!({"library": library}))?;
+            match library {
+                Some(l) => println!("What {device} uploads goes to the library {l}."),
+                None => println!("What {device} uploads stays on the player."),
             }
         }
         Cmd::Folder { folder } => {

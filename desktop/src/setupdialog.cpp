@@ -158,7 +158,7 @@ SetupDialog::SetupDialog(Own *own, Player *player, QWidget *parent)
           paragraph(i18nc("@info", "You can also pair later, in the settings. Until then you can copy, sort and show photos on this computer."))});
 
     auto last = Workflow::daily();
-    last.append(paragraph(i18nc("@info", "All this is also in the menu: “How prmp Photos Works”.")));
+    last.append(paragraph(i18nc("@info", "All this is also in the menu: “How prmp Photos Works”. The tutorials, which open beside your photos now, show it step by step.")));
     page(i18nc("@title", "What to do with new photos"), u"camera-photo"_s, last);
 
     connect(m_folder, &KUrlRequester::textChanged, this, &SetupDialog::changed);

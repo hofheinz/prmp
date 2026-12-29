@@ -38,6 +38,8 @@ public:
     static constexpr int Heading = -2;
     /// Where the user's own library is set up.
     static constexpr int SetUp = -3;
+    /// Photos from a phone in the same network.
+    static constexpr int Phone = -4;
 
     PlacesModel(Player *player, Own *own, QObject *parent);
 
@@ -65,12 +67,16 @@ public:
 
     /// Mark a place as the one shown.
     void show(const Place &place);
+    /// Where something is, for a tutorial, scrolled to: `albums`, `new`,
+    /// `folders`, `cards` or `phone`; else nothing.
+    QRect rectOf(const QString &what);
 
 Q_SIGNALS:
     void chosen(const Place &place);
     void cardChosen(const QString &udi);
     void cardMenuWanted(const QString &udi, const QPoint &at);
     void setUpWanted();
+    void phoneWanted();
     /// Photos were dropped on an album, or on Place::Albums for a new one, or
     /// on a folder of the user's own library. `from`: whose they are.
     void dropped(const Place &to, Side from, const QStringList &files, const QStringList &folders);
@@ -90,6 +96,7 @@ private:
         Player *of;
         QStandardItem *albums;
         QStandardItem *photos;
+        QStandardItem *fresh;
         QStandardItem *loose;
         QStandardItem *folders;
     };
@@ -117,6 +124,7 @@ private:
     QStandardItem *m_setUp;
     Part m_theirs;
     QStandardItem *m_drives;
+    QStandardItem *m_phone;
     Place m_place;
     /// The place shown is still to be scrolled to: once, as people scroll too.
     bool m_seek = false;

@@ -1,0 +1,4 @@
+[prmp-photos]
+title=prmp Photos
+description=Photos from phones in the same network, while prmp Photos shows its code
+ports=7444/tcp

@@ -172,7 +172,7 @@ cache_dir = "{at}/cache"
     };
     let socket = local(AdminState {
         app: app.clone(),
-        identity: Arc::new(crate::tls::Identity::load_or_create(&cfg.state.dir).unwrap()),
+        identity: Arc::new(crate::tls::Identity::load_or_create(&cfg.state.dir, "pi").unwrap()),
         filter: Arc::new(NetFilter::new("lo", &[])),
         port: 7443,
         pairing_minutes: 1,
@@ -391,6 +391,9 @@ fn documented() {
     let own = routes_in(include_str!("../../../prmp-photosd/src/server.rs"));
     assert!(own.iter().any(|r| r.path == "/library"));
     routes.extend(own.iter().map(Route::name));
+    let door = routes_in(include_str!("../../../prmp-photosd/src/receive.rs"));
+    assert!(door.iter().any(|r| r.path == "/phone"));
+    routes.extend(door.iter().map(Route::name));
     let missing: Vec<_> = routes.iter().filter(|r| !listed.iter().any(|(_, l)| l == *r)).collect();
     assert!(missing.is_empty(), "not in docs/API.md: {missing:#?}");
     let gone: Vec<_> = listed.iter().map(|(_, l)| l).filter(|l| !routes.contains(l)).collect();
@@ -666,6 +669,49 @@ async fn copies_of_libraries() {
     let (_, v) = of("GET", "/libraries", "").await;
     assert_eq!((&v["libraries"][0]["name"], &v["libraries"][0]["albums"]), (&json!("anna"), &json!(1)));
     assert!(v["libraries"][0]["complete"].as_i64().unwrap() > 0);
+
+    // What a phone uploads waits for its owner's library. (The device here is
+    // called "test".)
+    let (file, more) = (jpeg(60, 40, 30), jpeg(61, 40, 30));
+    let hash = |d: &[u8]| crate::system::sha256_hex(d);
+    let up = async |data: &[u8], name: &str| {
+        let url = to(&format!("/uploads/{}?name={name}&taken=2026-07-01T10:00:00", hash(data)));
+        send(&w.network, "PUT", &url, token, data.to_vec()).await.0
+    };
+    assert_eq!((up(&file, "a.jpg").await, up(&more, "b.jpg").await), (200, 200));
+    let whose = json!([{"name": "test", "photos": 2, "library": null, "you": true}]);
+    assert_eq!(of("GET", "/uploads/senders", "").await.1["senders"], whose);
+    assert_eq!(of("GET", "/libraries/anna/inbox", "").await.1["files"], json!([]));
+    assert_eq!(of("PUT", "/uploads/senders/test", r#"{"library": "carl"}"#).await.0, 404);
+    assert_eq!(of("PUT", "/uploads/senders/test", r#"{"library": "anna"}"#).await.0, 200);
+    let (_, v) = of("GET", "/libraries/anna/inbox", "").await;
+    let print = v["files"][0][3].as_str().unwrap().to_string();
+    assert_eq!(
+        (&v["files"][0][0], &v["files"][0][1], v["files"].as_array().unwrap().len()),
+        (&json!("test/2026-07/a.jpg"), &json!(file.len()), 2)
+    );
+    let url = to("/libraries/anna/inbox/file?file=test%2F2026-07%2Fa.jpg");
+    assert_eq!(send(&w.network, "GET", &url, token, vec![]).await, (200, file.clone().into()));
+    let url = to("/libraries/anna/inbox/file?file=..%2FLibraries%2Fanna%2FBeach%2Fb.jpg");
+    assert_eq!(send(&w.network, "GET", &url, token, vec![]).await.0, 404);
+    let settled = json!({"id": id, "remove": ["test/2026-07/b.jpg"], "arrived": [
+        {"file": "test/2026-07/a.jpg", "to": "2026/2026-07/a.jpg", "fingerprint": print, "modified": 1780000000}]});
+    let (st, v) = of("PUT", "/libraries/anna/inbox", &settled.to_string()).await;
+    assert_eq!((st, &v["refused"]), (200, &json!([])));
+    assert_eq!(std::fs::read(root.join("Libraries/anna/2026/2026-07/a.jpg")).unwrap(), file);
+    assert!(!root.join("Uploads/test").exists());
+    // The phone is told that both are known, and the new one is found.
+    let prints = json!({"fingerprints": [print]}).to_string();
+    let (_, v) = of("POST", "/uploads/known", &prints).await;
+    assert_eq!(v["known"][0]["file"], "Libraries/anna/2026/2026-07/a.jpg");
+    while w.player.photos().unwrap().all().get("Uploads/test/2026-07/a.jpg").is_some() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let (_, v) = of("GET", "/new", "").await;
+    assert_eq!(v["photos"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!((&v["photos"][0]["file"], &v["days"]), (&json!("Libraries/anna/2026/2026-07/a.jpg"), &json!(30)));
+    assert_eq!(of("GET", "", "").await.1["new"], 1);
+
     let (st, _) = of("DELETE", &format!("/libraries/anna?id={id}"), "").await;
     assert_eq!((st, of("GET", "/libraries", "").await.1["libraries"].clone()), (200, json!([])));
 }

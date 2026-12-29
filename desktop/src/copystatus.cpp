@@ -32,6 +32,8 @@ QString shortText(const CopyState &c)
         return i18ncp("@info:status", "Copying to the player: %1 file left", "Copying to the player: %1 files left", c.files);
     case CopyState::Fetching:
         return i18ncp("@info:status", "Bringing back from the player: %1 file left", "Bringing back from the player: %1 files left", c.files);
+    case CopyState::Receiving:
+        return i18ncp("@info:status", "Photos from phones: %1 is still coming", "Photos from phones: %1 are still coming", c.files);
     case CopyState::Waiting:
         return i18nc("@info:status", "The copy has a question");
     case CopyState::Failed:
@@ -52,6 +54,7 @@ QString iconOf(const CopyState &c)
     case CopyState::Comparing:
     case CopyState::Copying:
     case CopyState::Fetching:
+    case CopyState::Receiving:
         return u"view-refresh"_s;
     case CopyState::Waiting:
         return u"dialog-question"_s;
@@ -116,6 +119,11 @@ QString CopyStatus::about() const
             break;
         case CopyState::Fetching:
             text.append(i18np("%1 file is still to come from the player into your library.", "%1 files are still to come from the player into your library.", c.files));
+            break;
+        case CopyState::Receiving:
+            text.append(i18np("%1 photo from a phone is still to come from the player into your library. Then you find it at the left under “New”.",
+                              "%1 photos from phones are still to come from the player into your library. Then you find them at the left under “New”.",
+                              c.files));
             break;
         case CopyState::Waiting:
             text.append(i18nc("@info", "Something has to be decided first: see the question at the top of the window."));

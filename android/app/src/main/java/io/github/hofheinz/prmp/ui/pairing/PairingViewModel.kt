@@ -2,7 +2,6 @@ package io.github.hofheinz.prmp.ui.pairing
 
 import android.app.Application
 import android.os.Build
-import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,6 +13,7 @@ import io.github.hofheinz.prmp.data.LocalNetwork
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
 import io.github.hofheinz.prmp.data.Token
+import io.github.hofheinz.prmp.data.deviceName
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,14 +46,10 @@ private const val TAG = "prmp"
  */
 class PairingViewModel(application: Application) : AndroidViewModel(application) {
     private val ctx get() = getApplication<Application>()
-    private val _state = MutableStateFlow(PairingUiState(deviceName = defaultDeviceName()))
+    private val _state = MutableStateFlow(PairingUiState(deviceName = deviceName(application)))
     val state: StateFlow<PairingUiState> = _state.asStateFlow()
 
     private var pendingManual: PairingInfo? = null
-
-    private fun defaultDeviceName(): String =
-        Settings.Global.getString(getApplication<Application>().contentResolver, Settings.Global.DEVICE_NAME)
-            ?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
     /** Change the fields; clears the error. */
     fun edit(f: (PairingUiState) -> PairingUiState) = _state.update { f(it).copy(error = null) }

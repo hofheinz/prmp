@@ -57,6 +57,7 @@ Neue Fotos eines Smartphones oder Tablets können von selbst an den Player gehen
 - **Ordner auf diesem Gerät**: anfangs die der Kamera. Du kannst andere wählen, zum Beispiel für Bilder aus einem Messenger.
 - **Ab wann**: *Ab heute* lässt die älteren Fotos weg, *Alle vorhandenen* lädt auch sie hoch. Das kann mehrere Stunden dauern. Schneller geht es mit **Jetzt hochladen**, wenn die App dabei geöffnet bleibt.
 - **Nur im WLAN** gilt für das Hochladen im Hintergrund. **Jetzt hochladen** nutzt das Netz, das gerade da ist.
+- **In wessen Bibliothek**: Steht hier dein Name, holt dein Computer die Fotos in deine Bibliothek (siehe [Woher Fotos kommen](photo-libraries)).
 - Bei mehreren Playern wählt **An welchen Player** einen aus.
 
 Die App lädt kurz nach dem Fotografieren hoch, wenn der Player erreichbar ist. Unterwegs wartet sie und versucht es später wieder. Wann genau Apps im Hintergrund arbeiten dürfen, entscheidet Android. Ist der Energiesparmodus an, können ein paar Stunden vergehen.

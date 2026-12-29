@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -76,11 +77,13 @@ internal fun GuideCard(onRead: () -> Unit) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
             Text(stringResource(R.string.photo_guide), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.photo_guide_card), Modifier.padding(top = 4.dp, end = 8.dp))
-            Row {
-                TextButton(onClick = {
+            FlowRow {
+                fun open(route: PhotoRoute) {
                     onRead()
-                    nav.photos(PhotoGuideRoute)
-                }) { Text(stringResource(R.string.photo_guide_show)) }
+                    nav.photos(route)
+                }
+                TextButton(onClick = { open(PhotoGuideRoute) }) { Text(stringResource(R.string.photo_guide_show)) }
+                TextButton(onClick = { open(PhotoTutorialsRoute) }) { Text(stringResource(R.string.tutorials)) }
                 TextButton(onClick = onRead) { Text(stringResource(R.string.photo_guide_read)) }
             }
         }
@@ -98,15 +101,17 @@ fun PhotoGuideScreen(onBack: () -> Unit) {
         AppBar(stringResource(R.string.photo_guide), onBack, help = "photo-libraries")
         ContentColumn(Modifier.verticalScroll(rememberScrollState())) {
             Way()
+            OutlinedButton(onClick = { nav.photos(PhotoTutorialsRoute) }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(stringResource(R.string.tutorials))
+            }
             SectionTitle(stringResource(R.string.photo_guide_here), line = true)
             Point(stringResource(R.string.photo_guide_theirs))
             Point(stringResource(R.string.photo_guide_everyone))
             SectionTitle(stringResource(R.string.photo_guide_phone), line = true)
             Point(stringResource(R.string.photo_guide_phone_text))
-            if (snap.has(Part.PHOTO_UPLOADS)) {
-                OutlinedButton(onClick = { nav.photos(PhotoUploadRoute) }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(stringResource(R.string.upload_title))
-                }
+            FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (snap.has(Part.PHOTO_UPLOADS)) OutlinedButton(onClick = { nav.photos(PhotoUploadRoute) }) { Text(stringResource(R.string.upload_title)) }
+                OutlinedButton(onClick = nav::sendToComputer) { Text(stringResource(R.string.send_title)) }
             }
             SectionTitle(stringResource(R.string.photo_guide_begin), line = true)
             listOf(R.string.photo_guide_begin_1, R.string.photo_guide_begin_2, R.string.photo_guide_begin_3).forEachIndexed { i, text ->
@@ -122,8 +127,16 @@ fun PhotoGuideScreen(onBack: () -> Unit) {
 @Composable
 private fun Way() {
     Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Place(Icons.Filled.SdCard, R.string.photo_way_card, R.string.photo_way_card_text)
-        Arrow(R.string.photo_way_copy)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Place(Icons.Filled.SdCard, R.string.photo_way_card, R.string.photo_way_card_text)
+                Arrow(R.string.photo_way_copy)
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Place(Icons.Filled.PhoneAndroid, R.string.photo_way_phone, R.string.photo_way_phone_text)
+                Arrow(R.string.photo_way_send)
+            }
+        }
         Place(Icons.Filled.Computer, R.string.photo_way_computer, R.string.photo_way_computer_text, main = true)
         Arrow(R.string.photo_way_by_itself)
         Place(Icons.Filled.Dns, R.string.photo_way_player, R.string.photo_way_player_text)
@@ -165,7 +178,7 @@ private fun Arrow(text: Int) {
 
 /** One point of the explanation, after a [mark]. */
 @Composable
-private fun Point(text: String, mark: String = "•") {
+internal fun Point(text: String, mark: String = "•") {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Text(mark, Modifier.size(width = 20.dp, height = 24.dp), textAlign = TextAlign.Start)
         Text(text)

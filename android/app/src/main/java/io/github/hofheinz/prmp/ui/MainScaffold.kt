@@ -118,10 +118,12 @@ import io.github.hofheinz.prmp.ui.photos.PhotoEditRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoFolderRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoGuideRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoRoute
+import io.github.hofheinz.prmp.ui.photos.PhotoTutorialsRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoUploadRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoViewRoute
 import io.github.hofheinz.prmp.ui.photos.PhotosTab
 import io.github.hofheinz.prmp.ui.photos.SlideshowSettingsRoute
+import io.github.hofheinz.prmp.ui.photos.TutorialBar
 import io.github.hofheinz.prmp.ui.settings.SettingsLinks
 import io.github.hofheinz.prmp.ui.settings.SettingsScreen
 import io.github.hofheinz.prmp.ui.settings.SettingsTab
@@ -200,9 +202,11 @@ private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector
  * for a revoked pairing, a player and an app of different versions, missing local network access or a lost
  * connection. [onPairAgain] opens the pairing screen. [open]: the screen to
  * go to, for a shortcut on the home screen; [onOpened] once that is done.
+ * [onSendToComputer] opens the screen for sending photos to a computer, which
+ * stands beside this one.
  */
 @Composable
-fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () -> Unit = {}) {
+fun MainScaffold(onPairAgain: () -> Unit, onSendToComputer: () -> Unit, open: AppScreen? = null, onOpened: () -> Unit = {}) {
     val repo = LocalContext.current.app.repository
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -228,6 +232,13 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     val server by repo.server.collectAsStateWithLifecycle()
     val prefs by LocalContext.current.app.settings.state.collectAsStateWithLifecycle()
     var addTo by remember { mutableStateOf<PlaylistSource?>(null) }
+    val sendToComputer by rememberUpdatedState(onSendToComputer)
+    // The first screen of a tab, whatever was open in it.
+    fun goTo(t: Top) {
+        if (tab != t) nav.goTop(t.route)
+        nav.backToTop(t)
+        tab = t
+    }
     val navigator = remember(nav) {
         object : Navigator {
             override fun album(id: String) = nav.navigate(AlbumRoute(id))
@@ -245,19 +256,20 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             // which is closed again here (it stays open for a tap on Music).
             override fun queue() {
                 musicTab = MusicTab.QUEUE
-                if (tab != Top.MUSIC) nav.goTop(MusicRoute)
-                nav.backToTop(Top.MUSIC)
-                tab = Top.MUSIC
+                goTo(Top.MUSIC)
             }
             override fun help(topic: String) = nav.navigate(HelpRoute(topic))
             override fun teletext(channel: Long) = nav.navigate(TeletextRoute(channel))
             override fun infoPages(page: Int) = nav.navigate(InfoPagesRoute(page))
             override fun photos(route: PhotoRoute) = nav.navigate(route)
+            override fun photosTab(tab: PhotosTab) {
+                photosTab = tab
+                goTo(Top.PHOTOS)
+            }
+            override fun sendToComputer() = sendToComputer()
             override fun tvSettings() {
                 settingsTab = SettingsTab.TV
-                if (tab != Top.SETTINGS) nav.goTop(SettingsRoute)
-                nav.backToTop(Top.SETTINGS)
-                tab = Top.SETTINGS
+                goTo(Top.SETTINGS)
             }
         }
     }
@@ -332,24 +344,18 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             scope.launch { snackbar.showSnackbar(notOffered) }
             return@LaunchedEffect
         }
-        // The tab's first screen, whatever was open in it.
-        fun top(t: Top) {
-            if (tab != t) nav.goTop(t.route)
-            nav.backToTop(t)
-            tab = t
-        }
         fun music(t: MusicTab) {
             musicTab = t
-            top(Top.MUSIC)
+            goTo(Top.MUSIC)
         }
         when (open) {
-            AppScreen.NOW -> top(Top.NOW)
+            AppScreen.NOW -> goTo(Top.NOW)
             AppScreen.TV_GUIDE, AppScreen.TV_CHANNELS -> {
                 settings.update { it.copy(tvView = if (open == AppScreen.TV_GUIDE) TvView.GUIDE else TvView.CHANNELS) }
-                top(Top.TV)
+                goTo(Top.TV)
             }
             AppScreen.RECORDINGS -> {
-                top(Top.TV)
+                goTo(Top.TV)
                 nav.navigate(RecordingsRoute)
             }
             AppScreen.MUSIC -> music(MusicTab.ALBUMS)
@@ -357,24 +363,24 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             AppScreen.FAVORITES -> music(MusicTab.FAVORITES)
             AppScreen.QUEUE -> music(MusicTab.QUEUE)
             AppScreen.SMART -> {
-                top(Top.MUSIC)
+                goTo(Top.MUSIC)
                 nav.navigate(SmartRoute)
             }
-            AppScreen.RADIO -> top(Top.RADIO)
-            AppScreen.FILMS -> top(Top.VIDEO)
-            AppScreen.ONLINE -> top(Top.ONLINE)
-            AppScreen.WEB -> top(Top.WEB)
-            AppScreen.PHOTOS -> top(Top.PHOTOS)
-            AppScreen.LIGHTS -> top(Top.LIGHTS)
+            AppScreen.RADIO -> goTo(Top.RADIO)
+            AppScreen.FILMS -> goTo(Top.VIDEO)
+            AppScreen.ONLINE -> goTo(Top.ONLINE)
+            AppScreen.WEB -> goTo(Top.WEB)
+            AppScreen.PHOTOS -> goTo(Top.PHOTOS)
+            AppScreen.LIGHTS -> goTo(Top.LIGHTS)
             AppScreen.ROUTINES -> {
-                top(Top.LIGHTS)
+                goTo(Top.LIGHTS)
                 nav.navigate(LightRoutinesRoute)
             }
             AppScreen.INFO_PAGES -> {
-                top(Top.NOW)
+                goTo(Top.NOW)
                 nav.navigate(InfoPagesRoute(0))
             }
-            AppScreen.SETTINGS -> top(Top.SETTINGS)
+            AppScreen.SETTINGS -> goTo(Top.SETTINGS)
         }
     }
 
@@ -458,7 +464,12 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!atTop && entry?.destination?.hasRoute(NowRoute::class) != true) MiniPlayer(onOpen = { openNow() })
+                Column {
+                    if (entry?.destination?.hasRoute(PhotoTutorialsRoute::class) != true) {
+                        TutorialBar(onOpen = { if (!nav.popBackStack(PhotoTutorialsRoute, inclusive = false)) nav.navigate(PhotoTutorialsRoute) })
+                    }
+                    if (!atTop && entry?.destination?.hasRoute(NowRoute::class) != true) MiniPlayer(onOpen = { openNow() })
+                }
             },
         ) { padding ->
             // The padding is taken (a screen's own top bar adds no second
@@ -510,6 +521,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                     composable<SlideshowSettingsRoute> { io.github.hofheinz.prmp.ui.photos.SlideshowSettingsScreen(onBack = back) }
                     composable<PhotoGuideRoute> { io.github.hofheinz.prmp.ui.photos.PhotoGuideScreen(onBack = back) }
                     composable<PhotoUploadRoute> { io.github.hofheinz.prmp.ui.photos.PhotoUploadScreen(onBack = back) }
+                    composable<PhotoTutorialsRoute> { io.github.hofheinz.prmp.ui.photos.PhotoTutorialsScreen(onBack = back) }
                     composable<VideoTabRoute> {
                         io.github.hofheinz.prmp.ui.videos.VideosScreen(
                             onVideo = { nav.navigate(VideoRoute(it)) },
@@ -579,6 +591,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                                 channels = { nav.navigate(TvChannelsRoute) },
                                 slideshow = { nav.navigate(SlideshowSettingsRoute) },
                                 photoUpload = { nav.navigate(PhotoUploadRoute) },
+                                sendToComputer = onSendToComputer,
                             ),
                         )
                     }

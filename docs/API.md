@@ -206,7 +206,7 @@ changes. Largest message accepted: 64 KiB.
 | `radio` | `what` (`favorites`, `recent`) | Radio lists changed |
 | `web` | `what: "bookmarks"` | Bookmarks changed |
 | `info_pages` | — | The information pages were set up anew (fetch `GET /info`) |
-| `photos` | `what`: `library` (photos came, changed or went), `albums` (with `album`, absent: several), `settings`, or `scan` with `scanning`, `seen`, `read` | Photos, albums, the slideshow's settings, a scan of the photo library |
+| `photos` | `what`: `library` (photos came, changed or went), `albums` (with `album`, absent: several), `settings`, `senders` (whose uploads belong to which library), or `scan` with `scanning`, `seen`, `read` | Photos, albums, the slideshow's settings, a scan of the photo library |
 | `keys` | — | What a remote's keys do, or their waiting times, changed (fetch `GET /keys`) |
 | `lights` | — | Light setup or state changed (fetch `GET /lights`) |
 | `zigbee` | `event`: `changed`, `joined`, `interview`, `left`, `action`, `permit_join`, with `name`, `ieee`, `status`, `supported`, `action`, `group`, `seconds` as they apply | The Zigbee network |
@@ -528,11 +528,12 @@ Changing an album takes `If-Match` with its `version`, as
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /photos` | — | `{settings, photos, loose, uploads, unreadable: [{file, why}], unreadable_albums: [{id, why}], scan: {scanning, last}}`; `photos`: how many there are, `loose`: how many of them, without those of copied libraries, are in no album; `uploads`: the folder for uploads, null without one. `settings`: `seconds` a photo is shown (3–600, default 8), `fade` into the next (default true), `captions` (default true), `shuffle` (default false), `order` of the photos of a folder (`taken`, `name`, `modified`; default `taken`) |
+| `GET /photos` | — | `{settings, photos, loose, new, uploads, unreadable: [{file, why}], unreadable_albums: [{id, why}], scan: {scanning, last}}`; `photos`: how many there are, `loose`: how many of them, without those of copied libraries, are in no album; `new`: how many of them came lately (`/photos/new`); `uploads`: the folder for uploads, null without one. `settings`: `seconds` a photo is shown (3–600, default 8), `fade` into the next (default true), `captions` (default true), `shuffle` (default false), `order` of the photos of a folder (`taken`, `name`, `modified`; default `taken`) |
 | `PUT /photos` | Any of the settings | As GET. Event `photos` |
 | `POST /photos/rescan` | — | `{"ok": true}`; 409 `busy`. Looks for changes now (the player also sees them by itself) |
 | `GET /photos/folder` | `folder` (default: the library itself), `below` (optional, `true`: also the photos of the folders in it, as in a slideshow) | `{folder, folders: [{folder, name, photos, folders, cover}], photos: [photo]}`: the folders and photos right in it; the `photos` of a folder in it are counted with those of its own folders, of which `folders` are right in it |
 | `GET /photos/loose` | `limit` (default 500) | `{photos}`: those in no album, latest first |
+| `GET /photos/new` | — | `{photos: [photo], days}`: those taken in during the last `days`, wherever they are now, each with `came` (Unix seconds): what came together latest first, and in it the photos taken last |
 | `GET /photos/image` | `file`, `size` (240, 480, 1080, 2160 or 3840: the longer edge), `rotate`, `crop` (four numbers with commas), `version` (a client's own mark for its cache) | A JPEG picture; 404 `not_found`, 422 `unreadable` |
 | `GET /photos/albums` | — | `{albums: [summary]}`: the player's own by title, then those of each copied library |
 | `POST /photos/albums` | `{title, files?, folder?}`: with these photos, or all of a folder and the folders in it | Summary. Event `photos` |
@@ -542,7 +543,7 @@ Changing an album takes `If-Match` with its `version`, as
 | `POST /photos/albums/{id}/photos` | Any of `files`, `folder`, `new: true` (those new in its folder); `unique: true` (without those the album has already) and `index` (default: at the end); `If-Match` | Summary |
 | `PUT /photos/albums/{id}/photos` | `{order: [index]}`: the photos by their places until now, in their new order; what is left out leaves the album; `If-Match` | Summary |
 | `PUT /photos/albums/{id}/photos/{index}` | Any of `rotate`, `crop` (`[0, 0, 1, 1]`: all of it), `caption`; `If-Match` | Summary |
-| `POST /photos/uploads/wanted` | `{photos: [{sha256, bytes}]}`, at most 1000 | `{wanted: [sha256]}`: those the player never got. 404 `no_photo_uploads` without the capability `photo_uploads` |
+| `POST /photos/uploads/wanted` | `{photos: [{sha256, bytes}]}`, at most 1000 | For apps before 1.4; `known` says more. `{wanted: [sha256]}`: those the player never got. 404 `no_photo_uploads` without the capability `photo_uploads` |
 | `POST /photos/uploads/known` | `{fingerprints: [text]}`, at most 1000. A fingerprint is the size of the file in bytes, a hyphen, and the first 32 digits of the SHA-256 of its first 64 KiB | `{known: [{fingerprint, file}]}`: those in the library, however they came there, with their place; `file` null: it was uploaded once and is not there any more. The others are left out |
 | `PUT /photos/uploads/{sha256}` | `name` (the file's name), `taken` (optional, `2026-07-12T12:39:10`: for a photo that does not say so itself), `folder` (optional: a folder within that for uploads), `monthly` (optional, `true`: in `folder`, into one for each month), `again` (optional, `true`: also if it was uploaded once and is not there any more); body: the file, a photo of at most 300 MB, or a film or raw file, which the library keeps and does not show, of at most 100 GB | `{file, stored}`; `stored` false: it came before, or is in the library already, at `file`. 400 if the body has another SHA-256, 413 `too_large`, 422 `unreadable` for what is no photo, 507 `disk_full`. It is put into the folder for uploads: into `folder`, with `monthly` into one for the month there (`Uploads/anna/2026-07`), and without `folder` into one with the device's name and one for the month |
 
@@ -568,6 +569,18 @@ change it (else 409 `library_taken`); any paired device may read it.
 | `PUT /photos/libraries/{name}/files` | `{id, moves?: [{from, to, fingerprint}], remove?: [file], forget?: [folder], complete?}` | `{refused: [{file, why}]}`: with those something was not possible. A file is moved if it has this fingerprint and nothing is at its new place. `remove`: into the trash, where it stays for 30 days. `forget`: folders deleted for good, also from the trash. `complete`: the copy is the same as the library now |
 | `GET /photos/libraries/{name}/file` | `file` | The file as it is |
 | `PUT /photos/libraries/{name}/file` | `id`, `file`, `sha256`, `modified` (Unix seconds); body: the file | `{"ok": true}`. What was at its place goes to the trash. 400 if the body has another SHA-256, 413 `too_large`, 422 `unreadable` for what belongs to no library, 507 `disk_full` |
+
+**What phones upload** waits in the folder for uploads until its owner's
+computer has it. Each device has a folder there, and is a *sender*, that
+belongs to one library or to none.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /photos/uploads/senders` | — | `{senders: [{name, photos, library, you}]}`: `name` of the folder, `photos` in it now, the `library` they belong to or null; `you`: it is the one of the device that asks, which is listed in any case |
+| `PUT /photos/uploads/senders/{name}` | `{library}`: the name of a copied library, or null | `{"ok": true}`. Any device may say so. Event `photos` with `what` `senders` |
+| `GET /photos/libraries/{name}/inbox` | — | `{files: [[path, bytes, modified, fingerprint]]}` of its senders, by their paths in the folder for uploads |
+| `GET /photos/libraries/{name}/inbox/file` | `file` | The file as it is |
+| `PUT /photos/libraries/{name}/inbox` | `{id, arrived?: [{file, to, fingerprint, modified}], remove?: [file]}` | `{refused: [{file, why}]}`. `arrived`: they are in the library, at `to`, and take that place in its copy; with `to` null (they are not to be on the player) they are deleted. `remove`: the owner has deleted them; into the trash |
 
 ### On the TV
 
@@ -595,20 +608,36 @@ when the service begins anew.
 | `DELETE /library/player` | — | `{"ok": true}`. The copy on the player stays as it is |
 | `POST /library/copy` | `{do}`: `now` (compare now), or the answer to a question: `remove` (what is gone here goes from the copy too), `restore` (it comes back from the copy), `take_over` (the copy with this name is this user's, from another computer) | `{"ok": true}` |
 | `POST /library/show` | `{album}` or `{folder}` of this library | `{source, photos, there, ready}`: `source` is what to send to the player with `PUT /player/overlay` (null: the player was not reached yet), `there` how many of the `photos` are on the player; `ready`: the show can begin. Until then these photos are copied before all others |
+| `PUT /library/receive` | — | `{link, phones: [{name, photos, left, state}]}`. Opens the door for phones (below), or keeps it open: it closes a minute after the last of these requests. `link` is what the app reads from a QR code. A phone's `state`: `comparing`, `sending`, `done`, or `gone` (it stopped in the middle). 404 `no_library`, 409 `no_network` |
+| `DELETE /library/receive` | — | `{"ok": true}`. Closes it; the next one has another key |
 
 `copy` is `{state, files, bytes, file, sent, last, folder, question, error,
 problems: [{file, why}]}`. `state`: `off` (no library, no player, or not to be
 copied), `away` (the player does not answer), `comparing`, `copying`, `fetching`
-(files come back), `waiting` (for the answer to `question`), `failed` (`error`:
-`{code, message}`; tried again after ten minutes), `done`. `files` and `bytes` are
-still to go, `file` is on its way with `sent` bytes gone, `last` when the copy was
-last complete (Unix seconds; 0: never), `folder` its path in the player's
-library. `question` is `{kind: "gone", files, of}` (so many files of the library
+(files come back), `receiving` (what phones left on the player comes into the
+library), `waiting` (for the answer to `question`), `failed` (`error`: `{code,
+message}`; tried again after ten minutes), `done`. `files` and `bytes` are still to
+go, `file` is on its way with `sent` bytes gone, `last` when the copy was last
+complete (Unix seconds; 0: never), `folder` its path in the player's library. `question` is `{kind: "gone", files, of}` (so many files of the library
 are gone at once) or `{kind: "taken", name}` (another computer's copy has this name).
 
 Its events, on `GET /events`: `status` first and whenever a client was too slow,
-`photos` as from the player, `library` (its settings changed: ask again), and
-`copy` with the fields of `copy`.
+`photos` as from the player, `library` (its settings changed: ask again),
+`copy` with the fields of `copy`, and `receive` with `phones`.
+
+**The door for phones** takes photos from the app without the player, in the
+same network. Its link is
+`prmp://photos?h=192.0.2.7,198.51.100.7&p=7444&fp=<SHA-256 of its certificate>&k=<key>&n=anna`:
+the computer's addresses, the port (7444 if it is free), and the library's name. It
+speaks this interface over TLS, with the key as the token, and has these routes only;
+the others get 404 `no_route`, an old or wrong key 401:
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /status` | — | As above |
+| `PUT /phone` | `{name, photos, left}`: what the phone is called, how many photos it sends (null: it is comparing, or the user is choosing) and how many of them are still to come | `{"ok": true}`. Every few seconds; after 20 s without it the phone counts as gone |
+| `POST /photos/uploads/known` | As above | As above |
+| `PUT /photos/uploads/{sha256}` | As above | As above. The photo goes into the library, into the folder for its month |
 
 ## Online videos
 

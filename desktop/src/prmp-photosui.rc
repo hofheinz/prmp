@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<gui name="prmp-photos" version="2" xmlns="http://www.kde.org/standards/kxmlgui/1.0"
+<gui name="prmp-photos" version="3" xmlns="http://www.kde.org/standards/kxmlgui/1.0"
      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
      xsi:schemaLocation="http://www.kde.org/standards/kxmlgui/1.0 http://www.kde.org/standards/kxmlgui/1.0/kxmlgui.xsd">
     <MenuBar>
@@ -7,6 +7,7 @@
             <Action name="album_new"/>
             <Action name="folder_new"/>
             <Action name="copy_from"/>
+            <Action name="from_phone"/>
             <Separator/>
             <Action name="in_file_manager"/>
             <Action name="rescan"/>
@@ -40,6 +41,9 @@
             <Action name="show_here"/>
             <Separator/>
             <Action name="slideshow"/>
+        </Menu>
+        <Menu name="help">
+            <Action name="tutorials"/>
         </Menu>
     </MenuBar>
     <ToolBar name="mainToolBar" iconText="icontextright" noMerge="1">

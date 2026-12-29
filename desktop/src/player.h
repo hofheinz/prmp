@@ -134,6 +134,16 @@ public:
     {
         return m_loose;
     }
+    /// Photos that came in the last weeks.
+    int fresh() const
+    {
+        return m_fresh;
+    }
+    /// The devices that send photos to it.
+    const QList<Sender> &senders() const
+    {
+        return m_senders;
+    }
     /// The folder for uploads.
     QString uploads() const
     {
@@ -174,6 +184,7 @@ Q_SIGNALS:
     void albumsChanged();
     /// The settings and the numbers.
     void overviewChanged();
+    void sendersChanged();
     /// Photos came, changed or went.
     void libraryChanged();
     /// An album changed; empty: any of them.
@@ -193,6 +204,7 @@ private:
     void heard(const QJsonObject &event);
     void refreshAlbums();
     void refreshOverview();
+    void refreshSenders();
 
     const Side m_side;
     QNetworkAccessManager m_net;
@@ -213,6 +225,8 @@ private:
     QList<Album> m_albums;
     int m_photos = 0;
     int m_loose = 0;
+    int m_fresh = 0;
+    QList<Sender> m_senders;
     QString m_uploads;
     ShowSettings m_settings;
     std::optional<Show> m_show;

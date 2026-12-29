@@ -9,14 +9,15 @@ import android.database.sqlite.SQLiteOpenHelper
 data class UploadMark(val modified: Long, val size: Long)
 
 /**
- * Which photos of this device each player has got, so that they are not read
- * and asked about again each time; in the app's private storage only.
+ * Which photos of this device each player has got, and the fingerprints of
+ * those looked at, so that they are not read and asked about again each time;
+ * in the app's private storage only.
  *
- * SQLite database `uploads.db`, table `photos` (schema version 1; a new
- * version needs [onUpgrade]). All calls block on disk and are synchronised:
+ * SQLite database `uploads.db`, tables `photos` and `prints` (schema version
+ * 2; a new version needs [onUpgrade]). All calls block on disk and are synchronised:
  * call them on [kotlinx.coroutines.Dispatchers.IO].
  */
-class UploadRecord(context: Context) : SQLiteOpenHelper(context, "uploads.db", null, 1) {
+class UploadRecord(context: Context) : SQLiteOpenHelper(context, "uploads.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE photos(
@@ -27,9 +28,43 @@ class UploadRecord(context: Context) : SQLiteOpenHelper(context, "uploads.db", n
                 there INTEGER NOT NULL,
                 PRIMARY KEY(server, id)) WITHOUT ROWID""",
         )
+        prints(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) prints(db)
+    }
+
+    /** `places`: read with the place the photo was taken at (it reads differently without). */
+    private fun prints(db: SQLiteDatabase) = db.execSQL(
+        """CREATE TABLE prints(
+            id INTEGER PRIMARY KEY,
+            modified INTEGER NOT NULL,
+            size INTEGER NOT NULL,
+            places INTEGER NOT NULL,
+            print TEXT NOT NULL)""",
+    )
+
+    /** The fingerprint of photo [p], read with its [places] or without; null if it is not known. */
+    @Synchronized
+    fun print(p: PhonePhoto, places: Boolean): String? = readableDatabase
+        .rawQuery(
+            "SELECT print FROM prints WHERE id = ? AND modified = ? AND size = ? AND places = ?",
+            arrayOf(p.id, p.modified, p.size, if (places) 1 else 0).map { it.toString() }.toTypedArray(),
+        ).use { c -> if (c.moveToNext()) c.getString(0) else null }
+
+    /** The fingerprint of [p] is [print]. */
+    @Synchronized
+    fun addPrint(p: PhonePhoto, places: Boolean, print: String) {
+        val row = ContentValues().apply {
+            put("id", p.id)
+            put("modified", p.modified)
+            put("size", p.size)
+            put("places", if (places) 1 else 0)
+            put("print", print)
+        }
+        writableDatabase.insertWithOnConflict("prints", null, row, SQLiteDatabase.CONFLICT_REPLACE)
+    }
 
     /** Photo [p] is dealt with for player [server]: it is [there], or the player cannot read it. */
     @Synchronized
@@ -62,5 +97,6 @@ class UploadRecord(context: Context) : SQLiteOpenHelper(context, "uploads.db", n
     @Synchronized
     fun clear() {
         writableDatabase.delete("photos", null, null)
+        writableDatabase.delete("prints", null, null)
     }
 }

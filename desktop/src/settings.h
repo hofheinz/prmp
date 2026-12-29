@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 /// A player, and this computer's pairing with it; or the photo service of this
 /// computer.
@@ -32,6 +33,23 @@ void setPairing(const Pairing &p);
 /// works was explained.
 bool introduced();
 void setIntroduced();
+
+/// Devices that send photos to the player and are not the user's, as they
+/// said.
+QStringList strangers();
+void setStrangers(const QStringList &names);
+
+/// Whether the firewall of this computer was told to let phones in, or one
+/// came through.
+bool phonesGetIn();
+void setPhonesGetIn();
+
+/// Whether the tutorials were offered.
+bool tutorialsOffered();
+void setTutorialsOffered();
+/// Those gone through to their end.
+QStringList tutorialsDone();
+void setTutorialDone(const QString &id);
 
 /// The size of the pictures in the overview, in pixels.
 int tileSize();

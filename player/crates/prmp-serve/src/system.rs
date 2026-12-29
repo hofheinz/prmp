@@ -70,13 +70,19 @@ pub fn unix(local: &str) -> Option<i64> {
 
 /// The local date at a Unix time: `2026-07-12`.
 pub fn local_date(t: i64) -> String {
+    local_time(t)[..10].to_string()
+}
+
+/// The local date and time at a Unix time: `2026-07-12T12:39:10`.
+pub fn local_time(t: i64) -> String {
     // SAFETY: as in [`local_offset`].
     let tm = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&t, &mut tm);
         tm
     };
-    format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
+    let (y, m, d) = (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
 /// Free bytes on the file system holding `dir`.

@@ -72,6 +72,9 @@ data class PairingInfo(val host: String, val port: Int, val fingerprint: String?
         const val DEFAULT_PORT = 7443
         private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
 
+        /** The fingerprint of a certificate in a link, in lower case; null if it is none. */
+        internal fun fingerprint(text: String?): String? = text?.takeIf { HEX64.matches(it) }?.lowercase()
+
         /** A scanned or pasted link; null if it is not a valid pairing link. */
         fun parse(text: String): PairingInfo? = parse(
             runCatching { Uri.parse(text.trim()) }.getOrNull() ?: return null,
@@ -98,7 +101,7 @@ data class PairingInfo(val host: String, val port: Int, val fingerprint: String?
         fun fromParts(h: String?, p: String?, fp: String?, c: String?): PairingInfo? {
             val host = h?.trim()?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotEmpty() } ?: return null
             val port = p?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_PORT
-            val fingerprint = fp?.takeIf { HEX64.matches(it) }?.lowercase()
+            val fingerprint = fingerprint(fp)
             if (fp != null && fingerprint == null) return null
             val code = c?.let(::normalizeCode)?.takeIf { it.length == 10 } ?: return null
             return PairingInfo(host, port, fingerprint, code)

@@ -365,10 +365,12 @@ void Player::start(const Pairing &pairing)
     m_net.clearConnectionCache();
     m_albums.clear();
     m_show.reset();
-    m_photos = m_loose = 0;
+    m_photos = m_loose = m_fresh = 0;
+    m_senders.clear();
     m_parts.clear();
     Q_EMIT albumsChanged();
     Q_EMIT overviewChanged();
+    Q_EMIT sendersChanged();
     Q_EMIT showChanged();
     if (!m_pairing.valid()) {
         set(Unpaired);
@@ -469,7 +471,7 @@ void Player::heard(const QJsonObject &e)
             m_albumsSoon.start();
             m_overviewSoon.start();
             Q_EMIT albumChanged(e[u"album"].toString());
-        } else if (what == u"settings") {
+        } else if (what == u"settings" || what == u"senders") {
             m_overviewSoon.start();
         } else if (what == u"scan") {
             Q_EMIT scanning(e[u"scanning"].toBool() ? e[u"seen"].toInt() : -1);
@@ -500,8 +502,25 @@ void Player::refreshOverview()
         }
         m_photos = a.json[u"photos"].toInt();
         m_loose = a.json[u"loose"].toInt();
+        m_fresh = a.json[u"new"].toInt();
         m_uploads = a.json[u"uploads"].toString();
         m_settings = ShowSettings::of(a.json[u"settings"].toObject());
         Q_EMIT overviewChanged();
+    });
+    if (m_side == Side::Player) {
+        refreshSenders();
+    }
+}
+
+void Player::refreshSenders()
+{
+    get(u"/photos/uploads/senders"_s, {}, this, [this](const Answer &a) {
+        // (A player from before 1.4 does not know them.)
+        if (a.ok()) {
+            if (const auto now = Sender::all(a.json[u"senders"].toArray()); now != m_senders) {
+                m_senders = now;
+                Q_EMIT sendersChanged();
+            }
+        }
     });
 }

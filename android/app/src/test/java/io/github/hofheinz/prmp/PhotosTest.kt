@@ -10,13 +10,16 @@ import io.github.hofheinz.prmp.api.PhotoLibrary
 import io.github.hofheinz.prmp.api.PhotoLibraryList
 import io.github.hofheinz.prmp.api.PhotosInfo
 import io.github.hofheinz.prmp.api.PlayerStatus
+import io.github.hofheinz.prmp.data.ComputerLink
+import io.github.hofheinz.prmp.data.HandoverSince
+import io.github.hofheinz.prmp.data.LocalNetwork
 import io.github.hofheinz.prmp.data.PhonePhoto
 import io.github.hofheinz.prmp.data.PhotoAccess
 import io.github.hofheinz.prmp.data.ServerConfig
 import io.github.hofheinz.prmp.data.Token
 import io.github.hofheinz.prmp.data.UploadMark
 import io.github.hofheinz.prmp.data.UploadSettings
-import io.github.hofheinz.prmp.data.batches
+import io.github.hofheinz.prmp.data.fingerprint
 import io.github.hofheinz.prmp.data.isCameraFolder
 import io.github.hofheinz.prmp.data.phoneFolders
 import io.github.hofheinz.prmp.data.photosToUpload
@@ -174,14 +177,60 @@ class PhotosTest {
     }
 
     @Test
-    fun asksAboutAFewAtATime() {
-        val all = (1L..45L).map { photo(it) }
-        assertEquals(listOf(20, 20, 5), batches(all).map { it.size }.toList())
-        assertEquals(all, batches(all).flatten().toList())
-        // Large ones in smaller groups, one larger than the limit on its own.
-        val large = listOf(photo(1, size = 60), photo(2, size = 60), photo(3, size = 500), photo(4, size = 10), photo(5, size = 10))
-        assertEquals(listOf(listOf(1L), listOf(2L), listOf(3L), listOf(4L, 5L)), batches(large, bytes = 100).map { b -> b.map { it.id } }.toList())
-        assertEquals(0, batches(emptyList()).count())
+    fun knowsPhotosByTheirSizeAndTheirBeginning() {
+        // As the player makes them (prmp-photos, `fingerprint`).
+        assertEquals("7-e5a5555d73bc0e1568d65563abf327bd", fingerprint(7, "photo 1".byteInputStream()))
+        val long = ByteArray(200_000) { (it % 251).toByte() }
+        assertEquals("200000-4b640d85ab3ba30fd02c9fc9db4a8928", fingerprint(200_000, long.inputStream()))
+        // What comes after the first 64 KiB does not count, but the size.
+        assertEquals(fingerprint(200_000, long.inputStream()), fingerprint(200_000, long.copyOf(65_536).inputStream()))
+        // Read in small pieces, as a stream may give them.
+        val slow = object : java.io.FilterInputStream(long.inputStream()) {
+            override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, minOf(len, 1000))
+        }
+        assertEquals("200000-4b640d85ab3ba30fd02c9fc9db4a8928", fingerprint(200_000, slow))
+    }
+
+    @Test
+    fun readsTheCodeOfAComputer() {
+        val fp = "ab".repeat(32)
+        val key = "0123456789abcdef".repeat(2)
+        fun link(h: String? = "192.168.2.20,10.0.0.5", p: String? = "7444", f: String? = fp, k: String? = key, n: String? = "anna") =
+            ComputerLink.fromParts(h, p, f, k, n)
+        assertEquals(ComputerLink(listOf("192.168.2.20", "10.0.0.5"), 7444, fp, key, "anna"), link())
+        assertEquals(listOf("fd00::1"), link(h = " fd00::1 ,, ")!!.hosts)
+        // Each part is needed, and what is no name does not pass for one.
+        for (l in listOf(link(h = ","), link(h = null), link(p = "0"), link(p = "x"), link(f = "ab"), link(k = "short"), link(k = null), link(n = " \n"))) assertNull(l)
+        assertEquals("anna and ben", link(n = "anna\u202e\n and ben")!!.name)
+    }
+
+    @Test
+    fun knowsWhatIsNearby() {
+        fun a(text: String) = java.net.InetAddress.getByName(text)
+        assertTrue(LocalNetwork.within(a("192.168.43.17"), a("192.168.43.1"), 24))
+        assertFalse(LocalNetwork.within(a("192.168.44.17"), a("192.168.43.1"), 24))
+        assertTrue(LocalNetwork.within(a("172.20.10.2"), a("172.20.10.14"), 28))
+        assertFalse(LocalNetwork.within(a("172.20.10.17"), a("172.20.10.14"), 28))
+        assertTrue(LocalNetwork.within(a("2001:db8::2"), a("2001:db8::1"), 64))
+        assertFalse(LocalNetwork.within(a("192.168.43.17"), a("2001:db8::1"), 24))
+        // One address alone, or everything, is no neighbourhood.
+        assertFalse(LocalNetwork.within(a("100.64.0.1"), a("100.64.0.1"), 32))
+        assertFalse(LocalNetwork.within(a("203.0.113.7"), a("192.168.43.1"), 0))
+        for (h in listOf("10.1.2.3", "172.31.0.9", "192.168.2.20", "fd12::5")) assertTrue(h, LocalNetwork.isPrivate(a(h)))
+        for (h in listOf("203.0.113.7", "172.32.0.1", "2001:db8::1")) assertFalse(h, LocalNetwork.isPrivate(a(h)))
+    }
+
+    @Test
+    fun countsBackToTheDayFromWhichOnPhotosGo() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val today = java.time.LocalDate.of(2026, 7, 12)
+        fun day(d: Int, m: Int = 7) = java.time.LocalDate.of(2026, m, d).atStartOfDay(zone).toEpochSecond()
+        assertEquals(day(12), HandoverSince.TODAY.seconds(null, today, zone))
+        assertEquals(day(6), HandoverSince.WEEK.seconds(null, today, zone))
+        assertEquals(day(13, 6), HandoverSince.MONTH.seconds(null, today, zone))
+        assertEquals(42L, HandoverSince.UPLOAD.seconds(42, today, zone))
+        assertEquals("without a day set for uploading: a month", day(13, 6), HandoverSince.UPLOAD.seconds(null, today, zone))
+        assertEquals(0L, HandoverSince.EVER.seconds(42, today, zone))
     }
 
     @Test

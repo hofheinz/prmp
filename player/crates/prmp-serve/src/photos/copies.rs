@@ -13,6 +13,9 @@
 //! - **Albums**: the files in the copy's folder [`ALBUMS`] name photos by
 //!   their paths in the owner's library. Here they are read as albums of this
 //!   library: with the ID `anna:Summer 2026` and the paths of the copy.
+//! - **Inbox**: what phones uploaded is in `Uploads/<sender>/…`. A sender
+//!   belongs to at most one library, noted with its copy. The library's owner
+//!   fetches what is there, and says what is to become of it ([`Settled`]).
 
 use super::{Upload, UploadError, plain_name};
 use crate::system;
@@ -24,6 +27,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 /// The folder of a library that holds its owner's albums.
 pub const ALBUMS: &str = "Albums";
@@ -72,6 +76,9 @@ struct Note {
     since: i64,
     #[serde(default)]
     complete: i64,
+    /// Whose uploads belong to this library: folders in that for uploads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    senders: Vec<String>,
 }
 
 /// A copy, as the interface lists it.
@@ -112,6 +119,33 @@ pub struct Changes {
     pub forget: Vec<String>,
     /// The copy is the same as the library now.
     pub complete: bool,
+}
+
+/// A file of the inbox that the library has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Arrived {
+    /// Where it is in the folder for uploads.
+    pub file: String,
+    /// Where it belongs in the copy; none: it stays on the owner's computer.
+    pub to: Option<String>,
+    /// What it must be ([`prmp_photos::library::Photo::fingerprint`]).
+    pub fingerprint: String,
+    /// When it was changed, in the library (Unix time).
+    pub modified: i64,
+}
+
+/// What becomes of files of the inbox. All paths are within the folder for
+/// uploads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settled {
+    /// The owner's secret.
+    pub id: String,
+    /// They are in the library: they become part of its copy.
+    pub arrived: Vec<Arrived>,
+    /// They were in the library, and the owner deleted them: to the trash.
+    pub remove: Vec<String>,
 }
 
 /// A file with which something was not possible, and why.
@@ -253,7 +287,10 @@ impl Copies {
         let (since, complete) = now.as_ref().map_or((system::now(), 0), |n| (n.since, n.complete));
         if now.as_ref().is_none_or(|n| n.device != device) {
             tracing::info!("photos: the library {name:?} is copied from {device:?}");
-            self.keep(&dir, &Note { format: FORMAT, id: id.into(), device: device.into(), since, complete })?;
+            // Whose uploads they are does not change with the computer.
+            let senders = self.note(&dir).map(|n| n.senders).unwrap_or_default();
+            let note = Note { format: FORMAT, id: id.into(), device: device.into(), since, complete, senders };
+            self.keep(&dir, &note)?;
         }
         Ok(Copy { name: name.into(), device: Some(device.into()), complete })
     }
@@ -397,6 +434,113 @@ impl Copies {
         fs::create_dir_all(to.parent().unwrap_or(&day))?;
         fs::rename(dir.join(file), to)?;
         tidy_up(dir, file);
+        Ok(())
+    }
+
+    // ---- the inbox ----
+
+    /// The library each sender's uploads belong to.
+    pub fn senders(&self) -> BTreeMap<String, String> {
+        let of = |name: String| {
+            let senders = self.note(&self.dir.join(&name)).map(|n| n.senders).unwrap_or_default();
+            senders.into_iter().map(move |s| (s, name.clone()))
+        };
+        self.names().into_iter().flat_map(of).collect()
+    }
+
+    /// The uploads of `sender` belong to this library, and to no other; to
+    /// none, if none is given.
+    pub fn give(&self, sender: &str, library: Option<&str>) -> Result<()> {
+        if sender.is_empty() || plain_name(sender) != sender {
+            return Err(Error::Album("a sender is a folder in that for uploads".into()));
+        }
+        let _one = self.changing.lock().unwrap();
+        if let Some(l) = library {
+            self.note(&self.dir_of(l)?).ok_or(Error::NotFound)?;
+        }
+        for name in self.names() {
+            let dir = self.dir.join(&name);
+            let Some(mut n) = self.note(&dir) else { continue };
+            let before = n.senders.clone();
+            n.senders.retain(|s| s != sender);
+            if library == Some(name.as_str()) {
+                n.senders.push(sender.into());
+                n.senders.sort();
+            }
+            if n.senders != before {
+                self.keep(&dir, &n)?;
+            }
+        }
+        tracing::info!("photos: the uploads of {sender:?} belong to {}", library.unwrap_or("nobody"));
+        Ok(())
+    }
+
+    /// Do with files of the inbox in the folder `uploads` what the owner of
+    /// the library says; what was not possible is given back, and what is in
+    /// the copy now.
+    pub(super) fn settle(
+        &self,
+        name: &str,
+        uploads: &Path,
+        s: &Settled,
+    ) -> std::result::Result<(Vec<Refused>, Vec<String>), CopyError> {
+        let _one = self.changing.lock().unwrap();
+        let (dir, note) = self.own(name, &s.id)?;
+        let is_ours = |f: &str| {
+            let sender = f.split_once('/').map(|(s, _)| s).unwrap_or_default();
+            belongs(f) && note.senders.iter().any(|s| s == sender)
+        };
+        let (mut refused, mut came) = (Vec::new(), Vec::new());
+        for a in &s.arrived {
+            let done = if is_ours(&a.file) { self.arrive(&dir, uploads, a) } else { Err("not in the inbox".into()) };
+            match done {
+                Ok(()) => came.extend(a.to.clone()),
+                Err(why) => refused.push(Refused { file: a.file.clone(), why }),
+            }
+        }
+        for f in s.remove.iter().filter(|f| is_ours(f)) {
+            if let Err(why) = ignore_missing(self.discard(name, uploads, f)) {
+                refused.push(Refused { file: f.clone(), why });
+            }
+        }
+        tracing::info!(
+            "photos: from the inbox of {name:?}: {} are in the library, {} to the trash, {} refused",
+            s.arrived.len(),
+            s.remove.len(),
+            refused.len()
+        );
+        Ok((refused, came))
+    }
+
+    /// A file of the inbox takes its place in the copy.
+    fn arrive(&self, dir: &Path, uploads: &Path, a: &Arrived) -> std::result::Result<(), String> {
+        let text = |e: std::io::Error| e.to_string();
+        let from = uploads.join(&a.file);
+        if library::fingerprint_of(&from).map_err(|e| e.to_string())? != a.fingerprint {
+            return Err("another file is there".into());
+        }
+        let to = match &a.to {
+            Some(to) if belongs(to) => dir.join(to),
+            Some(_) => return Err("not a file of a library".into()),
+            None => {
+                fs::remove_file(&from).map_err(text)?;
+                tidy_up(uploads, &a.file);
+                return Ok(());
+            }
+        };
+        if fs::symlink_metadata(&to).is_ok() {
+            // The copy has it, or another version of it.
+            let of = |p: &Path| system::sha256_of(p).map_err(text);
+            if of(&from)? != of(&to)? {
+                return Err("there is another file already".into());
+            }
+            fs::remove_file(&from).map_err(text)?;
+        } else {
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(a.modified.max(0) as u64);
+            fs::File::open(&from).and_then(|f| f.set_modified(time)).map_err(text)?;
+            fs::create_dir_all(to.parent().unwrap_or(dir)).and_then(|()| fs::rename(&from, &to)).map_err(text)?;
+        }
+        tidy_up(uploads, &a.file);
         Ok(())
     }
 
@@ -639,6 +783,71 @@ mod tests {
         c.change("anna", &Changes { id: ID.into(), forget: vec!["2026".into()], ..Default::default() }).unwrap();
         assert!(!day.exists() || !day.join("2026").exists());
         assert!(c.list()[0].complete > 0);
+    }
+
+    #[test]
+    fn the_inbox_becomes_part_of_the_copy() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Copies::open(d.path(), "Libraries", write);
+        c.claim("anna", ID, "Laptop", false).unwrap();
+        c.claim("ben", "another computer", "Other", false).unwrap();
+        // Each sender belongs to one library at most.
+        assert!(c.give("Phone", Some("carl")).is_err() && c.give("../x", Some("anna")).is_err());
+        c.give("Phone", Some("ben")).unwrap();
+        c.give("Phone", Some("anna")).unwrap();
+        c.give("Tablet", Some("ben")).unwrap();
+        let whose = |c: &Copies| c.senders().into_iter().map(|(s, l)| format!("{s} {l}")).collect::<Vec<_>>();
+        assert_eq!(whose(&c), ["Phone anna", "Tablet ben"]);
+        // It stays so with another name and another computer.
+        c.claim("Anna B", ID, "New", false).unwrap();
+        c.claim("anna", ID, "Laptop", false).unwrap();
+        assert_eq!(whose(&c), ["Phone anna", "Tablet ben"]);
+
+        let up = d.path().join("Uploads");
+        for (f, data) in [("a", "one"), ("b", "two"), ("c", "three"), ("d", "four"), ("e", "five")] {
+            write(&up.join(format!("Phone/2026-07/{f}.jpg")), data.as_bytes()).unwrap();
+        }
+        write(&up.join("Tablet/2026-07/x.jpg"), b"one").unwrap();
+        put(&c, "anna", "Sea/b.jpg", b"two", 5);
+        put(&c, "anna", "Sea/c.jpg", b"another", 5);
+        let print = |f: &str| library::fingerprint_of(&up.join(f)).unwrap();
+        let arrived = |f: &str, to: Option<&str>| Arrived {
+            file: f.into(),
+            to: to.map(str::to_string),
+            fingerprint: print(f),
+            modified: 100,
+        };
+        let s = Settled {
+            id: ID.into(),
+            arrived: vec![
+                arrived("Phone/2026-07/a.jpg", Some("2026/2026-07/a.jpg")),
+                arrived("Phone/2026-07/b.jpg", Some("Sea/b.jpg")),
+                arrived("Phone/2026-07/c.jpg", Some("Sea/c.jpg")),
+                arrived("Phone/2026-07/d.jpg", None),
+                arrived("Tablet/2026-07/x.jpg", Some("x.jpg")),
+                Arrived { fingerprint: "3-0".into(), ..arrived("Phone/2026-07/e.jpg", Some("e.jpg")) },
+            ],
+            remove: vec!["Phone/2026-07/e.jpg".into(), "Phone/gone.jpg".into(), "Tablet/2026-07/x.jpg".into()],
+        };
+        assert!(c.settle("ben", &up, &s).is_err());
+        let (refused, came) = c.settle("anna", &up, &s).unwrap();
+        assert_eq!(came, ["2026/2026-07/a.jpg", "Sea/b.jpg"]);
+        assert_eq!(
+            refused.iter().map(|r| r.file.as_str()).collect::<Vec<_>>(),
+            ["Phone/2026-07/c.jpg", "Tablet/2026-07/x.jpg", "Phone/2026-07/e.jpg"]
+        );
+        // As it is in the library, with its time; the other version stays.
+        let f = c.files("anna").unwrap().into_iter().find(|f| f.file == "2026/2026-07/a.jpg").unwrap();
+        assert_eq!((f.bytes, f.modified), (3, 100));
+        assert_eq!(names(&c, "anna"), ["2026/2026-07/a.jpg", "Sea/b.jpg", "Sea/c.jpg"]);
+        assert!(up.join("Phone/2026-07/c.jpg").exists() && up.join("Tablet/2026-07/x.jpg").exists());
+        let day = d.path().join("Libraries/.trash/anna").join(system::local_date(system::now()));
+        assert!(day.join("Phone/2026-07/e.jpg").exists());
+        for f in ["a", "b", "d", "e"] {
+            assert!(!up.join(format!("Phone/2026-07/{f}.jpg")).exists(), "{f}");
+        }
+        c.give("Phone", None).unwrap();
+        assert_eq!(whose(&c), ["Tablet ben"]);
     }
 
     #[test]

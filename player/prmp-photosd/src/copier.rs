@@ -8,6 +8,10 @@
 //! Nothing goes from the copy because a disk is not there: without the
 //! library's folder nothing is done, and before many files go the user is
 //! asked.
+//!
+//! Before it copies anything it fetches what phones have left on the player
+//! for this library ([`Service::empty_inbox`]); every two minutes it looks
+//! whether there is something.
 
 use crate::home::{Home, Settings};
 use crate::plan::{Plan, is_many, plan, same};
@@ -17,8 +21,8 @@ use axum::http::Method;
 use prmp_photos::library::{self, Found, within};
 use prmp_serve::db::Db;
 use prmp_serve::files::{self, Keep};
-use prmp_serve::photos::copies::{Changes, Refused};
-use prmp_serve::photos::{Photos, UploadError};
+use prmp_serve::photos::copies::{Arrived, Changes, Refused, Settled};
+use prmp_serve::photos::{About, Photos, UploadError};
 use prmp_serve::system;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -38,6 +42,10 @@ const LOOK: Duration = Duration::from_secs(60);
 const AGAIN: Duration = Duration::from_secs(600);
 /// So often both are compared without a reason.
 const CHECK: Duration = Duration::from_secs(3600);
+/// So often the player is asked whether a phone has left something there.
+const INBOX: Duration = Duration::from_secs(120);
+/// So many files of the inbox are fetched before the player hears of it.
+const MAIL: usize = 25;
 /// During a long copy, changes of the library are looked at after this time.
 const FRESH: Duration = Duration::from_secs(60);
 /// The clients hear of progress so often at most.
@@ -65,6 +73,8 @@ pub enum State {
     Copying,
     /// Files come back from the copy.
     Fetching,
+    /// Photos that a phone left on the player come into the library.
+    Receiving,
     /// The user has to decide before anything is done ([`Question`]).
     Waiting,
     /// Something is wrong; `error` says what.
@@ -128,6 +138,16 @@ pub enum Order {
 /// The files of the copy, as last seen: path to size and time.
 type There = HashMap<String, (i64, i64)>;
 
+/// A file that a phone left on the player for this library.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Mail {
+    /// Where it is there: `Phone/2026-07/a.jpg`.
+    file: String,
+    bytes: u64,
+    modified: i64,
+    fingerprint: String,
+}
+
 /// What the task works with.
 pub struct Copier {
     status: Mutex<Status>,
@@ -144,6 +164,9 @@ pub struct Copier {
     /// So many files may go: the user said so.
     allowed: Mutex<usize>,
     there: Mutex<Option<There>>,
+    /// Files of the inbox something was not possible with: no reason to look
+    /// at it again so soon.
+    stuck: Mutex<HashSet<Mail>>,
     /// Where `there` is kept, to know what is left to do while away.
     kept: PathBuf,
     told: Mutex<Option<Instant>>,
@@ -172,6 +195,7 @@ impl Copier {
             wanted: Mutex::default(),
             allowed: Mutex::new(0),
             there: Mutex::new(there),
+            stuck: Mutex::default(),
             kept,
             told: Mutex::default(),
         }
@@ -432,6 +456,11 @@ impl Service {
             *c.allowed.lock().unwrap() = 0;
         }
         self.tell(|t| t.question = question.clone());
+        // (While it is asked what is to become of the library, what seems to
+        // be deleted may not be.)
+        if question.is_none() && self.empty_inbox(&mut r, &ph, &place, &s, &mut problems).await? {
+            return Ok(End::Again);
+        }
         if !self.send(&mut r, &ph, &place, &s, send, &mut problems).await? {
             return Ok(End::Again);
         }
@@ -512,9 +541,17 @@ impl Service {
             self.state(State::Copying);
         }
         let mut failed = 0;
+        let mut looked = Instant::now();
         while !files.is_empty() {
             if self.is_old(began) {
                 return Ok(false);
+            }
+            // The first copy of a library may take hours.
+            if looked.elapsed() > INBOX {
+                looked = Instant::now();
+                if self.has_mail().await {
+                    return Ok(false);
+                }
             }
             let wanted: HashSet<String> = self.copier.wanted.lock().unwrap().iter().cloned().collect();
             let next = files.iter().position(|f| wanted.contains(&f.file)).unwrap_or(0);
@@ -564,6 +601,139 @@ impl Service {
                 Err(_) => self.tell(|t| t.sent = sent.load(Ordering::Relaxed)),
             }
         }
+    }
+
+    // ---- the inbox ----
+
+    /// Take what phones have left on the player into the library, and let the
+    /// player know what became of it: whether anything was done.
+    async fn empty_inbox(
+        &self,
+        r: &mut Remote,
+        ph: &Arc<Photos>,
+        place: &str,
+        s: &Settings,
+        problems: &mut Vec<Refused>,
+    ) -> Result<bool, Trouble> {
+        let all = if ph.takes_uploads() { waiting(r, place).await? } else { vec![] };
+        self.copier.stuck.lock().unwrap().clear();
+        if !all.is_empty() {
+            // Where a photo was moved just now, not that it is gone. (What is
+            // known is told after it.)
+            ph.scan();
+        }
+        let (mut files, mut bytes) = (all.len(), all.iter().map(|m| m.bytes as i64).sum::<i64>());
+        let (mut done, mut fetched) = (false, 0);
+        for part in all.chunks(MAIL) {
+            if self.copier.changed.load(Ordering::SeqCst) {
+                return Ok(true);
+            }
+            let prints = part.iter().map(|m| m.fingerprint.clone()).collect();
+            let known = {
+                let ph = ph.clone();
+                tokio::task::spawn_blocking(move || ph.known(prints)).await.expect("asking a database ends")
+            };
+            let known = known.map_err(|e| Trouble::Library(e.to_string()))?;
+            let known: HashMap<String, Option<String>> = known.into_iter().map(|k| (k.fingerprint, k.file)).collect();
+            let mut result = Settled { id: s.id.clone(), ..Settled::default() };
+            for m in part {
+                let file = match known.get(&m.fingerprint) {
+                    Some(Some(file)) => file.clone(),
+                    // It came once, and was deleted since.
+                    Some(None) => {
+                        result.remove.push(m.file.clone());
+                        continue;
+                    }
+                    None => {
+                        self.tell(|t| {
+                            (t.state, t.files, t.bytes) = (State::Receiving, files, bytes);
+                            (t.file, t.sent) = (Some(m.file.clone()), 0);
+                        });
+                        match self.receive(r, ph, place, m).await {
+                            Ok(file) => {
+                                fetched += 1;
+                                file
+                            }
+                            Err(Trouble::Library(why)) => {
+                                tracing::warn!("not taken into the library: {}: {why}", m.file);
+                                self.stuck(m, why, problems);
+                                continue;
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                };
+                (files, bytes) = (files - 1, bytes - m.bytes as i64);
+                let modified = found(&ph.root().join(&file), &file).map_or(m.modified, |f| f.modified);
+                result.arrived.push(Arrived {
+                    file: m.file.clone(),
+                    to: s.is_copied(&file).then_some(file),
+                    fingerprint: m.fingerprint.clone(),
+                    modified,
+                });
+            }
+            let sure = result.arrived.len() + result.remove.len();
+            if sure > 0 {
+                let no = refused(&r.json(Method::PUT, &format!("{place}/inbox"), Some(&result)).await?);
+                done |= no.len() < sure;
+                for no in no {
+                    tracing::info!("still in the inbox: {}: {}", no.file, no.why);
+                    // The copy is made right first, or it has just changed.
+                    self.copier.stuck.lock().unwrap().extend(part.iter().find(|m| m.file == no.file).cloned());
+                }
+            }
+        }
+        if fetched > 0 {
+            tracing::info!("{fetched} photos from phones are in the library now");
+        }
+        Ok(done)
+    }
+
+    fn stuck(&self, m: &Mail, why: String, problems: &mut Vec<Refused>) {
+        self.copier.stuck.lock().unwrap().insert(m.clone());
+        problems.push(Refused { file: m.file.clone(), why });
+    }
+
+    /// Fetch a file of the inbox and put it where new photos go: its place in
+    /// the library. [`Trouble::Library`]: it cannot be there.
+    async fn receive(&self, r: &mut Remote, ph: &Arc<Photos>, place: &str, m: &Mail) -> Result<String, Trouble> {
+        let mut u = ph.upload(Some(m.bytes)).map_err(here)?;
+        let mut got = 0;
+        let piece = |data: &[u8]| {
+            got += data.len() as u64;
+            self.tell(|t| t.sent = got);
+            u.write(data)
+        };
+        let all = r.fetch(&format!("{place}/inbox/file"), &[("file", &m.file)], piece).await?;
+        if all != m.bytes {
+            return Err(Trouble::Away("a file broke off".into()));
+        }
+        let (sender, name) = (m.file.split('/').next(), m.file.rsplit('/').next());
+        let (sender, name) = (sender.unwrap_or_default().to_string(), name.unwrap_or_default().to_string());
+        let about = About { name, taken: Some(system::local_time(m.modified)), ..About::default() };
+        let ph = ph.clone();
+        let placed = tokio::task::spawn_blocking(move || {
+            let hash = u.sha256();
+            ph.place(u, &hash, &sender, &about)
+        });
+        match placed.await.expect("writing a file ends") {
+            Ok(p) => {
+                ph_came(self);
+                Ok(p.file)
+            }
+            Err(UploadError::Full) => Err(here(UploadError::Full)),
+            Err(e) => Err(Trouble::Library(e.to_string())),
+        }
+    }
+
+    /// Whether a phone has left something on the player since the last look.
+    async fn has_mail(&self) -> bool {
+        let s = self.settings();
+        let (Some(at), Some(_)) = (s.player, &self.photos) else { return false };
+        let place = format!("/photos/libraries/{}", encoded(&s.name));
+        let there = waiting(&mut Remote::new(at), &place).await.unwrap_or_default();
+        let stuck = self.copier.stuck.lock().unwrap();
+        there.iter().any(|m| !stuck.contains(m))
     }
 
     /// Fetch files the library lost; false: something changed.
@@ -641,6 +811,21 @@ fn listed(v: &Value) -> Vec<Found> {
         .collect()
 }
 
+/// What phones have left on the player for this library.
+async fn waiting(r: &mut Remote, place: &str) -> Result<Vec<Mail>, Trouble> {
+    let v = match r.json(Method::GET, &format!("{place}/inbox"), None::<&()>).await {
+        Ok(v) => v,
+        // It takes no uploads, or is from before 1.4.
+        Err(Trouble::Refused { status: 404, .. }) => return Ok(vec![]),
+        Err(e) => return Err(e),
+    };
+    let one = |f: &Value| {
+        let text = |i: usize| f[i].as_str().map(str::to_string);
+        Some(Mail { file: text(0)?, bytes: f[1].as_u64()?, modified: f[2].as_i64()?, fingerprint: text(3)? })
+    };
+    Ok(v["files"].as_array().into_iter().flatten().filter_map(one).collect())
+}
+
 fn refused(v: &Value) -> Vec<Refused> {
     serde_json::from_value(v["refused"].clone()).unwrap_or_default()
 }
@@ -682,7 +867,19 @@ pub async fn run(s: Arc<Service>) {
             }
         };
         // Something new, or time to look again.
-        let _ = tokio::time::timeout(wait, c.wake.notified()).await;
+        let again = Instant::now() + wait;
+        loop {
+            // (When something is wrong or to be decided, the inbox waits, too.)
+            let looks = c.status().state == State::Done;
+            let next = if looks { again.min(Instant::now() + INBOX) } else { again };
+            if tokio::time::timeout_at(next, c.wake.notified()).await.is_ok() || Instant::now() >= again {
+                break;
+            }
+            if s.has_mail().await {
+                c.hurry.store(true, Ordering::SeqCst);
+                break;
+            }
+        }
         let until = Instant::now() + SETTLE;
         while !c.hurry.load(Ordering::SeqCst) {
             if tokio::time::timeout_at(until, c.wake.notified()).await.is_err() {

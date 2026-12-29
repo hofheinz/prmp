@@ -3,6 +3,7 @@
 
 use crate::copier::Copier;
 use crate::home::{Home, Settings};
+use crate::receive::Receiver;
 use prmp_serve::db::{Db, VALUES};
 use prmp_serve::photos::copies::ALBUMS;
 use prmp_serve::photos::{Arrivals, Photos, Setup, UPLOADS};
@@ -20,6 +21,8 @@ pub struct Service {
     /// An object for each change, for the clients.
     pub events: broadcast::Sender<Value>,
     pub copier: Copier,
+    /// Where phones in the network send photos to, if it is open.
+    pub receiver: Receiver,
     /// The library is another one now: the service begins anew.
     pub restart: Notify,
 }
@@ -47,6 +50,7 @@ impl Service {
         Ok(Arc::new(Service {
             photos: photos.transpose()?.map(Arc::new),
             copier: Copier::new(&home, &db),
+            receiver: Receiver::default(),
             settings: Mutex::new(settings),
             home,
             db,

@@ -3,7 +3,9 @@ package io.github.hofheinz.prmp.api
 import io.github.hofheinz.prmp.data.ServerConfig
 import io.github.hofheinz.prmp.data.Token
 import java.io.IOException
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -48,7 +50,9 @@ private val M3U_TYPE = "audio/x-mpegurl; charset=utf-8".toMediaType()
  */
 fun pinnedClient(fingerprint: String?, token: Token? = null): Pair<OkHttpClient, PinnedTrustManager> {
     val tm = PinnedTrustManager(fingerprint)
+    // The player and the computers are nearby: a proxy set for the internet does not reach them.
     val builder = OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
         .sslSocketFactory(tm.socketFactory(), tm)
         // The pinned certificate is the identity; host names and IPs are not checked.
         .hostnameVerifier { _, _ -> true }
@@ -107,9 +111,16 @@ fun baseUrl(host: String, port: Int): HttpUrl =
  * with [http] (as the image loader does). Times are Unix seconds and
  * lengths milliseconds unless a name says otherwise.
  */
-class ApiClient(val server: ServerConfig) {
+class ApiClient(
+    val server: ServerConfig,
+    /** Of the network [server] is in, if it is not to be left to Android which one that is. */
+    private val sockets: SocketFactory? = null,
+) {
     /** Pinned, with the token: for the calls here and for the player's pictures. Made (TLS, the token) when first used. */
-    val http: OkHttpClient by lazy { pinnedClient(server.fingerprint, server.token).first }
+    val http: OkHttpClient by lazy {
+        val client = pinnedClient(server.fingerprint, server.token).first
+        if (sockets == null) client else client.newBuilder().socketFactory(sockets).build()
+    }
     /** Where the interface of [server] is ([baseUrl]). */
     val base: HttpUrl = baseUrl(server.host, server.port)
 
@@ -1228,13 +1239,14 @@ class ApiClient(val server: ServerConfig) {
             shuffle?.let { put("shuffle", it) }
         })
 
-    /** `POST /photos/uploads/wanted`: those of [photos] (SHA-256 and size, at most 1000) that the player never got. */
-    suspend fun wantedPhotos(photos: List<Pair<String, Long>>): Set<String> =
-        send<WantedPhotos>("POST", "photos/uploads/wanted", buildJsonObject {
-            putJsonArray("photos") {
-                for ((sha256, bytes) in photos) add(buildJsonObject { put("sha256", sha256); put("bytes", bytes) })
-            }
-        }).wanted.toSet()
+    /**
+     * `POST /photos/uploads/known`: of the photos with these [fingerprints] (at
+     * most 1000), those the library has, however they came there, or had once.
+     */
+    suspend fun knownPhotos(fingerprints: List<String>): Set<String> =
+        send<KnownPhotos>("POST", "photos/uploads/known", buildJsonObject {
+            putJsonArray("fingerprints") { fingerprints.forEach { add(JsonPrimitive(it)) } }
+        }).known.map { it.fingerprint }.toSet()
     /**
      * `PUT /photos/uploads/{sha256}`: send a photo: the file's [name], when it
      * was [taken] (for one that does not say so itself), and its bytes
@@ -1245,6 +1257,25 @@ class ApiClient(val server: ServerConfig) {
         val u = url("photos/uploads/$sha256", "name" to name, "taken" to taken)
         val text = slowHttp.newCall(Request.Builder().url(u).put(body).build()).text(giveUp = true)
         ApiJson.decodeFromString(UploadedPhoto.serializer(), text)
+    }
+    /** `GET /photos/uploads/senders`: the devices whose photos wait on the player, and this one in any case. */
+    suspend fun uploadSenders(): List<UploadSender> = get<UploadSenders>("photos/uploads/senders").senders
+    /** `PUT /photos/uploads/senders/{name}`: the photos of that device are for [library] (null: nobody's yet). */
+    suspend fun setUploadLibrary(name: String, library: String?) {
+        val u = base.newBuilder().addPathSegments("photos/uploads/senders").addPathSegment(name).build()
+        call("PUT", u, buildJsonObject { put("library", library) })
+    }
+    /**
+     * `PUT /phone`, on a computer that takes photos from phones: this device
+     * is called [name] and sends so many [photos] (null: it is still
+     * comparing), of which [left] are still to come.
+     */
+    suspend fun reportPhone(name: String, photos: Int?, left: Int) {
+        call("PUT", url("phone"), buildJsonObject {
+            put("name", name)
+            put("photos", photos)
+            put("left", left)
+        })
     }
 
     // ---- internet radio ----
@@ -1389,8 +1420,8 @@ internal fun Response.bodyOrThrow(): String {
  * Sockets without Nagle's algorithm: a small message (a pointer move) is
  * sent at once instead of waiting for the answer to the one before.
  */
-private object NoDelaySockets : javax.net.SocketFactory() {
-    private val plain = javax.net.SocketFactory.getDefault()
+private object NoDelaySockets : SocketFactory() {
+    private val plain = SocketFactory.getDefault()
     private fun java.net.Socket.fast() = apply { tcpNoDelay = true }
     override fun createSocket(): java.net.Socket = plain.createSocket().fast()
     override fun createSocket(host: String, port: Int): java.net.Socket = plain.createSocket(host, port).fast()

@@ -67,6 +67,28 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
         reject();
     });
 
+    // Devices that send photos to the player, and whose photos they are.
+    QList<std::pair<QCheckBox *, QString>> phones;
+    if (mine) {
+        const auto senders = player->state() == Player::Ready ? player->senders() : QList<Sender>();
+        auto *who = new QVBoxLayout;
+        for (const auto &s : senders) {
+            const bool others = !s.library.isEmpty() && s.library != own->name();
+            auto *c = new QCheckBox(QString(others ? i18nc("@option:check a device, and the library its photos come into now", "%1 (now to %2)", s.name, s.library) : s.name).replace(u'&', "&&"_L1));
+            c->setChecked(s.library == own->name());
+            c->setEnabled(own->isOnPlayer());
+            who->addWidget(c);
+            phones.append({c, s.name});
+        }
+        auto *hint = plain(player->state() != Player::Ready ? i18nc("@info", "This can be set when the player can be reached.")
+                               : senders.isEmpty()          ? i18nc("@info", "No device has sent photos to the player yet. The prmp app does so, with “Upload from this device”.")
+                               : !own->isOnPlayer()         ? i18nc("@info", "This needs the copy of your library on the player.")
+                                                            : i18nc("@info", "What the devices ticked send to the player comes into your library."));
+        hint->setForegroundRole(QPalette::PlaceholderText);
+        who->addWidget(hint);
+        form->addRow(i18nc("@label devices", "Photos from phones:"), who);
+    }
+
     // Those of the own library are those of the player, too, wherever this
     // computer is.
     QList<Player *> both;
@@ -174,6 +196,18 @@ SettingsDialog::SettingsDialog(Player *player, Own *own, QWidget *parent)
                     Q_EMIT own->failed(a.text());
                 }
             });
+        }
+        for (const auto &[box, name] : phones) {
+            const auto &all = m_player->senders();
+            const auto it = std::ranges::find(all, name, &Sender::name);
+            const bool was = it != all.end() && it->library == m_own->name();
+            if (box->isChecked() != was) {
+                m_own->setSender(name, box->isChecked(), m_own, [own = m_own](const Answer &a) {
+                    if (!a.ok()) {
+                        Q_EMIT own->failed(a.text());
+                    }
+                });
+            }
         }
         for (auto *p : both) {
             const auto &was = p->settings();

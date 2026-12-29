@@ -101,6 +101,9 @@ sealed interface PhotoRoute
 /** Sending this device's photos to the player. */
 @Serializable data object PhotoUploadRoute : PhotoRoute
 
+/** The tutorials, and the one being done. */
+@Serializable data object PhotoTutorialsRoute : PhotoRoute
+
 /** The least width of a photo and of an album in a grid. */
 private val PHOTO = 104.dp
 internal val ALBUM = 150.dp

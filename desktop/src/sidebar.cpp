@@ -220,15 +220,16 @@ void PlacesModel::refresh(QStandardItem *folder)
 Sidebar::Part Sidebar::part(Player *of)
 {
     const bool own = of->side() == Side::Own;
-    Part p{of, entry(M::Heading, {}), entry(M::Heading, {}), entry(Place::Loose, i18nc("@item photos", "In no album"), u"view-list-icons"_s), entry(Place::AFolder, i18nc("@item of the photo library", "Folders"), u"folder-pictures"_s)};
+    Part p{of, entry(M::Heading, {}), entry(M::Heading, {}), entry(Place::New, i18nc("@item photos of the last weeks", "New"), u"document-open-recent"_s), entry(Place::Loose, i18nc("@item photos", "In no album"), u"view-list-icons"_s), entry(Place::AFolder, i18nc("@item of the photo library", "Folders"), u"folder-pictures"_s)};
     p.folders->setData(QString(), M::IdRole);
     for (auto *i : {p.albums, p.photos}) {
         m_model->appendRow(i);
     }
-    for (auto *i : {p.loose, p.folders}) {
+    p.fresh->setToolTip(i18nc("@info:tooltip", "The photos of the last 30 days, wherever they are in the library: from cards, drives and phones"));
+    for (auto *i : {p.fresh, p.loose, p.folders}) {
         p.photos->appendRow(i);
     }
-    for (auto *i : {p.albums, p.photos, p.loose, p.folders}) {
+    for (auto *i : {p.albums, p.photos, p.fresh, p.loose, p.folders}) {
         i->setData(own, M::OwnRole);
     }
     return p;
@@ -243,8 +244,11 @@ Sidebar::Sidebar(Player *player, Own *own, Thumbs *thumbs, Cards *cards, QWidget
     , m_mine(part(own->photos()))
     , m_setUp(entry(M::SetUp, i18nc("@item", "Set Up Your Library…"), u"folder-new"_s))
     , m_theirs(part(player))
-    , m_drives(entry(M::Heading, i18nc("@title:group", "Cards and drives")))
+    , m_drives(entry(M::Heading, i18nc("@title:group", "Cards, drives and phones")))
+    , m_phone(entry(M::Phone, i18nc("@item", "From a Phone…"), u"smartphone"_s))
 {
+    m_phone->setToolTip(i18nc("@info:tooltip", "Photos from a phone that is in the same Wi-Fi as this computer, at home or on a trip"));
+    m_drives->appendRow(m_phone);
     m_mine.photos->appendRow(m_setUp);
     m_setUp->setToolTip(i18nc("@info:tooltip", "For your own photos on this computer, which the player at home gets a copy of"));
     m_model->appendRow(m_drives);
@@ -300,6 +304,9 @@ Sidebar::Sidebar(Player *player, Own *own, Thumbs *thumbs, Cards *cards, QWidget
         } else if (kind(i) == M::SetUp) {
             Q_EMIT setUpWanted();
             mark();
+        } else if (kind(i) == M::Phone) {
+            Q_EMIT phoneWanted();
+            mark();
         }
     });
     connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
@@ -340,12 +347,18 @@ void Sidebar::arrange()
         m_theirs.photos->setText(mine ? i18nc("@title:group", "Photos on the player") : i18nc("@title:group", "Photo library"));
     }
     hide(m_mine.albums, !mine);
+    hide(m_mine.fresh, !mine);
+    // Of the player: with the folder of everyone's phone in it, it would
+    // have them all.
+    hide(m_theirs.fresh, true);
     hide(m_mine.loose, !mine);
     hide(m_mine.folders, !mine);
     hide(m_setUp, mine);
     hide(m_mine.photos, !m_own->known());
     hide(m_theirs.albums, !theirs);
     hide(m_theirs.photos, !theirs);
+    hide(m_phone, !mine);
+    hide(m_drives, !mine && m_drives->rowCount() == 1);
 }
 
 void Sidebar::fillAlbums(const Part &part)
@@ -381,6 +394,7 @@ void Sidebar::fillAlbums(const Part &part)
 
 void Sidebar::fillNumbers(const Part &part)
 {
+    part.fresh->setData(part.of->fresh(), M::CountRole);
     part.loose->setData(part.of->loose(), M::CountRole);
     part.folders->setData(part.of->photos(), M::CountRole);
     // Whether it has folders is seen when they come.
@@ -401,19 +415,51 @@ void Sidebar::markHereOnly(QStandardItem *folder)
 void Sidebar::fillCards()
 {
     m_filling = true;
-    m_drives->setRowCount(0);
+    // (The entry for phones stays, at the end.)
+    m_drives->removeRows(0, m_drives->rowCount() - 1);
     const auto all = m_cards->all();
     for (const auto &c : all) {
         auto *i = entry(M::Card, c.name, c.icon);
         i->setIcon(QIcon::fromTheme(c.icon, QIcon::fromTheme(u"drive-removable-media"_s)));
         i->setData(c.udi, M::IdRole);
         i->setToolTip(i18nc("@info:tooltip", "Copy photos from here into the library"));
-        m_drives->appendRow(i);
+        m_drives->insertRow(m_drives->rowCount() - 1, i);
     }
-    setRowHidden(m_drives->row(), {}, all.isEmpty());
+    setRowHidden(m_drives->row(), {}, all.isEmpty() && !m_own->isSetUp());
     expand(m_drives->index());
     m_filling = false;
     mark();
+}
+
+QRect Sidebar::rectOf(const QString &what)
+{
+    const auto &part = m_own->isSetUp() ? m_mine : m_theirs;
+    const QHash<QString, QStandardItem *> all{
+        {u"albums"_s, part.albums},
+        {u"theirs"_s, m_theirs.albums},
+        {u"new"_s, m_mine.fresh},
+        {u"folders"_s, part.folders},
+        {u"cards"_s, m_drives},
+        {u"phone"_s, m_phone},
+    };
+    const auto *item = all.value(what);
+    if (!item || isRowHidden(item->row(), item->parent() ? item->parent()->index() : QModelIndex())) {
+        return {};
+    }
+    const auto i = item->index();
+    scrollTo(i);
+    auto r = visualRect(i);
+    if (item != m_mine.fresh && item != m_phone) {
+        // With what is in it, as far as that is seen.
+        for (int n = 0; isExpanded(i) && n < item->rowCount(); ++n) {
+            if (const auto of = visualRect(item->child(n)->index()); of.isValid()) {
+                r |= of;
+            }
+        }
+        r.setLeft(0);
+        r &= viewport()->rect();
+    }
+    return r;
 }
 
 void Sidebar::show(const Place &place)
@@ -432,6 +478,8 @@ void Sidebar::mark()
     const auto &part = partOf(place.side);
     if (place.kind == Place::Loose) {
         at = part.loose->index();
+    } else if (place.kind == Place::New) {
+        at = part.fresh->index();
     } else if (place.kind == Place::AnAlbum) {
         for (int n = 0; n < part.albums->rowCount(); ++n) {
             if (part.albums->child(n)->data(M::IdRole).toString() == place.id) {

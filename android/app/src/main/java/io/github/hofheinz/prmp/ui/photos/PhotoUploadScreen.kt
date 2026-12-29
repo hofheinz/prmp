@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.PhoneFolder
 import io.github.hofheinz.prmp.data.PhotoAccess
+import io.github.hofheinz.prmp.data.UploadOwner
 import io.github.hofheinz.prmp.data.UploadProblem
 import io.github.hofheinz.prmp.data.UploadSettings
 import io.github.hofheinz.prmp.data.UploadState
@@ -47,51 +49,93 @@ import io.github.hofheinz.prmp.ui.dateTime
 import io.github.hofheinz.prmp.ui.dayStart
 import io.github.hofheinz.prmp.ui.openAppSettings
 import io.github.hofheinz.prmp.ui.plural
+import kotlinx.coroutines.launch
+
+/**
+ * Which photos of this device the app may read ([access]), and asking for
+ * more ([ask]); [settings]: only Android's own settings can give more.
+ */
+internal class PhotoPermission(val access: PhotoAccess, val settings: Boolean, val ask: () -> Unit)
+
+/** [onAnswer] after the user was asked, and when the screen is there again: it may have changed in Android's settings. */
+@Composable
+internal fun rememberPhotoPermission(onAnswer: (PhotoAccess) -> Unit): PhotoPermission {
+    val ctx = LocalContext.current
+    val activity = LocalActivity.current
+    var access by remember { mutableStateOf(PhotoAccess.of(ctx)) }
+    // Refused for good: Android no longer asks, only its own settings help.
+    var blocked by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        access = PhotoAccess.of(ctx)
+        blocked = access == PhotoAccess.NONE && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, PhotoAccess.permissions()[0])
+        onAnswer(access)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        access = PhotoAccess.of(ctx)
+        onAnswer(access)
+    }
+    // "All" after "some" is asked for best in the settings: the question offers to pick more photos first.
+    return PhotoPermission(access, blocked || access == PhotoAccess.SOME) { launcher.launch(PhotoAccess.permissions()) }
+}
+
+/** What the app may not read, and the button to change that; nothing if it may read all. */
+@Composable
+internal fun PermissionHint(p: PhotoPermission) {
+    if (p.access == PhotoAccess.ALL) return
+    val ctx = LocalContext.current
+    Hint(stringResource(if (p.access == PhotoAccess.NONE) UploadProblem.NO_ACCESS.text else UploadProblem.SOME_ACCESS.text))
+    OutlinedButton(
+        onClick = { if (p.settings) openAppSettings(ctx) else p.ask() },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    ) { Text(stringResource(if (p.settings) R.string.action_open_app_settings else R.string.action_allow)) }
+}
 
 /** Sending new photos of this device to the player: whether, which ones, and how it goes. */
 @Composable
 fun PhotoUploadScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
-    val activity = LocalActivity.current
     val uploads = ctx.app.photoUploads
     val s by uploads.settings.collectAsStateWithLifecycle()
     val state by uploads.state.collectAsStateWithLifecycle()
     var access by remember { mutableStateOf(PhotoAccess.of(ctx)) }
-    // Refused for good: Android no longer asks, only its own settings help.
-    var blocked by rememberSaveable { mutableStateOf(false) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        access = PhotoAccess.of(ctx)
-        blocked = access == PhotoAccess.NONE && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, PhotoAccess.permissions()[0])
+    val permission = rememberPhotoPermission { now ->
         // What is waiting could not be told before.
-        if (access != PhotoAccess.NONE && uploads.settings.value.on) uploads.change { this } else uploads.refresh()
-    }
-    // Back from the app's settings: allowed there meanwhile?
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        access = PhotoAccess.of(ctx)
-        uploads.refresh()
+        if (now != access && now != PhotoAccess.NONE && uploads.settings.value.on) uploads.change { this } else uploads.refresh()
+        access = now
     }
     Column(Modifier.fillMaxSize()) {
         AppBar(stringResource(R.string.upload_title), onBack, help = "photos")
         ContentColumn(Modifier.verticalScroll(rememberScrollState())) {
             SwitchSetting(R.string.upload_switch, s.on, R.string.upload_switch_text) { on ->
                 uploads.change { copy(on = on, since = since ?: today()) }
-                if (on && (access != PhotoAccess.ALL || !PhotoAccess.places(ctx))) ask.launch(PhotoAccess.permissions())
+                if (on && (permission.access != PhotoAccess.ALL || !PhotoAccess.places(ctx))) permission.ask()
             }
             if (s.on) {
-                if (access != PhotoAccess.ALL) {
-                    Hint(stringResource(if (access == PhotoAccess.NONE) UploadProblem.NO_ACCESS.text else UploadProblem.SOME_ACCESS.text))
-                    // "All" after "some" is asked for best in the settings: the question offers to pick more photos first.
-                    val settings = blocked || access == PhotoAccess.SOME
-                    OutlinedButton(
-                        onClick = { if (settings) openAppSettings(ctx) else ask.launch(PhotoAccess.permissions()) },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) { Text(stringResource(if (settings) R.string.action_open_app_settings else R.string.action_allow)) }
-                }
-                Progress(s, state, access)
-                Which(s, access)
+                PermissionHint(permission)
+                Progress(s, state, permission.access)
+                Whose(s)
+                Which(s, permission.access)
             }
         }
     }
+}
+
+/** Into whose library the photos go from the player: only with libraries there. */
+@Composable
+private fun Whose(s: UploadSettings) {
+    val uploads = LocalContext.current.app.photoUploads
+    val scope = rememberCoroutineScope()
+    var owner by remember(s.server) { mutableStateOf<UploadOwner?>(null) }
+    LaunchedEffect(s.server) { owner = uploads.owner() }
+    val o = owner ?: return
+    SectionTitle(stringResource(R.string.upload_whose), line = true)
+    ChoiceSetting(
+        stringResource(R.string.upload_library),
+        (listOf(null) + o.libraries + listOfNotNull(o.library)).distinct(),
+        o.library,
+        { it ?: stringResource(R.string.upload_library_none) },
+        stringResource(if (o.library == null) R.string.upload_library_none_text else R.string.upload_library_text),
+    ) { scope.launch { owner = uploads.give(o, it) } }
 }
 
 private fun today(): Long = dayStart(System.currentTimeMillis() / 1000)
@@ -126,17 +170,8 @@ private fun Which(s: UploadSettings, access: PhotoAccess) {
     val ctx = LocalContext.current
     val uploads = ctx.app.photoUploads
     val servers by ctx.app.repository.servers.collectAsStateWithLifecycle()
-    var folders by remember { mutableStateOf<List<PhoneFolder>?>(null) }
-    var choosing by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(access) { folders = uploads.folders() }
-
     SectionTitle(stringResource(R.string.upload_which), line = true)
-    SettingRow(
-        stringResource(R.string.upload_folders),
-        folderNames(ctx, s, folders.orEmpty()),
-        enabled = !folders.isNullOrEmpty(),
-        onClick = { choosing = true },
-    )
+    PhoneFolders(s, access)
     val now = remember { today() }
     // The day chosen before stays among the choices.
     val since = s.since ?: now
@@ -161,8 +196,23 @@ private fun Which(s: UploadSettings, access: PhotoAccess) {
             { id -> servers.firstOrNull { it.id == id }?.title ?: stringResource(R.string.upload_player_current) },
         ) { uploads.change { copy(server = it) } }
     }
+}
 
+/** The folders of this device whose photos are wanted, for uploading and for sending to a computer. */
+@Composable
+internal fun PhoneFolders(s: UploadSettings, access: PhotoAccess, enabled: Boolean = true, onChange: () -> Unit = {}) {
+    val ctx = LocalContext.current
+    val uploads = ctx.app.photoUploads
+    var folders by remember { mutableStateOf<List<PhoneFolder>?>(null) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(access) { folders = uploads.folders() }
     val all = folders.orEmpty()
+    SettingRow(
+        stringResource(R.string.upload_folders),
+        folderNames(ctx, s, all),
+        enabled = enabled && all.isNotEmpty(),
+        onClick = { choosing = true },
+    )
     if (choosing && all.isNotEmpty()) {
         MultiChoiceDialog(
             stringResource(R.string.upload_folders),
@@ -172,7 +222,10 @@ private fun Which(s: UploadSettings, access: PhotoAccess) {
             label = { it.name.ifEmpty { it.path } },
             detail = { "${it.path} · ${it.photos}" },
             onDismiss = { choosing = false },
-        ) { paths -> uploads.change { copy(folders = paths.toSet()) } }
+        ) { paths ->
+            uploads.change { copy(folders = paths.toSet()) }
+            onChange()
+        }
     }
 }
 

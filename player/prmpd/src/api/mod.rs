@@ -10,7 +10,7 @@
 //! - **Who asks** is a [`Caller`]: a paired device, attached by
 //!   [`require_auth`] from its token (`Authorization: Bearer …`), or
 //!   `prmpctl`, which may do everything. Clients outside the allowed networks
-//!   are dropped before the TLS handshake ([`serve`]).
+//!   are dropped before the TLS handshake ([`prmp_serve::tls::serve`]).
 //! - **Roles**: a paired device is `control` or `admin`
 //!   ([`crate::state::Role`]). Most routes are open to any paired device; a
 //!   handler for admin devices only takes an [`Admin`]. Refusal: 403
@@ -71,7 +71,6 @@ mod online;
 mod player;
 mod playlists;
 mod radio;
-mod serve;
 mod status;
 mod tv;
 mod videos;
@@ -81,7 +80,6 @@ mod web;
 mod tests;
 
 pub use admin::{AdminState, local};
-pub use serve::serve_tls;
 
 /// The version of the interface, in the path (`/api/v2`) and in the status.
 /// A change that an app or a `prmpctl` of the version before could not cope

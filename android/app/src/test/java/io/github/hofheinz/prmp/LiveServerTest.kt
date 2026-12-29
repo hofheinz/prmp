@@ -20,6 +20,7 @@ import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
 import io.github.hofheinz.prmp.data.Token
+import io.github.hofheinz.prmp.data.fingerprint
 import java.net.URI
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -315,11 +316,13 @@ class LiveServerTest {
             // One the player has not seen in an earlier run: what follows a JPEG's end is not part of the picture.
             val file = picture + "${System.nanoTime()}".toByteArray()
             val sha = java.security.MessageDigest.getInstance("SHA-256").digest(file).joinToString("") { "%02x".format(it) }
-            assertEquals(setOf(sha), api.wantedPhotos(listOf(sha to file.size.toLong())))
+            val print = fingerprint(file.size.toLong(), file.inputStream())
+            assertEquals(emptySet<String>(), api.knownPhotos(listOf(print)))
             val up = api.uploadPhoto(sha, "Straße.jpg", "2026-07-12T12:39:10", file.toRequestBody())
             assertTrue(up.stored)
             assertTrue(up.file, "/2026-07/Straße" in up.file)
-            assertEquals(emptySet<String>(), api.wantedPhotos(listOf(sha to file.size.toLong())))
+            assertEquals(setOf(print), api.knownPhotos(listOf(print, "1-" + "0".repeat(32))))
+            assertTrue(api.uploadSenders().single { it.you }.photos > 0)
             assertEquals(false, api.uploadPhoto(sha, "Straße.jpg", null, file.toRequestBody()).stored)
             val wrong = runCatching { api.uploadPhoto(sha, "x.jpg", null, picture.toRequestBody()) }.exceptionOrNull() as? ApiException
             assertEquals(400, wrong?.status)

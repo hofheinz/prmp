@@ -42,4 +42,7 @@ class WorkflowDialog : public QDialog
 
 public:
     WorkflowDialog(const Own *own, QWidget *parent);
+
+Q_SIGNALS:
+    void tutorialsWanted();
 };

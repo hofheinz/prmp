@@ -1,12 +1,19 @@
 package io.github.hofheinz.prmp.ui.help
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -17,7 +24,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -127,3 +138,23 @@ fun HelpScreen(topic: String, onBack: () -> Unit, onTopic: (String) -> Unit = Lo
         }
     }
 }
+
+/**
+ * [content] of a screen beside the app's navigation, which has the help on
+ * top of it instead: [content] opens a topic with what it is given.
+ */
+@Composable
+fun WithHelp(content: @Composable (open: (String) -> Unit) -> Unit) {
+    // The topics opened, the last one shown.
+    var topics by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val open = { topic: String -> topics = topics + topic }
+    val topic = topics.lastOrNull()
+    if (topic == null) return content(open)
+    val back = { topics = topics.dropLast(1) }
+    BackHandler(onBack = back)
+    Box(Modifier.windowInsetsPadding(BESIDE_BAR)) { HelpScreen(topic, onBack = back, onTopic = open) }
+}
+
+/** The parts of the window such a screen keeps clear of below its top bar. */
+val BESIDE_BAR: WindowInsets
+    @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)

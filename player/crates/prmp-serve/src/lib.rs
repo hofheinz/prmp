@@ -7,6 +7,7 @@
 //! - [`api`]: how a request is read and how it is refused.
 //! - [`files`], [`watch`], [`db`], [`system`]: writing a file as a whole,
 //!   noticing changes in a folder, opening a database, and asking the system.
+//! - [`tls`]: HTTPS with a certificate that whoever pairs is told of.
 
 #![warn(missing_docs)]
 
@@ -15,4 +16,5 @@ pub mod db;
 pub mod files;
 pub mod photos;
 pub mod system;
+pub mod tls;
 pub mod watch;

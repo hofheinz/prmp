@@ -651,6 +651,7 @@ void ImportDialog::finished(KJob *j)
 
     QStringList text;
     if (job->copied() > 0) {
+        Q_EMIT copied();
         text.append(i18np("%1 new file is in the library.", "%1 new files are in the library.", job->copied()));
     }
     if (job->error() == KJob::KilledJobError) {

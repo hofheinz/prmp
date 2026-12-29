@@ -24,7 +24,7 @@ use crate::db::Db;
 use crate::system;
 use copies::Copies;
 use prmp_photos::album::{Albums, State, Stored};
-use prmp_photos::library::{Library, Order, Photo, Photos as All};
+use prmp_photos::library::{Found, Library, Order, Photo, Photos as All};
 use prmp_photos::picture::{Fit, Reader, Rgb, View};
 use prmp_photos::{Error, Result};
 use rusqlite::{OptionalExtension, params};
@@ -67,6 +67,14 @@ pub const UPLOADS: [&str; 2] = [
     "ALTER TABLE photo_uploads ADD COLUMN fingerprint TEXT;
      CREATE INDEX photo_uploads_print ON photo_uploads(fingerprint);",
 ];
+
+/// So long is waited for a scan at most.
+const SCAN: Duration = Duration::from_secs(600);
+/// So long a photo that was taken in is a new one.
+pub const NEW_DAYS: i64 = 30;
+/// Photos that came with no more than this between them came together
+/// (seconds).
+const TOGETHER: i64 = 3600;
 
 /// Where new files go in the library.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,9 +256,21 @@ pub struct About {
 /// A file that came before, or that the library has.
 #[derive(Debug, Serialize)]
 pub struct Known {
-    fingerprint: String,
+    /// Which one was asked about.
+    pub fingerprint: String,
     /// Where it is; none: not there now.
-    file: Option<String>,
+    pub file: Option<String>,
+}
+
+/// Whose uploads are in the folder for them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Sender {
+    /// Its folder there: the name of the device.
+    pub name: String,
+    /// The photos that are there now.
+    pub photos: usize,
+    /// The library they belong to, if that was said.
+    pub library: Option<String>,
 }
 
 /// What became of an uploaded file.
@@ -310,10 +330,14 @@ impl Upload {
         self.file.write_all(data)
     }
 
+    /// The SHA-256 of what has arrived.
+    pub fn sha256(&self) -> String {
+        system::hex(self.hash.clone().finish().as_ref())
+    }
+
     /// Whether all of it arrived.
     fn check(&self, sha256: &str) -> std::result::Result<(), UploadError> {
-        let hash = self.hash.clone().finish();
-        if system::hex(hash.as_ref()) == sha256 { Ok(()) } else { Err(UploadError::Damaged) }
+        if self.sha256() == sha256 { Ok(()) } else { Err(UploadError::Damaged) }
     }
 
     /// Give it a time (Unix) as if it had been changed then.
@@ -795,8 +819,13 @@ impl Photos {
 
     /// Of files with these fingerprints, those that are in the library or
     /// were uploaded once, with where they are. No file: it came, and is not
-    /// there now.
+    /// there now. Blocks while a scan runs: it may not have seen them yet, and
+    /// what is not known comes twice.
     pub fn known(&self, prints: Vec<String>) -> Result<Vec<Known>> {
+        let until = std::time::Instant::now() + SCAN;
+        while self.scanning.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let all = self.all();
         let conn = self.db.conn();
         let mut q = conn.prepare_cached("SELECT file FROM photo_uploads WHERE fingerprint = ?1")?;
@@ -893,15 +922,16 @@ impl Photos {
         let taken = about.taken.as_deref();
         let is_photo = prmp_photos::is_photo(&about.name);
         let own = if is_photo { prmp_photos::library::date_of(&u.path)? } else { None };
-        let came = |file: &str| -> Result<()> {
+        let came = |file: &str, added: i64| -> Result<()> {
             self.db.conn().execute(
                 "INSERT OR REPLACE INTO photo_uploads(sha256, file, added, fingerprint) VALUES(?1, ?2, ?3, ?4)",
-                params![sha256, file, system::now(), fingerprint],
+                params![sha256, file, added, fingerprint],
             )?;
             Ok(())
         };
         if let Some(file) = self.same(&fingerprint, sha256) {
-            came(&file)?;
+            // It was there before: not a new one.
+            came(&file, 0)?;
             return Ok(Uploaded { file, stored: false });
         }
         let base = self.uploads().ok_or(Error::NotFound)?;
@@ -943,8 +973,124 @@ impl Photos {
         if is_photo {
             self.lib.add(&file)?;
         }
-        came(&file)?;
+        came(&file, system::now())?;
         Ok(Uploaded { file, stored: true })
+    }
+
+    /// The photos taken in during the last [`NEW_DAYS`], wherever they are
+    /// now, with when they came (Unix time): those that came together latest
+    /// first, and among them the ones taken last.
+    pub fn new_ones(&self) -> Result<Vec<(Photo, i64)>> {
+        let all = self.all();
+        let conn = self.db.conn();
+        let mut q = conn.prepare_cached(
+            "SELECT file, fingerprint, added FROM photo_uploads WHERE added > ?1 ORDER BY added DESC",
+        )?;
+        let rows = q.query_map([system::now() - NEW_DAYS * 86_400], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?))
+        })?;
+        let mut seen = HashSet::new();
+        // The batch it came with, counted from the last one.
+        let (mut batch, mut before) = (0, None);
+        let mut new = Vec::new();
+        for row in rows {
+            let (file, print, added) = row?;
+            let is_it = |p: &&Photo| print.as_ref().is_none_or(|f| *f == p.fingerprint);
+            let found = all.get(&file).filter(is_it).or_else(|| all.find(print.as_deref()?));
+            let Some(p) = found.filter(|p| seen.insert(p.file.clone())) else { continue };
+            batch += usize::from(before.is_some_and(|b| b - added > TOGETHER));
+            before = Some(added);
+            new.push((batch, p.clone(), added));
+        }
+        new.sort_by(|(a, p, _), (b, q, _)| {
+            a.cmp(b).then_with(|| q.taken.cmp(&p.taken)).then_with(|| prmp_photos::natural(&p.file, &q.file))
+        });
+        Ok(new.into_iter().map(|(_, p, added)| (p, added)).collect())
+    }
+
+    // ---- the inbox ----
+
+    /// The folder for uploads, if there is one apart from the library.
+    fn inbox_dir(&self) -> Result<(&str, PathBuf)> {
+        match &self.arrivals {
+            Arrivals::Folder(f) => Ok((f, self.lib.root().join(f))),
+            _ => Err(Error::NotFound),
+        }
+    }
+
+    /// Whose uploads are there, and those of `asks` if there are none now.
+    pub fn senders(&self, asks: &str) -> Result<Vec<Sender>> {
+        let (folder, dir) = self.inbox_dir()?;
+        let whose = self.copies.as_ref().map(|c| c.senders()).unwrap_or_default();
+        let entries = fs::read_dir(&dir)?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+        let mut names: Vec<String> = entries.filter_map(|e| e.file_name().into_string().ok()).collect();
+        names.retain(|n| !n.starts_with('.'));
+        names.extend(whose.keys().cloned());
+        names.push(plain_name(asks));
+        names.retain(|n| !n.is_empty());
+        names.sort_by(|a, b| prmp_photos::natural(a, b).then_with(|| a.cmp(b)));
+        names.dedup();
+        let all = self.all();
+        let one = |name: String| {
+            let photos = all.below(&joined(&[folder, &name]), Order::Name).len();
+            Sender { photos, library: whose.get(&name).cloned(), name }
+        };
+        Ok(names.into_iter().map(one).collect())
+    }
+
+    /// The files that wait for the library `name`, by their paths in the
+    /// folder for uploads, with their fingerprints.
+    pub fn inbox(&self, name: &str) -> Result<Vec<(Found, String)>> {
+        let (folder, dir) = self.inbox_dir()?;
+        let senders = self.copies.as_ref().ok_or(Error::NotFound)?.senders();
+        let all = self.all();
+        let mut out = Vec::new();
+        for (sender, _) in senders.iter().filter(|(_, l)| *l == name) {
+            let there = dir.join(sender);
+            if !there.is_dir() {
+                continue;
+            }
+            for mut f in prmp_photos::library::files(&there, &copies::belongs)? {
+                f.file = format!("{sender}/{}", f.file);
+                let known = all.get(&joined(&[folder, &f.file])).filter(|p| p.modified == f.modified);
+                let print = match known {
+                    Some(p) => p.fingerprint.clone(),
+                    // Gone meanwhile, perhaps.
+                    None => match prmp_photos::library::fingerprint_of(&dir.join(&f.file)) {
+                        Ok(p) => p,
+                        Err(_) => continue,
+                    },
+                };
+                out.push((f, print));
+            }
+        }
+        out.sort_by(|(a, _), (b, _)| prmp_photos::natural(&a.file, &b.file));
+        Ok(out)
+    }
+
+    /// Where a file of the inbox is on the disk.
+    pub fn inbox_path(&self, file: &str) -> Result<PathBuf> {
+        if copies::belongs(file) { Ok(self.inbox_dir()?.1.join(file)) } else { Err(Error::NotFound) }
+    }
+
+    /// Do with files of the inbox what the owner of the library says; what
+    /// was not possible is given back.
+    pub fn settle(
+        &self,
+        name: &str,
+        s: &copies::Settled,
+    ) -> std::result::Result<Vec<copies::Refused>, copies::CopyError> {
+        let (_, dir) = self.inbox_dir()?;
+        let c = self.copies.as_ref().ok_or(Error::NotFound)?;
+        // (Empty folders go: not while a file is put into one.)
+        let _one = self.storing.lock().unwrap();
+        let (refused, came) = c.settle(name, &dir, s)?;
+        for f in came.iter().filter(|f| prmp_photos::is_photo(f)) {
+            if let Err(e) = self.lib.add(&c.here(name, f)) {
+                tracing::debug!("photos: {f}: {e}");
+            }
+        }
+        Ok(refused)
     }
 }
 

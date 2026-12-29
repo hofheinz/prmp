@@ -5,7 +5,8 @@
 //!
 //! It listens on the loopback address. Other users of the computer reach that,
 //! too, so everything needs the token, which only the user can read
-//! ([`Door`]).
+//! ([`Door`]). What phones in the network may ask for is another matter:
+//! [`crate::receive`].
 
 use crate::copier::{Order, Part};
 use crate::home::{Door, Settings};
@@ -31,7 +32,7 @@ use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 
 /// The version of the interface: the player's.
-const API_VERSION: u32 = 2;
+pub const API_VERSION: u32 = 2;
 
 type App = State<Arc<Service>>;
 
@@ -44,6 +45,7 @@ pub fn router(s: &Arc<Service>, token: &str) -> Router {
         .route("/library/player", put(player_put).delete(player_delete))
         .route("/library/copy", post(copy))
         .route("/library/show", post(show))
+        .route("/library/receive", put(receive).delete(receive_end))
         .with_state(s.clone());
     let api = match &s.photos {
         Some(ph) => api.merge(prmp_serve::photos::api::routes().with_state(ph.clone())),
@@ -224,6 +226,17 @@ struct CopyReq {
 
 async fn copy(State(s): App, Body(r): Body<CopyReq>) -> ApiResult {
     blocking(move || s.order(r.r#do).map_err(internal)).await?;
+    ok()
+}
+
+/// Let phones in the network send photos, for as long as this is asked again
+/// and again.
+async fn receive(State(s): App) -> ApiResult {
+    Ok(Json(s.receiver.keep_open(&s).await?))
+}
+
+async fn receive_end(State(s): App) -> ApiResult {
+    s.receiver.close();
     ok()
 }
 

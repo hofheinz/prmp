@@ -85,6 +85,8 @@ Q_SIGNALS:
     /// An album or a folder is to be opened.
     void albumWanted(const QString &id);
     void folderWanted(const QString &path);
+    /// Files are in the library.
+    void copied();
 
 protected:
     void closeEvent(QCloseEvent *e) override;

@@ -20,8 +20,9 @@ Wie die App aussieht und sich bedienen lässt. Diese Einstellungen gelten nur f�
 - **Tippen auf einen Titel**, **Langes Drücken auf Titel oder Album** sowie langes Drücken und Wischen in Warteschlange und Playlists: was diese Gesten jeweils bewirken, z. B. das Album ab diesem Titel abspielen oder das Menü zeigen.
 - **Lautstärketasten**: worauf die Lautstärketasten dieses Geräts wirken. *Ausgabegerät* (die Voreinstellung) wirkt wie die Lautstärke-Schaltflächen in Läuft gerade. *Eigene Lautstärke des Players* ändert stattdessen die Lautstärke des Players. *Dieses Gerät* überlässt die Tasten diesem Gerät. Mit **Auch außerhalb der App** wirken sie auch bei gesperrtem Bildschirm oder wenn eine andere App im Vordergrund ist, solange etwas spielt.
 
-**Fotos** (nur wenn der Player Fotos von Geräten annimmt)
-- **Hochladen von diesem Gerät**: schickt neue Fotos dieses Geräts von selbst an den Player (siehe [Fotos](photos)).
+**Fotos**
+- **Hochladen von diesem Gerät**: schickt neue Fotos dieses Geräts von selbst an den Player (siehe [Fotos](photos)). Es steht nur da, wenn der Player Fotos von Geräten annimmt.
+- **An einen Computer senden**: schickt Fotos dieses Geräts direkt in deine Bibliothek, zum Beispiel unterwegs (siehe [Woher Fotos kommen](photo-libraries)). Das geht ohne den Player.
 
 **Über**: die Version und die Lizenz der App sowie ein Link zum **Quellcode**.
 

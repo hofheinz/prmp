@@ -1,23 +1,14 @@
 package io.github.hofheinz.prmp.data
 
 import android.content.Context
-import android.provider.MediaStore
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import io.github.hofheinz.prmp.R
-import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
-import java.io.FileNotFoundException
 import java.io.IOException
-import java.io.InputStream
-import java.security.MessageDigest
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,11 +17,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okio.BufferedSink
-import okio.source
 
 /**
  * What of this device's photos goes to a player by itself: if [on], those in
@@ -55,18 +41,6 @@ fun photosToUpload(photos: List<PhonePhoto>, s: UploadSettings, done: Map<Long, 
 
 /** What the player takes at most of one file. */
 private const val MAX_BYTES = 300L * 1024 * 1024
-
-/** [photos] in groups to ask the player about at once: as many as are read quickly. */
-internal fun batches(photos: List<PhonePhoto>, count: Int = 20, bytes: Long = 100L * 1024 * 1024): Sequence<List<PhonePhoto>> = sequence {
-    var at = 0
-    while (at < photos.size) {
-        var end = at
-        var sum = 0L
-        while (end < photos.size && end - at < count && (end == at || sum + photos[end].size <= bytes)) sum += photos[end++].size
-        yield(photos.subList(at, end))
-        at = end
-    }
-}
 
 /** Why photos were not uploaded; [later]: worth another try without anyone doing something about it. */
 enum class UploadProblem(@param:StringRes val text: Int, val later: Boolean = false) {
@@ -96,10 +70,15 @@ data class UploadState(
 )
 
 /**
- * Sends new photos of this device to a player ([settings]). One way only:
- * nothing is ever changed or deleted, neither here nor there. The photos go
- * as they are, with their date and the place they were taken at; without the
- * place if Android does not give the app that ([PhonePhotos.open]).
+ * Whose the photos uploaded from this device are: they wait in the folder
+ * [name] on the player for the computer with that [library] (null: nobody
+ * has said yet), one of [libraries].
+ */
+data class UploadOwner(val name: String, val library: String?, val libraries: List<String>)
+
+/**
+ * Sends new photos of this device to a player ([settings]) with [sender].
+ * Nothing is ever changed or deleted, neither here nor there.
  *
  * [PhotoUploadJob] runs it in the background, [now] at once.
  */
@@ -107,11 +86,10 @@ class PhotoUploads(
     private val ctx: Context,
     private val repo: PlayerRepository,
     private val scope: CoroutineScope,
-    /** Which list of photos Android has: it changes when that is made anew. */
-    private val list: () -> String = { MediaStore.getVersion(ctx) },
+    private val sender: PhotoSender,
 ) {
     private val prefs = ctx.getSharedPreferences("photo_uploads", Context.MODE_PRIVATE)
-    private val record = UploadRecord(ctx)
+    private val record get() = sender.record
 
     private val _settings = MutableStateFlow(
         UploadSettings(
@@ -188,7 +166,7 @@ class PhotoUploads(
     /** The folders of this device that have photos, for the settings; empty without the permission. */
     suspend fun folders(): List<PhoneFolder> = withContext(Dispatchers.IO) {
         try {
-            phoneFolders(PhonePhotos.list(ctx))
+            phoneFolders(sender.photos())
         } catch (_: Exception) {
             emptyList()
         }
@@ -242,13 +220,9 @@ class PhotoUploads(
     private fun server(): Long? = _settings.value.server.takeIf { it != 0L } ?: repo.server.value?.id
 
     private suspend fun waiting(server: Long): List<PhonePhoto> = withContext(Dispatchers.IO) {
-        // With another list of photos in Android, the IDs mean other ones.
-        val now = list()
-        if (prefs.getString("media", null) != now) {
-            record.clear()
-            prefs.edit { putString("media", now) }
-        }
-        photosToUpload(PhonePhotos.list(ctx), _settings.value, record.done(server))
+        // (Before the record is asked: it may forget all of it.)
+        val photos = sender.photos()
+        photosToUpload(photos, _settings.value, record.done(server))
     }
 
     private suspend fun upload(): UploadProblem? {
@@ -263,77 +237,44 @@ class PhotoUploads(
         _state.update { it.copy(uploaded = uploaded, waiting = photos.size) }
         // Before reading any: is the player there at all?
         if (photos.isNotEmpty()) api.photos()
-        for (batch in batches(photos)) {
-            if (_settings.value != settings) {
-                // Others are to be uploaded now, or none.
-                again = _settings.value.on
-                break
+        for (batch in photos.chunked(PHOTOS_AT_ONCE)) {
+            val there = sender.known(api, batch)
+            for (p in batch) {
+                if (_settings.value != settings) {
+                    // Others are to be uploaded now, or none.
+                    again = _settings.value.on
+                    return null
+                }
+                // One that is gone meanwhile, or cannot be read now, is left for the next time.
+                val taken = p.id in there || (sender.send(api, p) ?: continue)
+                withContext(Dispatchers.IO) { record.add(server, p, taken) }
+                _state.update { it.copy(uploaded = it.uploaded + if (taken) 1 else 0, waiting = it.waiting?.let { n -> (n - 1).coerceAtLeast(0) }) }
             }
-            send(api, server, batch)
         }
         return UploadProblem.SOME_ACCESS.takeIf { access == PhotoAccess.SOME }
     }
 
-    private suspend fun send(api: ApiClient, server: Long, batch: List<PhonePhoto>) {
-        // One that is gone meanwhile, or cannot be read now, is left for the next time.
-        val read = batch.mapNotNull { p -> hash(p)?.let { p to it } }
-        if (read.isEmpty()) return
-        val wanted = api.wantedPhotos(read.map { (_, h) -> h.sha256 to h.bytes }.distinct())
-        for ((p, h) in read) {
-            val there = if (h.sha256 !in wanted) true else (put(api, p, h) ?: continue)
-            withContext(Dispatchers.IO) { record.add(server, p, there) }
-            _state.update { it.copy(uploaded = it.uploaded + if (there) 1 else 0, waiting = it.waiting?.let { n -> (n - 1).coerceAtLeast(0) }) }
-        }
-    }
-
-    /** Sends [p]; false if the player will not have it as it is, null if it is to be tried another time. */
-    private suspend fun put(api: ApiClient, p: PhonePhoto, h: Hash): Boolean? = try {
-        api.uploadPhoto(h.sha256, p.name, takenText(p.taken), PhotoBody(h.bytes) { PhonePhotos.open(ctx, p.id) })
-        true
-    } catch (e: ApiException) {
-        when (e.status) {
-            // No photo after all, or too large.
-            413, 422 -> false
-            // It changed while it was sent.
-            400 -> null
-            else -> throw e
-        }
-    } catch (_: FileNotFoundException) {
-        null
-    }
-
-    private class Hash(val sha256: String, val bytes: Long)
-
-    private suspend fun hash(p: PhonePhoto): Hash? = withContext(Dispatchers.IO) {
-        try {
-            PhonePhotos.open(ctx, p.id).use { s ->
-                val digest = MessageDigest.getInstance("SHA-256")
-                val buffer = ByteArray(1 shl 16)
-                var bytes = 0L
-                while (true) {
-                    ensureActive()
-                    val n = s.read(buffer)
-                    if (n < 0) break
-                    digest.update(buffer, 0, n)
-                    bytes += n
-                }
-                if (bytes == 0L) null else Hash(digest.digest().joinToString("") { "%02x".format(it) }, bytes)
-            }
+    /** Whose this device's photos are; null if the player cannot be asked or has no libraries of people's. */
+    suspend fun owner(): UploadOwner? {
+        val api = server()?.let(repo::apiFor) ?: return null
+        return try {
+            val libraries = api.photoLibraries().map { it.name }
+            if (libraries.isEmpty()) return null
+            api.uploadSenders().firstOrNull { it.you }?.let { UploadOwner(it.name, it.library, libraries) }
         } catch (_: IOException) {
             null
         }
     }
-}
 
-/** The bytes of a file, read as they are sent. */
-private class PhotoBody(private val bytes: Long, private val open: () -> InputStream) : RequestBody() {
-    override fun contentType(): MediaType = "application/octet-stream".toMediaType()
-    override fun contentLength(): Long = bytes
-    override fun writeTo(sink: BufferedSink) {
-        open().source().use { sink.writeAll(it) }
+    /** Say that the photos of [o] are [library]'s (null: nobody's); whose they are then. */
+    suspend fun give(o: UploadOwner, library: String?): UploadOwner {
+        val api = server()?.let(repo::apiFor) ?: return o
+        return try {
+            api.setUploadLibrary(o.name, library)
+            o.copy(library = library)
+        } catch (e: IOException) {
+            repo.message(repo.why(e))
+            o
+        }
     }
 }
-
-/** [ms] (since 1970) as the player wants it: this device's clock, `2026-07-12T12:39:10`. */
-internal fun takenText(ms: Long?, zone: ZoneId = ZoneId.systemDefault()): String? =
-    ms?.let { DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss").format(Instant.ofEpochMilli(it).atZone(zone)) }

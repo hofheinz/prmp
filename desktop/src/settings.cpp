@@ -68,6 +68,54 @@ void setIntroduced()
     write();
 }
 
+QStringList strangers()
+{
+    return section("Phones").readEntry("NotMine", QStringList());
+}
+
+void setStrangers(const QStringList &names)
+{
+    section("Phones").writeEntry("NotMine", names);
+    write();
+}
+
+bool phonesGetIn()
+{
+    return section("Phones").readEntry("GetIn", false);
+}
+
+void setPhonesGetIn()
+{
+    section("Phones").writeEntry("GetIn", true);
+    write();
+}
+
+bool tutorialsOffered()
+{
+    return section("Tutorials").readEntry("Offered", false);
+}
+
+void setTutorialsOffered()
+{
+    section("Tutorials").writeEntry("Offered", true);
+    write();
+}
+
+QStringList tutorialsDone()
+{
+    return section("Tutorials").readEntry("Done", QStringList());
+}
+
+void setTutorialDone(const QString &id)
+{
+    auto all = tutorialsDone();
+    if (!all.contains(id)) {
+        all.append(id);
+        section("Tutorials").writeEntry("Done", all);
+        write();
+    }
+}
+
 int tileSize()
 {
     return section("View").readEntry("TileSize", 170);

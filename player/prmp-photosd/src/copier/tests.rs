@@ -46,7 +46,7 @@ async fn player(dir: &Path) -> Player {
             library: library.clone(),
             albums: dir.join("albums"),
             cache: dir.join("player-cache"),
-            arrivals: Arrivals::Refused,
+            arrivals: Arrivals::Folder("Uploads".into()),
             copies: Some("Libraries".into()),
             db: Arc::new(Db::open(&dir.join("player.db"), &steps).unwrap()),
             events: tokio::sync::broadcast::channel(16).0,
@@ -184,6 +184,75 @@ async fn a_library_and_its_copy() {
     s.change(|s| s.copying = false).unwrap();
     assert_eq!(settle(&s).await, Status::default());
     assert!(p.photos.copies().unwrap().list().is_empty());
+}
+
+/// What a phone left on the player comes into the library, and becomes part of
+/// its copy without being sent back.
+#[tokio::test(flavor = "multi_thread")]
+async fn photos_from_a_phone() {
+    let d = tempfile::tempdir().unwrap();
+    let p = player(d.path()).await;
+    let (s, lib) = computer(&d.path().join("laptop"), &p.pairing);
+    let (copy, inbox) = (p.dir.join("Libraries/anna"), p.dir.join("Uploads"));
+    let left = |name: &str, data: &[u8]| {
+        std::fs::create_dir_all(inbox.join("Phone/2026-07")).unwrap();
+        let path = inbox.join("Phone/2026-07").join(name);
+        std::fs::write(&path, data).unwrap();
+        let time = system::unix("2026-07-12T12:39:10").unwrap() as u64;
+        let time = std::time::UNIX_EPOCH + Duration::from_secs(time);
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+    };
+    std::fs::create_dir_all(lib.join("Sea")).unwrap();
+    std::fs::write(lib.join("Sea/known.jpg"), jpeg(10, 10)).unwrap();
+    left("a.jpg", &jpeg(20, 10));
+    left("b.jpg", &jpeg(30, 10));
+    left("known too.jpg", &jpeg(10, 10));
+    left("no photo.jpg", b"text");
+    s.photos.as_ref().unwrap().scan();
+    // It is nobody's phone yet.
+    settle(&s).await;
+    assert!(!s.has_mail().await);
+    assert_eq!((files(&copy), files(&inbox).len()), (vec!["Sea/known.jpg".to_string()], 4));
+    p.photos.copies().unwrap().give("Phone", Some("anna")).unwrap();
+    assert!(s.has_mail().await);
+    let t = settle(&s).await;
+    let all = ["2026/2026-07/a.jpg", "2026/2026-07/b.jpg", "Sea/known.jpg"];
+    assert_eq!((files(&lib), files(&copy)), (all.map(str::to_string).to_vec(), files(&lib)));
+    let same = |f: &str| {
+        let of = |root: &Path| std::fs::metadata(root.join(f)).unwrap().modified().unwrap();
+        of(&lib) == of(&copy) && std::fs::read(lib.join(f)).unwrap() == std::fs::read(copy.join(f)).unwrap()
+    };
+    assert!(same(all[0]) && same(all[1]));
+    // What it could not take stays there, and is said.
+    assert_eq!(files(&inbox), ["Phone/2026-07/no photo.jpg"]);
+    assert_eq!(t.problems.iter().map(|p| p.file.as_str()).collect::<Vec<_>>(), ["Phone/2026-07/no photo.jpg"]);
+    assert!(!s.has_mail().await, "no reason to try again at once");
+    let new: Vec<_> = s.photos.as_ref().unwrap().new_ones().unwrap().into_iter().map(|(p, _)| p.file).collect();
+    assert_eq!(new, ["2026/2026-07/a.jpg", "2026/2026-07/b.jpg"]);
+
+    // Deleted in the library: it does not come again. In a folder that is
+    // not copied: it is not to be on the player.
+    std::fs::remove_file(inbox.join("Phone/2026-07/no photo.jpg")).unwrap();
+    std::fs::remove_file(lib.join(all[0])).unwrap();
+    std::fs::create_dir_all(lib.join("Private")).unwrap();
+    std::fs::rename(lib.join(all[1]), lib.join("Private/b.jpg")).unwrap();
+    s.change(|s| s.here_only.push("Private".into())).unwrap();
+    left("a.jpg", &jpeg(20, 10));
+    left("b.jpg", &jpeg(30, 10));
+    settle(&s).await;
+    assert_eq!(files(&copy), ["Sea/known.jpg"]);
+    assert_eq!(files(&lib), ["Private/b.jpg", "Sea/known.jpg"]);
+    assert_eq!(files(&inbox), [""; 0]);
+    let trash = p.dir.join("Libraries/.trash/anna").join(system::local_date(system::now()));
+    assert!(trash.join("Phone/2026-07/a.jpg").exists() && !trash.join("Phone/2026-07/b.jpg").exists());
+
+    // The library seems to be empty: what is in the inbox stays there.
+    for f in ["Private", "Sea"] {
+        std::fs::rename(lib.join(f), d.path().join(f)).unwrap();
+    }
+    left("a.jpg", &jpeg(20, 10));
+    assert!(settle(&s).await.question.is_some());
+    assert_eq!(files(&inbox), ["Phone/2026-07/a.jpg"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

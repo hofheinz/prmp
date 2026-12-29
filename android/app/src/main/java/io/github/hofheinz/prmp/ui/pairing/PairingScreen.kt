@@ -4,17 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -26,6 +21,7 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,11 +49,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.PinnedTrustManager
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.ComputerLink
 import io.github.hofheinz.prmp.data.LocalNetwork
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.help.BESIDE_BAR
 import io.github.hofheinz.prmp.ui.help.HelpAction
-import io.github.hofheinz.prmp.ui.help.HelpScreen
+import io.github.hofheinz.prmp.ui.help.WithHelp
 
 /**
  * Pairing by QR code or by hand. A [link] (from a prmp://pair address,
@@ -65,9 +63,12 @@ import io.github.hofheinz.prmp.ui.help.HelpScreen
  * pairing starts only once confirmed. [onCancel], if given, goes back to
  * the player operated before. A new pairing is added to the paired players
  * (one with the same player replaces its earlier pairing) and operated.
+ *
+ * Photos go to a computer without a player, too: [onComputer] with the code
+ * of one, if that was read here, or null to read it there.
  */
 @Composable
-fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() -> Unit)? = null) {
+fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onComputer: (ComputerLink?) -> Unit, onCancel: (() -> Unit)? = null) {
     val vm: PairingViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
@@ -77,9 +78,6 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
     // A link may come from any app or web page: pair only once confirmed
     // (a code scanned in the app is the user's own choice).
     var offered by rememberSaveable(stateSaver = PairingInfoSaver) { mutableStateOf<PairingInfo?>(null) }
-    // The help topics opened from here, the last one shown: the app's other
-    // screens, with their own way to the help, are not there yet.
-    var help by rememberSaveable { mutableStateOf(emptyList<String>()) }
     // Back (gesture or key) returns to the current pairing, rather than closing the app.
     BackHandler(enabled = onCancel != null) { onCancel?.invoke() }
     LaunchedEffect(link) {
@@ -143,90 +141,93 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
             onResult = { text ->
                 scanning = false
                 val info = PairingInfo.parse(text)
-                if (info == null) scanError = notPrmp else vm.pairWith(info)
+                val computer = ComputerLink.parse(text)
+                when {
+                    info != null -> vm.pairWith(info)
+                    computer != null -> onComputer(computer)
+                    else -> scanError = notPrmp
+                }
             },
             onDismiss = { scanning = false },
         )
     }
 
-    val topic = help.lastOrNull()
-    if (topic != null) {
-        val back = { help = help.dropLast(1) }
-        BackHandler(onBack = back)
-        Box(Modifier.windowInsetsPadding(BESIDE_BAR)) { HelpScreen(topic, onBack = back) { help = help + it } }
-        return
-    }
-    Column(Modifier.fillMaxSize()) {
-        AppBar(stringResource(R.string.pair_title), onBack = onCancel) { HelpAction("pairing") { help = help + it } }
-        Column(
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 608.dp).fillMaxSize()
-                .windowInsetsPadding(BESIDE_BAR).verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(stringResource(R.string.pair_intro), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "doas prmpctl pair",
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            OutlinedTextField(
-                value = state.deviceName,
-                onValueChange = { v -> vm.edit { it.copy(deviceName = v.take(64)) } },
-                label = { Text(stringResource(R.string.pair_device_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(onClick = ::scan, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.QrCodeScanner, null)
-                Spacer(Modifier.size(8.dp))
-                Text(stringResource(R.string.pair_scan))
-            }
-            if (!manual) {
-                TextButton(onClick = { manual = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(stringResource(R.string.pair_manual))
-                }
-            } else {
-                Text(stringResource(R.string.pair_manual_intro), style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = state.host,
-                        onValueChange = { v -> vm.edit { it.copy(host = v.trim()) } },
-                        label = { Text(stringResource(R.string.pair_host)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.weight(3f),
-                    )
-                    OutlinedTextField(
-                        value = state.port,
-                        onValueChange = { v -> vm.edit { it.copy(port = v.filter(Char::isDigit).take(5)) } },
-                        label = { Text(stringResource(R.string.pair_port)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+    WithHelp { help ->
+        Column(Modifier.fillMaxSize()) {
+            AppBar(stringResource(R.string.pair_title), onBack = onCancel) { HelpAction("pairing", help) }
+            Column(
+                Modifier.align(Alignment.CenterHorizontally).widthIn(max = 608.dp).fillMaxSize()
+                    .windowInsetsPadding(BESIDE_BAR).verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(stringResource(R.string.pair_intro), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "doas prmpctl pair",
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 OutlinedTextField(
-                    value = state.code,
-                    onValueChange = { v -> vm.edit { it.copy(code = v.take(16)) } },
-                    label = { Text(stringResource(R.string.pair_code)) },
+                    value = state.deviceName,
+                    onValueChange = { v -> vm.edit { it.copy(deviceName = v.take(64)) } },
+                    label = { Text(stringResource(R.string.pair_device_name)) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedButton(onClick = { withNetwork(vm::startManual) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pair_connect))
+                Button(onClick = ::scan, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.QrCodeScanner, null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.pair_scan))
                 }
-            }
-            if (state.busy) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(24.dp))
-                    Spacer(Modifier.size(12.dp))
-                    Text(stringResource(R.string.pair_busy))
+                if (!manual) {
+                    TextButton(onClick = { manual = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text(stringResource(R.string.pair_manual))
+                    }
+                } else {
+                    Text(stringResource(R.string.pair_manual_intro), style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = state.host,
+                            onValueChange = { v -> vm.edit { it.copy(host = v.trim()) } },
+                            label = { Text(stringResource(R.string.pair_host)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = Modifier.weight(3f),
+                        )
+                        OutlinedTextField(
+                            value = state.port,
+                            onValueChange = { v -> vm.edit { it.copy(port = v.filter(Char::isDigit).take(5)) } },
+                            label = { Text(stringResource(R.string.pair_port)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = state.code,
+                        onValueChange = { v -> vm.edit { it.copy(code = v.take(16)) } },
+                        label = { Text(stringResource(R.string.pair_code)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(onClick = { withNetwork(vm::startManual) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.pair_connect))
+                    }
                 }
-            }
-            (state.error ?: scanError)?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                if (state.busy) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                        Spacer(Modifier.size(12.dp))
+                        Text(stringResource(R.string.pair_busy))
+                    }
+                }
+                (state.error ?: scanError)?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+                HorizontalDivider()
+                Text(stringResource(R.string.pair_send_photos), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = { onComputer(null) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.send_title)) }
             }
         }
     }
@@ -246,10 +247,6 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
         )
     }
 }
-
-/** The parts of the window a screen keeps clear of below its top bar. */
-private val BESIDE_BAR: WindowInsets
-    @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
 
 /** Keeps an offered pairing link across rotation (nothing saved if none). */
 private val PairingInfoSaver = Saver<PairingInfo?, List<Any>>(

@@ -20,6 +20,8 @@ struct CopyState {
         Copying,
         /// Files come back from the copy.
         Fetching,
+        /// Photos from phones come from the player into the library.
+        Receiving,
         /// The user has to decide.
         Waiting,
         Failed,
@@ -102,6 +104,12 @@ public:
     {
         return m_name;
     }
+    /// Whether the player knows it, so that photos from phones can come into
+    /// it from there.
+    bool isOnPlayer() const
+    {
+        return m_copying && !m_copy.folder.isEmpty();
+    }
     /// Whether it is to be copied to the player.
     bool copying() const
     {
@@ -140,6 +148,9 @@ public:
     /// Change the library: `path`, `name`, `here_only`, `copying`.
     void set(const QJsonObject &change, QObject *who, Then then);
     void setHereOnly(const QString &folder, bool on, QObject *who, Then then);
+    /// Take the photos of a device that sends them to the player into this
+    /// library, or leave them to others.
+    void setSender(const QString &sender, bool on, QObject *who, Then then);
     /// `now`, `remove`, `restore` or `take_over`.
     void order(const QString &what);
     /// Tell the service about the player this computer is paired with.
@@ -149,6 +160,8 @@ Q_SIGNALS:
     /// The library itself.
     void changed();
     void copyChanged();
+    /// A phone that sends photos to this computer said how it is getting on.
+    void phonesChanged(const QJsonArray &phones);
     void failed(const QString &why);
 
 private:

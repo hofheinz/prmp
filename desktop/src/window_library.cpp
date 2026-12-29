@@ -6,6 +6,7 @@
 #include "files.h"
 #include "own.h"
 #include "pairdialog.h"
+#include "phonedialog.h"
 #include "photomodel.h"
 #include "photopage.h"
 #include "photoview.h"
@@ -13,15 +14,19 @@
 #include "settings.h"
 #include "settingsdialog.h"
 #include "setupdialog.h"
+#include "sidebar.h"
 #include "slideshow.h"
+#include "tutorials.h"
 #include "workflow.h"
 
 #include <KIO/FileUndoManager>
 #include <KIO/Global>
+#include <KActionCollection>
 #include <KIO/OpenFileManagerWindowJob>
 #include <KLocalizedString>
 #include <KMessageBox>
 #include <KMessageWidget>
+#include <KToolBar>
 
 #include <QAction>
 #include <QDir>
@@ -29,6 +34,7 @@
 #include <QMenu>
 #include <QScreen>
 #include <QStackedWidget>
+#include <QToolBar>
 
 using namespace Qt::StringLiterals;
 
@@ -50,7 +56,7 @@ bool Window::editable() const
 
 bool Window::ownFiles() const
 {
-    return m_place.own() && (m_place.kind == Place::AFolder || m_place.kind == Place::Loose);
+    return m_place.own() && (m_place.kind == Place::AFolder || m_place.kind == Place::Loose || m_place.kind == Place::New);
 }
 
 Place Window::home() const
@@ -67,6 +73,8 @@ QString Window::titleOf(const Place &place) const
     }
     case Place::Loose:
         return i18nc("@item photos", "In no album");
+    case Place::New:
+        return i18nc("@item photos of the last weeks", "New");
     case Place::AFolder:
         if (place.id.isEmpty()) {
             return place.own() ? i18nc("@item", "My photos") : i18nc("@item", "Photo library");
@@ -240,6 +248,7 @@ void Window::newFolder(const QString &in)
     } else if (!QDir(m_own->path()).mkdir(path)) {
         say(QFileInfo::exists(m_own->path() + u'/' + path) ? i18nc("@info", "There is a folder “%1” already.", name) : i18nc("@info", "The folder “%1” could not be made.", name));
     } else {
+        m_tutorials->did(u"folder"_s);
         say(i18nc("@info", "The folder “%1” is there. Drag photos onto it, and they move into it.", name), true);
         rescan(Side::Own);
     }
@@ -346,6 +355,7 @@ void Window::filesChanged(KJob *job, const QString &done, bool undo)
             return;
         }
         say(done, true);
+        m_tutorials->did(u"moved"_s);
         if (!undo) {
             return;
         }
@@ -513,6 +523,9 @@ void Window::showOnTv(const Wish &w, bool force)
             return;
         }
         check(a);
+        if (a.ok()) {
+            m_tutorials->did(u"tv"_s);
+        }
     });
 }
 
@@ -614,6 +627,7 @@ void Window::showHere(const Place &place, const QString &file)
         s->setGeometry(screen()->geometry());
         s->showFullScreen();
         s->activateWindow();
+        m_tutorials->did(u"slideshow"_s);
     };
     if (place.kind != Place::AFolder && place == m_place) {
         begin(m_model->photos());
@@ -653,6 +667,9 @@ void Window::setUp()
         Settings::setIntroduced();
         if (result == QDialog::Accepted) {
             open({Place::AFolder, {}, Side::Own});
+            if (!Settings::tutorialsOffered()) {
+                teach();
+            }
         }
         if (m_own->isSetUp() || m_player->pairing().valid()) {
             copyFrom(std::exchange(m_toCopy, {}));
@@ -665,7 +682,120 @@ void Window::setUp()
 void Window::explain()
 {
     auto *d = new WorkflowDialog(m_own, this);
+    connect(d, &WorkflowDialog::tutorialsWanted, this, [this] {
+        teach();
+    });
     d->show();
+}
+
+void Window::teach(const QString &id)
+{
+    Settings::setTutorialsOffered();
+    if (id.isEmpty()) {
+        m_tutorials->showList();
+    } else {
+        m_tutorials->begin(id);
+    }
+    m_tutorials->show();
+}
+
+void Window::pointAt(const QString &what)
+{
+    const auto of = [this](const QWidget *w, const QRect &r) {
+        return QRect(w->mapTo(this, r.topLeft()), r.size());
+    };
+    if (what == u"photos") {
+        m_pointer->point(of(m_pages, m_pages->rect()));
+        return;
+    }
+    if (what == u"status") {
+        m_pointer->point(of(m_copyStatus, m_copyStatus->rect()));
+        return;
+    }
+    if (const auto r = m_sidebar->rectOf(what); r.isValid()) {
+        m_pointer->point(of(m_sidebar->viewport(), r));
+        return;
+    }
+    // What is not in the toolbar is in the menu.
+    const auto name = what.startsWith(u"action:") ? what.mid(7) : u"hamburger_menu"_s;
+    for (const auto &n : {name, u"hamburger_menu"_s}) {
+        const auto *w = toolBar(u"mainToolBar"_s)->widgetForAction(actionCollection()->action(n));
+        if (w && w->isVisible()) {
+            m_pointer->point(of(w, w->rect()));
+            return;
+        }
+    }
+}
+
+// ---- photos from phones ----
+
+void Window::fromPhone()
+{
+    if (!m_own->isSetUp()) {
+        setUp();
+        return;
+    }
+    if (m_phone) {
+        m_phone->raise();
+        m_phone->activateWindow();
+        return;
+    }
+    m_phone = new PhoneDialog(m_own, this);
+    connect(m_phone, &PhoneDialog::newWanted, this, [this] {
+        open({Place::New, {}, Side::Own});
+    });
+    connect(m_phone, &PhoneDialog::photosCame, this, [this] {
+        m_tutorials->did(u"came"_s);
+    });
+    m_phone->show();
+    m_tutorials->did(u"code"_s);
+}
+
+void Window::updateSenders()
+{
+    const auto strangers = Settings::strangers();
+    const auto &all = m_player->senders();
+    const auto it = std::ranges::find_if(all, [&strangers](const Sender &s) {
+        return s.photos > 0 && s.library.isEmpty() && !strangers.contains(s.name);
+    });
+    // (Until the player knows the library, nothing can come into it.)
+    if (it == all.end() || !m_own->isSetUp() || !m_own->isOnPlayer()) {
+        m_whose->animatedHide();
+        m_sender.clear();
+        return;
+    }
+    m_whose->setText(i18ncp("@info %2: a device", "%1 photo from “%2” waits on the player. Is it yours? Then it comes into your library, and the next ones by themselves.",
+                            "%1 photos from “%2” wait on the player. Are they yours? Then they come into your library, and the next ones by themselves.",
+                            it->photos,
+                            it->name));
+    if (m_sender == it->name) {
+        return;
+    }
+    m_sender = it->name;
+    const auto old = m_whose->actions();
+    for (auto *a : old) {
+        m_whose->removeAction(a);
+        a->deleteLater();
+    }
+    auto *yes = new QAction(QIcon::fromTheme(u"dialog-ok-apply"_s), i18nc("@action:button these photos are mine", "Yes, Mine"), m_whose);
+    connect(yes, &QAction::triggered, this, [this, sender = m_sender] {
+        m_own->setSender(sender, true, this, [this, sender](const Answer &a) {
+            if (a.ok()) {
+                say(i18nc("@info %1: a device", "The photos from “%1” come into your library now. You find them at the left under “New”.", sender), true);
+            } else {
+                check(a);
+            }
+        });
+    });
+    auto *no = new QAction(QIcon::fromTheme(u"dialog-cancel"_s), i18nc("@action:button these photos are not mine", "No"), m_whose);
+    no->setToolTip(i18nc("@info:tooltip", "You are not asked about them again. You can still take them, in the settings."));
+    connect(no, &QAction::triggered, this, [this, sender = m_sender] {
+        Settings::setStrangers(Settings::strangers() << sender);
+        updateSenders();
+    });
+    m_whose->addAction(yes);
+    m_whose->addAction(no);
+    m_whose->animatedShow();
 }
 
 void Window::settings()

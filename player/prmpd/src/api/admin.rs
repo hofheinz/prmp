@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::auth::CODE_LEN;
-use crate::tls::Identity;
+use prmp_serve::tls::Identity;
 use std::net::IpAddr;
 
 #[derive(Clone)]

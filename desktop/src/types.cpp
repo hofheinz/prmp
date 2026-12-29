@@ -103,6 +103,15 @@ Folder Folder::of(const QJsonObject &o, Side side)
     return f;
 }
 
+QList<Sender> Sender::all(const QJsonArray &a)
+{
+    QList<Sender> all;
+    for (const auto &o : a) {
+        all.append({o[u"name"].toString(), o[u"photos"].toInt(), o[u"library"].toString()});
+    }
+    return all;
+}
+
 ShowSettings ShowSettings::of(const QJsonObject &o)
 {
     ShowSettings s;

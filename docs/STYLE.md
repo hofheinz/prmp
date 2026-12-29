@@ -64,7 +64,7 @@ technical knowledge for setup (config file, shell), none needed for daily use.
 | Films tab / a film / generic | Films / film / video | Filme / Film / Video |
 | Disc image file | disc image | Abbild (Disc-Abbild); not "Disc-Image" |
 | Pages with weather, football and the like on the TV | Information page(s); what is on one: a part | Infoseite(n); was darauf steht: ein Teil |
-| Photos | photo library (the folder on the player), folder, album (a list of photos), slideshow, caption, turn, crop; upload (from a device to the player) | Fotobibliothek, Ordner, Album, Diashow, Bildunterschrift, drehen, zuschneiden; hochladen |
+| Photos | photo library (the folder on the player), folder, album (a list of photos), slideshow, caption, turn, crop; upload (from a device to the player), send to a computer (straight from a device); New (what came lately); tutorial | Fotobibliothek, Ordner, Album, Diashow, Bildunterschrift, drehen, zuschneiden; hochladen, an einen Computer senden; Neu; Anleitung |
 | Web feature | page, web page (never "bookmark" in UI/help) | Seite, Webseite (not "Lesezeichen") |
 | Individual Zigbee lamp | light (use "bulb" only in the pairing steps of adding one) | Lampe |
 | Lights tab | Lights tab | Reiter Licht |
@@ -84,7 +84,8 @@ stands under a heading:
 - **App** / **App** (this device only): **Appearance**, **Screens** /
   **Ansichten** (the Now playing layout, tiles or lists, the queue beside other
   screens), **Behaviour** / **Bedienung** (taps, long presses, swipes, volume
-  keys), **Photos** / **Fotos** (**Upload from this device**), **About**.
+  keys), **Photos** / **Fotos** (**Upload from this device**, **Send to a
+  computer**), **About**.
 - **Music & sound** / **Musik & Klang**: **Sound** (**Surround sound** with a
   screen of its own, **Music lights**, loudness normalisation; stored on the
   player), **Smart shuffle**, **Lyrics and MusicBrainz** (both for this device).

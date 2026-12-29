@@ -3,8 +3,8 @@
 //!
 //! The service that has them checks who asks, and says so with a [`Who`].
 
-use super::copies::{Changes, Copies, CopyError, FileError};
-use super::{About, MAX_COMPANION, MAX_UPLOAD, Photos, SIZES, Upload, UploadError, photo_json};
+use super::copies::{Changes, Copies, CopyError, FileError, Settled};
+use super::{About, MAX_COMPANION, MAX_UPLOAD, Photos, SIZES, Upload, UploadError, photo_json, plain_name};
 use crate::api::{ApiError, ApiResult, Body, IfMatch, Path, Query, blocking, image_response, internal, ok};
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
@@ -34,6 +34,12 @@ impl<S: Send + Sync> FromRequestParts<S> for Who {
     }
 }
 
+/// What someone who only brings photos needs: which ones are missing, and to
+/// send them.
+pub fn taking() -> Router<Arc<Photos>> {
+    Router::new().route("/photos/uploads/known", post(known)).route("/photos/uploads/{sha256}", put(upload))
+}
+
 /// Everything a client can ask of a photo library.
 pub fn routes() -> Router<Arc<Photos>> {
     Router::new()
@@ -46,13 +52,17 @@ pub fn routes() -> Router<Arc<Photos>> {
         .route("/photos/albums/{id}", get(album_get).put(album_put).delete(album_delete))
         .route("/photos/albums/{id}/photos", post(album_add).put(album_arrange))
         .route("/photos/albums/{id}/photos/{index}", put(album_change))
+        .route("/photos/new", get(new_ones))
+        .route("/photos/uploads/senders", get(senders))
+        .route("/photos/uploads/senders/{name}", put(sender_put))
         .route("/photos/uploads/wanted", post(wanted))
-        .route("/photos/uploads/known", post(known))
-        .route("/photos/uploads/{sha256}", put(upload))
         .route("/photos/libraries", get(libraries))
         .route("/photos/libraries/{name}", put(library_claim).delete(library_end))
         .route("/photos/libraries/{name}/files", get(library_files).put(library_change))
         .route("/photos/libraries/{name}/file", get(library_file).put(library_put))
+        .route("/photos/libraries/{name}/inbox", get(inbox).put(inbox_settle))
+        .route("/photos/libraries/{name}/inbox/file", get(inbox_file))
+        .merge(taking())
 }
 
 impl From<Error> for ApiError {
@@ -109,6 +119,7 @@ async fn overview(State(ph): Library) -> ApiResult {
                          "order": s.order},
             "photos": all.all().len(),
             "loose": ph.loose().len(),
+            "new": ph.new_ones()?.len(),
             "uploads": ph.uploads(),
             "unreadable": why(&all.unreadable, "file"),
             "unreadable_albums": why(&ph.all_albums().1, "id"),
@@ -447,7 +458,8 @@ struct WantedReq {
     photos: Vec<WantedPhoto>,
 }
 
-/// Which files the player never got.
+/// Which files the player never got. (For apps before 1.4; with the next
+/// version of the interface it goes: [`known`] says more.)
 async fn wanted(State(ph): Library, Body(r): Body<WantedReq>) -> ApiResult {
     takes(&ph)?;
     if r.photos.len() > 1000 || r.photos.iter().any(|p| !is_sha256(&p.sha256)) {
@@ -561,6 +573,69 @@ async fn upload(
     Ok(Json(json!(done)))
 }
 
+/// What came lately.
+async fn new_ones(State(ph): Library) -> ApiResult {
+    blocking(move || {
+        let photos = ph.new_ones()?.into_iter().map(|(p, came)| {
+            let mut v = photo_json(&p);
+            v["came"] = json!(came);
+            v
+        });
+        Ok(Json(json!({"photos": photos.collect::<Vec<_>>(), "days": super::NEW_DAYS})))
+    })
+    .await
+}
+
+// ---- the inbox ----
+
+async fn senders(State(ph): Library, who: Who) -> ApiResult {
+    takes(&ph)?;
+    blocking(move || {
+        let you = plain_name(&who.0);
+        let senders = ph.senders(&you)?.into_iter().map(|s| {
+            let is_you = s.name == you;
+            json!({"name": s.name, "photos": s.photos, "library": s.library, "you": is_you})
+        });
+        Ok(Json(json!({"senders": senders.collect::<Vec<_>>()})))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SenderReq {
+    library: Option<String>,
+}
+
+async fn sender_put(State(ph): Library, Path(name): Path<String>, Body(r): Body<SenderReq>) -> ApiResult {
+    let p = ph.clone();
+    blocking(move || Ok(copies(&p)?.give(&name, r.library.as_deref())?)).await?;
+    ph.changed("senders", None);
+    ok()
+}
+
+/// What waits for a library: `[path, bytes, modified, fingerprint]` for each.
+async fn inbox(State(ph): Library, Path(name): Path<String>) -> ApiResult {
+    blocking(move || {
+        let files = ph.inbox(&name)?.into_iter();
+        let files: Vec<Value> = files.map(|(f, print)| json!([f.file, f.bytes, f.modified, print])).collect();
+        Ok(Json(json!({"files": files})))
+    })
+    .await
+}
+
+/// What became of it.
+async fn inbox_settle(State(ph): Library, Path(name): Path<String>, Body(r): Body<Settled>) -> ApiResult {
+    let p = ph.clone();
+    let refused = blocking(move || Ok(p.settle(&name, &r)?)).await?;
+    ph.scan();
+    Ok(Json(json!({"refused": refused})))
+}
+
+async fn inbox_file(State(ph): Library, Query(q): Query<FileQ>) -> Result<Response, ApiError> {
+    whole(blocking(move || Ok(ph.inbox_path(&q.file)?)).await?).await
+}
+
 // ---- copies of other libraries ----
 
 /// The copies, if this service keeps any.
@@ -663,8 +738,12 @@ async fn library_file(
     Path(name): Path<String>,
     Query(q): Query<FileQ>,
 ) -> Result<Response, ApiError> {
+    whole(blocking(move || Ok(copies(&ph)?.path(&name, &q.file)?)).await?).await
+}
+
+/// The file at `path`, as it is.
+async fn whole(path: std::path::PathBuf) -> Result<Response, ApiError> {
     let (file, md) = blocking(move || {
-        let path = copies(&ph)?.path(&name, &q.file)?;
         let gone = |e: std::io::Error| ApiError::from(Error::Io(e));
         let file = std::fs::File::open(&path).map_err(|_| ApiError::not_found())?;
         let md = file.metadata().map_err(gone)?;

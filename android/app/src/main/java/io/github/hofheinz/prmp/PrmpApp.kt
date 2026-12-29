@@ -9,6 +9,8 @@ import coil3.request.crossfade
 import io.github.hofheinz.prmp.data.LrcLib
 import io.github.hofheinz.prmp.data.LyricsRepository
 import io.github.hofheinz.prmp.data.MusicBrainz
+import io.github.hofheinz.prmp.data.PhotoHandover
+import io.github.hofheinz.prmp.data.PhotoSender
 import io.github.hofheinz.prmp.data.PhotoUploads
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.ServerStore
@@ -104,8 +106,13 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     /** Smart shuffle: play history and the queue it fills. */
     val smartShuffle: SmartShuffle by lazy { SmartShuffle(this, repository, settings, scope) }
 
+    private val photoSender by lazy { PhotoSender(this) }
+
     /** Sends new photos of this device to a player, if wanted. */
-    val photoUploads: PhotoUploads by lazy { PhotoUploads(this, repository, scope) }
+    val photoUploads: PhotoUploads by lazy { PhotoUploads(this, repository, scope, photoSender) }
+
+    /** Sends photos of this device to a computer that shows a code for it. */
+    val photoHandover: PhotoHandover by lazy { PhotoHandover(this, scope, photoSender, photoUploads) }
 
     /** Lyrics from the player, else lrclib.net if enabled in the settings. */
     val lyrics: LyricsRepository by lazy {

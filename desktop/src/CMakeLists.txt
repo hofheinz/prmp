@@ -6,9 +6,11 @@ add_library(photos STATIC
     copystatus.cpp
     crop.cpp
     files.cpp
+    firewall.cpp
     importdialog.cpp
     own.cpp
     pairdialog.cpp
+    phonedialog.cpp
     photomodel.cpp
     photopage.cpp
     photoview.cpp
@@ -20,6 +22,7 @@ add_library(photos STATIC
     sidebar.cpp
     slideshow.cpp
     thumbs.cpp
+    tutorials.cpp
     types.cpp
     window.cpp
     window_library.cpp
@@ -43,6 +46,7 @@ target_link_libraries(photos PUBLIC
     KF6::KIOFileWidgets
     KF6::KIOGui
     KF6::KIOWidgets
+    KF6::Prison
     KF6::Solid
     KF6::WidgetsAddons
     KF6::XmlGui

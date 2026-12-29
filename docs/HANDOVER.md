@@ -11,7 +11,7 @@ player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md), the desktop program in
 [`DESKTOP.md`](DESKTOP.md).
 
-State: version **1.3.1**, configuration format **33**, interface version **2**, December 2026.
+State: version **1.4.0**, configuration format **33**, interface version **2**, December 2026.
 
 ## 1. What prmp is
 
@@ -78,7 +78,7 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 170 as of 1.3.1 without the Robolectric ones, one skipped
+- Unit tests: 175 as of 1.4.0 without the Robolectric ones, one skipped
   (`LiveServerTest`, which runs the API client against a real player when
   `PRMP_E2E_URI` holds a pairing link; CI does that in the `android-e2e`
   job).
@@ -88,7 +88,7 @@ cd android
   runs; in a sandbox without that access, leave these tests (and the
   Robolectric dependency) out of a local run, and let CI run them.
 - Lint: `app/build/reports/lint-results-debug.xml` lists 13 issues as of
-  1.3.1 (known, accepted warnings). A change must not add any. Typical
+  1.4.0 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use
   `collectAsStateWithLifecycle()`), hard-coded strings (use
   `stringResource`/`pluralStringResource`).
@@ -157,7 +157,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir desktop/build
    git -c user.name=hofheinz -c user.email=hofheinz@users.noreply.github.com commit
    ```
 
-   Message: `1.3.1: <what changed, short>`, a blank line, then one
+   Message: `1.4.0: <what changed, short>`, a blank line, then one
    bullet per change, saying what and why in the owner's terms.
 
 ## 4. Releasing
@@ -199,10 +199,10 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir desktop/build
 
 - Everything in `DESIGN.md` is implemented and in use, except what §5.5
   and the end of §11 list as not built.
-- The way of the photos (`DESIGN.md` §8.23) is agreed in three steps. The first is
-  done: the library on the computer and its copy on the player. The next two are
-  under *Planned* there: photos from phones reach the computer, then personal albums
-  can be changed in the app.
+- The way of the photos (`DESIGN.md` §8.23) is agreed in three steps. Two are done:
+  the library on the computer and its copy on the player; photos from phones, by way
+  of the player or straight to the computer. What is left is under *Planned* there: a
+  phone on a USB cable, and personal albums that can be changed in the app.
 - `DESIGN.md` §11 has what is not confirmed on the hardware yet, and what
   is to be judged by someone who sees and hears it (surround presets,
   lights that follow the music, smart shuffle).

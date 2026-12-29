@@ -11,6 +11,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QThread>
+#include <QUrl>
 
 #include <csignal>
 
@@ -76,6 +77,7 @@ CopyState CopyState::from(const QJsonObject &o)
         {u"comparing"_s, Comparing},
         {u"copying"_s, Copying},
         {u"fetching"_s, Fetching},
+        {u"receiving"_s, Receiving},
         {u"waiting"_s, Waiting},
         {u"failed"_s, Failed},
         {u"done"_s, Done},
@@ -220,6 +222,8 @@ void Own::heard(const QJsonObject &e)
             m_copy = c;
             Q_EMIT copyChanged();
         }
+    } else if (type == u"receive") {
+        Q_EMIT phonesChanged(e[u"phones"].toArray());
     }
 }
 
@@ -274,6 +278,18 @@ void Own::setHereOnly(const QString &folder, bool on, QObject *who, Then then)
         all.append(folder);
     }
     set({{u"here_only"_s, QJsonArray::fromStringList(all)}}, who, std::move(then));
+}
+
+void Own::setSender(const QString &sender, bool on, QObject *who, Then then)
+{
+    const auto path = u"/photos/uploads/senders/"_s + QString::fromLatin1(QUrl::toPercentEncoding(sender));
+    m_player->put(path, {{u"library"_s, on ? QJsonValue(m_name) : QJsonValue()}}, who, [this, on, then](const Answer &a) {
+        if (a.ok() && on) {
+            // What waits there comes at once.
+            order(u"now"_s);
+        }
+        then(a);
+    });
 }
 
 void Own::order(const QString &what)

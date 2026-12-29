@@ -121,6 +121,7 @@ class SettingsLinks(
     val channels: () -> Unit,
     val slideshow: () -> Unit,
     val photoUpload: () -> Unit,
+    val sendToComputer: () -> Unit,
 )
 
 /** The roles a device can have. */
@@ -179,11 +180,13 @@ private fun AppTab(uploads: Boolean, links: SettingsLinks) {
     SectionTitle(stringResource(R.string.settings_behaviour), line = true)
     BehaviourSettings()
 
+    SectionTitle(stringResource(R.string.nav_photos), line = true)
     if (uploads) {
         val upload by ctx.app.photoUploads.settings.collectAsStateWithLifecycle()
-        SectionTitle(stringResource(R.string.nav_photos), line = true)
         SettingRow(stringResource(R.string.upload_title), stringResource(if (upload.on) R.string.upload_is_on else R.string.upload_is_off), onClick = links.photoUpload)
     }
+    // Also while the player cannot be reached: it is for trips.
+    SettingRow(stringResource(R.string.send_title), stringResource(R.string.send_about), onClick = links.sendToComputer)
 
     SectionTitle(stringResource(R.string.settings_about), line = true)
     SettingRow(stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME), stringResource(R.string.settings_license))

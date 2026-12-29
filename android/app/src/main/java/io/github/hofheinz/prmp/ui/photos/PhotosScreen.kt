@@ -10,7 +10,9 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Tv
@@ -89,7 +91,9 @@ fun PhotosScreen(tab: PhotosTab, onTab: (PhotosTab) -> Unit) {
             MoreMenu {
                 MenuItem(R.string.photos_settings, Icons.Filled.Settings) { nav.photos(SlideshowSettingsRoute) }
                 if (snap.has(Part.PHOTO_UPLOADS)) MenuItem(R.string.upload_title, Icons.Filled.CloudUpload) { nav.photos(PhotoUploadRoute) }
+                MenuItem(R.string.send_title, Icons.Filled.QrCode2, onClick = nav::sendToComputer)
                 if (snap.has(Part.PHOTO_LIBRARIES)) MenuItem(R.string.photo_guide, Icons.Filled.Computer) { nav.photos(PhotoGuideRoute) }
+                MenuItem(R.string.tutorials, Icons.Filled.School) { nav.photos(PhotoTutorialsRoute) }
                 MenuItem(R.string.photos_rescan, Icons.Filled.Refresh, enabled = scan == null) { repo.command { rescanPhotos() } }
             }
         }

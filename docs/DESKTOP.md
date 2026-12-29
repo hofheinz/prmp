@@ -43,7 +43,10 @@ that belong to Plasma. Player and program should have the same version.
   [on this computer only](#the-copy-on-the-player).
 
 The program explains this too, with the steps for every day: menu → **How prmp Photos
-Works**, or F1.
+Works**, or F1. And it has **tutorials**, which show one thing at a time, in the window
+itself: finding your way around, photos from a camera, photos from a phone at home and
+on a trip, sorting into folders, making an album, a slideshow. They are in the menu,
+under **Tutorials**; one can be left and gone on with later.
 
 ## Installing
 
@@ -229,11 +232,47 @@ are copied by themselves.
 
 ## Photos from a phone
 
-The app sends new photos to the player ([Photos](../deploy/INSTALL.md#photos)), and the
-TV can show them at once. In prmp Photos they are under **Photos on the player**, in the
-folder for uploads. They do not come into your library by themselves yet. To have them
-there, connect the phone with a USB cable and copy them with Dolphin into a folder of
-your library.
+There are two ways, and a phone can use both: each photo comes only once. They go into
+the folder of their month, and **New** in the sidebar has what came in the last 30 days,
+from phones and cards. Nothing is deleted on the phone, and a photo you delete in your
+library does not come back.
+
+**At home, by themselves.** In the prmp app on the phone, switch on **Upload from this
+device** (tab Photos, menu ⋮) and choose your name under **Into whose library**. The phone
+sends new photos to the player, the TV can show them at once, and this computer fetches
+them as soon as it is on. If no name was chosen, prmp Photos asks whether the photos
+that wait on the player are yours. **Settings** has the devices and whose photos theirs
+are, to change that later.
+
+**On a trip, straight from the phone.** This needs neither the player nor the internet:
+
+1. **Bring both into the same Wi-Fi**, or connect the computer to the hotspot of the phone.
+   In hotels that is often the only way, as devices there cannot reach each other.
+2. **From a Phone…** in the sidebar shows a code.
+3. **Read it with the phone**: with its camera, or in the prmp app under Settings, tab App,
+   **Send to a computer**. The app need not be paired with a player.
+4. **Send**, on the phone. If something interrupts it, read the code again: it goes on
+   where it was.
+
+*The firewall*: CachyOS has one (ufw) that lets nothing in by itself. The window
+notices that and offers **Let Phones In**, which asks for your password once. In a
+terminal, the same is
+
+```bash
+sudo ufw allow prmp-photos
+```
+
+and with firewalld
+
+```bash
+sudo firewall-cmd --permanent --add-service=prmp-photos
+```
+
+(then `sudo firewall-cmd --reload`). Both let in TCP port 7444.
+
+The door is open only while the window is, the code is good only for that time, and
+what comes in through it can only add photos: it can neither read nor change your
+library.
 
 ## A new computer
 
@@ -258,6 +297,9 @@ cards into its folder for uploads, by your user name and month
 - **"The player takes no copies of photo libraries"**: photos are not switched on there,
   or it needs a folder it can write to: *Photos* in
   [INSTALL.md](../deploy/INSTALL.md#photos).
+- **The phone says that the computer does not answer**: are both in the same Wi-Fi? Does
+  the window with the code say something about the firewall? Networks for guests, as in
+  hotels, often keep devices apart: use the hotspot of the phone.
 - **"The folder of your photo library is not there"**: if it is on another disk, is that
   mounted? If you moved it, choose its new place in **Settings**.
 - **The photo service does not start**: its messages say why (see

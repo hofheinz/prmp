@@ -2287,9 +2287,19 @@ data class PhotoLibrary(val name: String, val device: String = "", val complete:
 @Serializable
 data class PhotoLibraryList(val libraries: List<PhotoLibrary> = emptyList())
 
-/** Of the photos asked about, those the player does not have, by their SHA-256. */
+/** Of the photos asked about, one the library has: at [file] (null: it was there once). */
 @Serializable
-data class WantedPhotos(val wanted: List<String> = emptyList())
+data class KnownPhoto(val fingerprint: String, val file: String? = null)
+
+@Serializable
+data class KnownPhotos(val known: List<KnownPhoto> = emptyList())
+
+/** The folder [name] of a device that uploads: [photos] wait in it for [library] (null: nobody has said whose they are); [you]: this device's. */
+@Serializable
+data class UploadSender(val name: String, val photos: Int = 0, val library: String? = null, val you: Boolean = false)
+
+@Serializable
+data class UploadSenders(val senders: List<UploadSender> = emptyList())
 
 /** Where a photo sent to the player is; not [stored]: it was there already. */
 @Serializable

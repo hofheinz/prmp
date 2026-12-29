@@ -17,6 +17,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
@@ -31,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import io.github.hofheinz.prmp.data.ComputerLink
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.media.PlaybackService
 import io.github.hofheinz.prmp.ui.AppScreen
@@ -41,6 +43,8 @@ import io.github.hofheinz.prmp.ui.components.VolumePress
 import io.github.hofheinz.prmp.ui.components.handleVolumeKey
 import io.github.hofheinz.prmp.ui.online.linkIn
 import io.github.hofheinz.prmp.ui.pairing.PairingScreen
+import io.github.hofheinz.prmp.ui.photos.ComputerOffer
+import io.github.hofheinz.prmp.ui.photos.PhotoSendScreen
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
 import io.github.hofheinz.prmp.ui.theme.ScaledUi
 import io.github.hofheinz.prmp.ui.theme.SystemBarsLikeTheme
@@ -48,9 +52,10 @@ import kotlinx.coroutines.launch
 
 /**
  * The app's only activity. Shows the pairing screen while not paired (or
- * when asked to pair again), else [MainScaffold]. Takes `prmp://pair` links
- * (QR code, see [PairingInfo]) and web addresses shared to the app (for
- * Online videos), opens the screen a home screen shortcut names
+ * when asked to pair again), else [MainScaffold], and on top of either the
+ * screen that sends photos to a computer. Takes `prmp://pair` and
+ * `prmp://photos` links (QR codes, see [PairingInfo] and [ComputerLink]) and
+ * web addresses shared to the app (for Online videos), opens the screen a home screen shortcut names
  * ([AppScreen]), routes the volume keys to the player, and keeps the
  * events connection and the media session open while visible.
  */
@@ -60,6 +65,9 @@ class MainActivity : ComponentActivity() {
     /** A prmp://pair link that opened the app. */
     private var link by mutableStateOf<PairingInfo?>(null)
 
+    /** A computer that takes photos, from a prmp://photos link that opened the app, or a code read when pairing. */
+    private var computer by mutableStateOf<ComputerOffer?>(null)
+
     /** The screen a shortcut on the home screen asks for. */
     private var screen by mutableStateOf<AppScreen?>(null)
     private var controller: ListenableFuture<MediaController>? = null
@@ -68,7 +76,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
-            link = intent?.data?.let(PairingInfo::parse)
+            opened(intent)
             screen = AppScreen.of(intent)
             shared(intent)
         }
@@ -99,9 +107,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.data?.let(PairingInfo::parse)?.let { link = it }
+        opened(intent)
         AppScreen.of(intent)?.let { screen = it }
         shared(intent)
+    }
+
+    /** A link that opened the app: any app or web page may have made it, so each is asked about before it is followed. */
+    private fun opened(intent: Intent?) {
+        val uri = intent?.data ?: return
+        PairingInfo.parse(uri)?.let { link = it }
+        ComputerLink.parse(uri)?.let { computer = ComputerOffer(it, scanned = false) }
     }
 
     /** A web address shared to the app ("Share" in a browser or the YouTube app): play it online. */
@@ -156,31 +171,52 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(pending) { if (pending != null) pairingOver = key }
         CrashReport()
 
-        if (server == null || pairing) {
-            PairingScreen(
-                link = pending,
-                onLinkConsumed = { link = null },
-                onCancel = if (server != null) ({ pairingOver = null }) else null,
-            )
-        } else {
-            // Each player's screens start afresh, with view models of their
-            // own that are dropped when another player is operated.
-            val scopes: PlayerViewModels = viewModel()
-            val id = server?.id ?: 0
-            key(id) {
-                val owner = remember(id) {
-                    object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
-                        override val viewModelStore: ViewModelStore = scopes.storeFor(id)
-                        override val defaultViewModelProviderFactory get() = this@MainActivity.defaultViewModelProviderFactory
-                        override val defaultViewModelCreationExtras get() = this@MainActivity.defaultViewModelCreationExtras
-                    }
-                }
-                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                    MainScaffold(onPairAgain = { pairingOver = key }, open = screen, onOpened = { screen = null })
+        // Sending photos to a computer goes without a player. Afterwards the
+        // screen below is as it was left.
+        var sending by rememberSaveable { mutableStateOf(false) }
+        val offer = computer
+        LaunchedEffect(offer) { if (offer != null) sending = true }
+        val below = rememberSaveableStateHolder()
+        if (sending) {
+            PhotoSendScreen(offer, onOffer = { computer = null }, onBack = { sending = false })
+            return
+        }
+        below.SaveableStateProvider("app") {
+            if (server == null || pairing) {
+                PairingScreen(
+                    link = pending,
+                    onLinkConsumed = { link = null },
+                    onComputer = {
+                        computer = it?.let { link -> ComputerOffer(link, scanned = true) }
+                        sending = true
+                    },
+                    onCancel = if (server != null) ({ pairingOver = null }) else null,
+                )
+            } else {
+                Player(server?.id ?: 0, onPairAgain = { pairingOver = key }, onSendToComputer = { sending = true })
+            }
+        }
+    }
+
+    /** The screens of the player operated, number [id]. */
+    @Composable
+    private fun Player(id: Long, onPairAgain: () -> Unit, onSendToComputer: () -> Unit) {
+        // Each player's screens start afresh, with view models of their
+        // own that are dropped when another player is operated.
+        val scopes: PlayerViewModels = viewModel()
+        key(id) {
+            val owner = remember(id) {
+                object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
+                    override val viewModelStore: ViewModelStore = scopes.storeFor(id)
+                    override val defaultViewModelProviderFactory get() = this@MainActivity.defaultViewModelProviderFactory
+                    override val defaultViewModelCreationExtras get() = this@MainActivity.defaultViewModelCreationExtras
                 }
             }
-            VolumeFlash(volumePress, repo)
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                MainScaffold(onPairAgain, onSendToComputer, open = screen, onOpened = { screen = null })
+            }
         }
+        VolumeFlash(volumePress, repo)
     }
 }
 
