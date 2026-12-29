@@ -1755,6 +1755,13 @@
     <string name="photos_removed">Fotos entfernt</string>
     <string name="photos_not_wanted">Nicht gewünscht</string>
     <string name="photos_open_folder">Ordner öffnen</string>
+    <string name="photos_share">Teilen</string>
+    <string name="photos_share_many">Es lassen sich höchstens %1$d Fotos auf einmal teilen.</string>
+    <string name="photos_copy">Kopieren</string>
+    <string name="photos_copied">Foto kopiert</string>
+    <string name="photos_save">Auf diesem Gerät speichern</string>
+    <string name="photos_fetching">Wird vom Player geholt</string>
+    <string name="photos_no_room">Auf diesem Gerät ist dafür kein Platz mehr.</string>
     <string name="photos_position">%1$d / %2$d</string>
     <string name="photos_for_everyone">Für alle</string>
     <string name="photos_albums_of">Alben von %1$s</string>
@@ -1998,6 +2005,10 @@
     <plurals name="photos_chosen">
         <item quantity="one">%1$d ausgewählt</item>
         <item quantity="other">%1$d ausgewählt</item>
+    </plurals>
+    <plurals name="photos_saved">
+        <item quantity="one">%1$d Foto gespeichert. Du findest es bei den Fotos auf diesem Gerät, im Ordner „prmp“.</item>
+        <item quantity="other">%1$d Fotos gespeichert. Du findest sie bei den Fotos auf diesem Gerät, im Ordner „prmp“.</item>
     </plurals>
     <plurals name="photos_new">
         <item quantity="one">%1$d neu</item>

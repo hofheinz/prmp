@@ -480,6 +480,15 @@ async fn photos() {
         assert_eq!(of("GET", &format!("/image?{q}"), "").await.0, st, "{q}");
     }
 
+    let file = async |q: &str| send(&w.network, "GET", &to(&format!("/file?{q}")), token, vec![]).await;
+    let here = std::fs::read(root.join("Trip/a.jpg")).unwrap();
+    assert_eq!(file("file=Trip/a.jpg&common=true").await, (200, here.clone().into()), "its own file");
+    let (st, turned) = file("file=Trip/a.jpg&rotate=90").await;
+    assert!(st == 200 && turned.starts_with(&[0xff, 0xd8]) && turned[..] != here[..]);
+    for (q, st) in [("file=../state/state.db", 404), ("file=Trip/broken.jpg", 404), ("file=Trip/a.jpg&crop=1,2", 400)] {
+        assert_eq!(file(q).await.0, st, "{q}");
+    }
+
     // An album of the folder, changed step by step.
     let (st, a) = of("POST", "/albums", r#"{"title": "Our trip", "folder": "Trip"}"#).await;
     assert_eq!((st, &a["id"], &a["photos"], &a["new"]), (200, &json!("Our trip"), &json!(3), &json!(0)));

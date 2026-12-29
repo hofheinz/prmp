@@ -201,6 +201,9 @@ QList<QWidget *> daily()
                     "<b>Show them</b><ul><li>On the TV: open an album or a folder and press “Show on the TV”. What the player does not have yet is copied first.</li>"
                     "<li>On this computer: press “Slideshow Here”. That needs no player, so it works on a trip, too.</li>"
                     "<li>With the phone: the tab Photos of the prmp app has all albums that are on the player.</li></ul>")),
+        point(u"edit-copy"_s,
+              i18nc("@info",
+                    "<b>Pass them on</b><br>Choose photos and press Ctrl+C, then Ctrl+V in an e-mail, a document, a chat or a folder. From an album, they come as they are turned and cropped there. In the prmp app, there is “Share”.")),
     };
 }
 

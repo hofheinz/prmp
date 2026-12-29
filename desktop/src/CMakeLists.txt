@@ -9,6 +9,7 @@ add_library(photos STATIC
     files.cpp
     firewall.cpp
     importdialog.cpp
+    outgoing.cpp
     own.cpp
     pairdialog.cpp
     phonedialog.cpp
@@ -42,6 +43,7 @@ target_link_libraries(photos PUBLIC
     KF6::ConfigWidgets
     KF6::CoreAddons
     KF6::FileMetaData
+    KF6::GuiAddons
     KF6::I18n
     KF6::JobWidgets
     KF6::KIOFileWidgets

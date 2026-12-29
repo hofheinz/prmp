@@ -24,6 +24,7 @@ use crate::db::Db;
 use crate::system;
 use copies::Copies;
 use prmp_photos::album::{Album, Albums, Elsewhere, Merged, Renewed, State, Stored};
+use prmp_photos::export::{self, Export};
 use prmp_photos::library::{Found, Library, Order, Photo, Photos as All};
 use prmp_photos::picture::{Fit, Reader, Rgb, View};
 use prmp_photos::{Error, Result};
@@ -638,6 +639,16 @@ impl Photos {
             Error::Io(e) if e.kind() == std::io::ErrorKind::NotFound => Error::NotFound,
             e => e,
         })
+    }
+
+    /// A photo for other programs, in full size ([`export`]), and where its
+    /// own file is. Blocks: some seconds for a large one.
+    pub fn export(&self, file: &str, view: &View, common: bool) -> Result<(PathBuf, Export, &'static str)> {
+        self.lib.photos().get(file).ok_or(Error::NotFound)?;
+        let path = self.lib.path(file).ok_or(Error::NotFound)?;
+        let _turn = self.turn();
+        let (of, mime) = export::export(&self.reader, &path, view, common)?;
+        Ok((path, of, mime))
     }
 
     /// A photo as a JPEG picture of one of [`SIZES`], kept for the next

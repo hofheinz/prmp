@@ -4,6 +4,7 @@
 #include "window.h"
 
 #include "files.h"
+#include "outgoing.h"
 #include "own.h"
 #include "pairdialog.h"
 #include "phonedialog.h"
@@ -396,6 +397,44 @@ struct Busy {
     QTimer m_soon;
     bool m_shown = false;
 };
+}
+
+void Window::copyOut()
+{
+    QList<Photo> photos;
+    for (const int n : meant()) {
+        if (const auto &p = m_model->photos()[n]; p.state != Photo::Missing) {
+            photos.append(p);
+        }
+    }
+    const auto folders = ownFiles() ? chosenFolders() : QStringList();
+    if (photos.isEmpty() && folders.isEmpty()) {
+        return;
+    }
+    delete m_outgoing;
+    m_outgoing = new Outgoing(of(m_place), m_place.own() ? m_own->path() : QString(), photos, folders, this);
+    const auto shown = std::make_shared<bool>(false);
+    connect(m_outgoing, &Outgoing::progress, this, [this, shown](int done, int all) {
+        if (all == 1) {
+            return;
+        }
+        say(i18nc("@info %1 of %2 photos", "Photos are being copied to the clipboard: %1 of %2 are there.", done, all), true);
+        m_messageOver.stop();
+        auto *stop = new QAction(QIcon::fromTheme(u"dialog-cancel"_s), i18nc("@action:button", "Cancel"), m_message);
+        connect(stop, &QAction::triggered, this, [this] {
+            delete m_outgoing;
+            m_message->animatedHide();
+        });
+        m_message->addAction(stop);
+        *shown = true;
+    });
+    connect(m_outgoing, &Outgoing::finished, this, [this, shown, busy = std::make_shared<Busy>()](const QString &error) {
+        if (!error.isEmpty()) {
+            say(error);
+        } else if (*shown) {
+            say(i18nc("@info", "The photos are on the clipboard. Paste them in another program or in a folder."), true);
+        }
+    });
 }
 
 void Window::changeFiles(const QStringList &files, int rotate, const Crop &crop, const Then &done)

@@ -12,8 +12,8 @@ license=(MIT)
 # kio-extras makes the previews of what is on a memory card; prmp-photosd
 # reads HEIC photos with ffmpeg, and writes cropped ones with heif-enc (libheif).
 depends=(ffmpeg gcc-libs glibc hicolor-icon-theme kconfig kconfigwidgets kcoreaddons kcrash kdbusaddons
-	kfilemetadata ki18n kiconthemes kio kio-extras kjobwidgets kwidgetsaddons kwindowsystem kxmlgui libheif prison
-	qt6-base qt6-websockets solid)
+	kfilemetadata kguiaddons ki18n kiconthemes kio kio-extras kjobwidgets kwidgetsaddons kwindowsystem kxmlgui
+	libheif prison qt6-base qt6-websockets solid)
 makedepends=(cargo cmake extra-cmake-modules ninja)
 optdepends=('kimageformats: previews of HEIC and raw photos on a memory card')
 # (The C code within Rust crates cannot take part in makepkg's optimisation

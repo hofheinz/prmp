@@ -1698,6 +1698,12 @@ only the player has, `player_photos.rs` the slideshow.
   pictures decoded by ffmpeg, which prmp needs for videos anyway, rather than by a
   library of its own. The app asks for four sizes at most, so the same small
   pictures (kept in `cache_dir/photos/`, up to 1.5 GB) serve every device.
+- **For other programs** a photo leaves as a file in full size (`export.rs`, `GET
+  /photos/file`), as the album or folder shows it: its own file if nothing was done to
+  it, otherwise one made for this with the ways of §8.24, which stays nowhere. HEIC and
+  AVIF become JPEG then, and also on request, as many programs and websites do not take
+  them. What the camera noted goes along, the place too: whether to give that away
+  is for the person who shares the photo, and the help says so.
 - **On the TV** photos are drawn straight to the black screen, in the display's own
   resolution, not in the 1920×1080 of the pages. The next photo is read while one
   is shown, and one passes into the next over about a second, computed on three
@@ -1732,6 +1738,12 @@ only the player has, `player_photos.rs` the slideshow.
   length, and one more question to Android's media store in the app. Neither the
   album files nor the uploads would change: an album that names a file prmp does not
   know keeps the entry and leaves it out of the show.
+- **Out of the app** (`PhotoExport`) go photos to other apps by Android's share sheet or
+  the clipboard, or into the photos of the device. For the first two, the app fetches
+  them into its cache, as JPEG where they are HEIC, and other apps may read just these
+  (`FileProvider`); a day later they are removed. The third writes to Android's media
+  store, for which no permission is needed, into `Pictures/prmp`, which the uploads
+  leave out: otherwise the photos would go in circles.
 - **In the app**, the albums of one's own library can be changed like those for everyone,
   those of others only looked at and shown (`PhotoAlbum.ours`; §8.23 has the rules). As
   the way of the photos is not to be guessed from what
@@ -1779,6 +1791,11 @@ Frameworks 6, as Gwenview and Dolphin are made. Using it: [`DESKTOP.md`](DESKTOP
   own library, the photo's file itself (§8.24). Each can be switched off in the settings.
   The one for files explains itself before the first time, and that is when it is
   switched on. In both, the page with the frame says in a line what the crop is for.
+- **Copy** (`Outgoing`) puts photos on the clipboard as files, for folders, e-mails and
+  chats, and a single one also as a picture, for documents and picture editors. Photos
+  of the own library that no album turns or crops are there already; others come from
+  `GET /photos/file` into the program's cache, and are removed after a day.
+  `KSystemClipboard` takes them also if another window has come to the front meanwhile.
 - **Scrolling while something is dragged** (`DragScroll`): near an edge, the photos and
   the sidebar scroll, the faster the nearer, up to about two heights a second. Qt does
   this only within 16 pixels of the edge, and so slowly that nobody notices.
@@ -1788,6 +1805,9 @@ Frameworks 6, as Gwenview and Dolphin are made. Using it: [`DESKTOP.md`](DESKTOP
   answers. The card is opened for reading only. The copying is a KDE job, so Plasma
   shows it with its other jobs. If it breaks off, copying again goes on where it was,
   since what arrived is known.
+- **An album that changes while it is copied** to the player, because somebody is
+  arranging it, is sent once more at once (`Copier::send_one`), instead of being
+  counted among the files that could not be copied.
 - **A slideshow** on this computer (`Slideshow`) is a window as large as the screen, with
   time, fade, captions and order as set for the library; it keeps the screen on. On the
   TV it is the player's; if photos of it are not there yet, the service copies these

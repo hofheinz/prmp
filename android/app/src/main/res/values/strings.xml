@@ -1763,6 +1763,13 @@
     <string name="photos_removed">Photos removed</string>
     <string name="photos_not_wanted">Not wanted</string>
     <string name="photos_open_folder">Open its folder</string>
+    <string name="photos_share">Share</string>
+    <string name="photos_share_many">Too many photos to share at once: the limit is %1$d.</string>
+    <string name="photos_copy">Copy</string>
+    <string name="photos_copied">Photo copied</string>
+    <string name="photos_save">Save on this device</string>
+    <string name="photos_fetching">Fetching from the player</string>
+    <string name="photos_no_room">This device has no room left for that.</string>
     <string name="photos_position">%1$d / %2$d</string>
     <string name="photos_for_everyone">For everyone</string>
     <string name="photos_albums_of">Albums of %1$s</string>
@@ -2006,6 +2013,10 @@
     <plurals name="photos_chosen">
         <item quantity="one">%1$d chosen</item>
         <item quantity="other">%1$d chosen</item>
+    </plurals>
+    <plurals name="photos_saved">
+        <item quantity="one">%1$d photo saved. It is with the photos on this device, in the folder “prmp”.</item>
+        <item quantity="other">%1$d photos saved. They are with the photos on this device, in the folder “prmp”.</item>
     </plurals>
     <plurals name="photos_new">
         <item quantity="one">%1$d new</item>

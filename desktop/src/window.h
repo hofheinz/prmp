@@ -18,6 +18,7 @@ class ImportDialog;
 class KActionMenu;
 class KJob;
 class KMessageWidget;
+class Outgoing;
 class Own;
 class PhotoModel;
 class PhotoPage;
@@ -136,6 +137,8 @@ private:
     void rescan(Side side);
     void setHereOnly(const QString &folder, bool on);
     void showInFiles(const QStringList &files);
+    /// Put the photos and folders meant on the clipboard, for other programs.
+    void copyOut();
     /// What the player calls photos and folders of the own library; empty, and
     /// it is said why: they are not all there.
     std::optional<std::pair<QStringList, QStringList>> onPlayer(const QStringList &files, const QStringList &folders);
@@ -189,6 +192,8 @@ private:
     Pointer *m_pointer;
     QWidget *m_copyStatus;
     QPointer<PhoneDialog> m_phone;
+    /// Photos on their way to the clipboard.
+    QPointer<Outgoing> m_outgoing;
     QLabel *m_status;
     QSlider *m_zoom;
 
@@ -212,6 +217,7 @@ private:
     QAction *m_fromPhone;
     QAction *m_remove;
     QAction *m_undo;
+    QAction *m_copyOut;
     QAction *m_open;
     QAction *m_back;
     QAction *m_left;

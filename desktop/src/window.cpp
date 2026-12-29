@@ -261,6 +261,7 @@ Window::Window(Player *player, Own *own, Cards *cards)
             menu.addAction(m_folderOf);
             menu.addAction(m_inFiles);
             menu.addSeparator();
+            menu.addAction(m_copyOut);
             menu.addAction(m_addTo);
             if (editable()) {
                 menu.addAction(m_left);
@@ -543,6 +544,7 @@ void Window::makeActions()
     KStandardAction::quit(this, &QWidget::close, all);
     KStandardAction::preferences(this, &Window::settings, all);
     m_undo = KStandardAction::undo(this, &Window::undo, all);
+    m_copyOut = KStandardAction::copy(this, &Window::copyOut, all);
     KStandardAction::selectAll(this, [this] {
         if (!onPhoto()) {
             m_view->selectAll();
@@ -595,6 +597,7 @@ void Window::updateActions()
     m_remove->setIcon(QIcon::fromTheme(files ? u"user-trash"_s : u"list-remove"_s));
     m_remove->setEnabled(files ? some || !folders.isEmpty() : album && some && !cropping);
     m_undo->setEnabled(ready && !cropping && !m_changing && !m_undos.isEmpty());
+    m_copyOut->setEnabled(ready && !cropping && (some || (files && !folders.isEmpty())));
     m_folderOf->setEnabled(there && chosen.size() == 1 && m_place.kind != Place::AFolder);
     m_folderOf->setVisible(m_place.kind != Place::AFolder);
     m_fromPhone->setVisible(m_own->isSetUp());

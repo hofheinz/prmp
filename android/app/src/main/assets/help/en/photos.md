@@ -10,7 +10,7 @@ The tab **Folders** shows the library as it is, folder by folder.
 - **Show on the TV** shows all photos of a folder and of the folders in it.
 - **Make an album** makes an album with the same photos. Its name can be the folder's or another one.
 - Tap a photo to see it large. Swipe for the one before and after it, and use two fingers to enlarge it. The TV button shows it on the TV, and the slideshow goes on from there.
-- Touch and hold a photo to choose several: tap the others, or choose all with the button at the top. Then add them to an album, or to a new one.
+- Touch and hold a photo to choose several: tap the others, or **Choose all** in the menu (⋮). Then add them to an album or to a new one, or share or save them (see *Sharing and saving* below).
 
 New photos in the library appear by themselves after a moment. **Look for new photos** in the menu (⋮) of the Photos tab looks at once.
 
@@ -19,7 +19,7 @@ The tab **Albums** has all albums. **+** makes a new one, still empty. Everyone 
 - The TV button shows the album on the TV. The menu (⋮) also has **Show in random order**.
 - The button beside it adds photos: open a folder, tap the photos and then **Add**, or add the whole folder.
 - **Put in order** in the menu shows the photos as a list. Drag them by the handle, or use a photo's menu to move it to the top or the end.
-- Touch and hold a photo to choose several and take them out of the album. The photos stay in the library.
+- Touch and hold a photo to choose several. The menu (⋮) then takes them out of the album; they stay in the library.
 - If the album was made from a folder and there are more photos in it now, the album says so. **Add** puts them at the end; after **Not wanted** they are not offered again. A photo you took out is not offered again either.
 - **Delete** deletes the album, for all devices. The photos stay.
 
@@ -29,6 +29,14 @@ Open a photo in an album and tap the button with the crop frame at the top.
 - Drag the edges or corners of the frame; what is inside is shown. Drag inside the frame to move it. *16:9 (TV)* keeps the shape of the TV, so that the photo fills it. *As the photo* keeps the photo's own shape.
 - The **caption** appears on the TV at the lower edge of the photo.
 - **Save** keeps the changes for this album. **Undo turning and cropping** in the menu goes back to the photo as it is.
+
+## Sharing and saving
+Photos can leave the app: from an album as they are turned and cropped there, from a folder as they are. They come from the player in full size.
+- **Share**, at the top of a photo or of several chosen ones, opens Android's list of apps, for example to send them with a messenger. At most 100 at once.
+- **Copy**, in the menu (⋮) of a photo, puts it on the clipboard. You can paste it in many apps, such as a messenger or notes.
+- **Save on this device**, in the same menu, puts photos with those on this device, in the folder “prmp”. They are not uploaded again.
+
+HEIC and AVIF photos are shared and copied as JPEG, because not every app can open them. The date and the place where a photo was taken go with it, if they are in the file. The app you share it with may remove them, or not.
 
 ## If photos change
 - A photo that was moved or renamed is found again, in its albums too.

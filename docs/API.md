@@ -541,6 +541,7 @@ Changing an album takes `If-Match` with its `version`, as
 | `GET /photos/loose` | `limit` (default 500) | `{photos}`: those in no album, latest first |
 | `GET /photos/new` | — | `{photos: [photo], days}`: those taken in during the last `days`, wherever they are now, each with `came` (Unix seconds): what came together latest first, and in it the photos taken last |
 | `GET /photos/image` | `file`, `size` (240, 480, 1080, 2160 or 3840: the longer edge), `rotate`, `crop` (four numbers with commas), `version` (a client's own mark for its cache) | A JPEG picture; 404 `not_found`, 422 `unreadable` |
+| `GET /photos/file` | `file`, `rotate`, `crop` (as above), `common` (optional, `true`: a HEIC or AVIF photo as JPEG, which every program reads) | The photo as a file, in full size, for other programs; `Content-Type` says its kind. Neither turned nor cropped, it is the library's own file. Otherwise a new one of the same kind, or JPEG for HEIC and AVIF, with the date and the place of the photo's file. 404 `not_found`, 422 `unreadable` |
 | `GET /photos/albums` | — | `{albums: [summary]}`: the player's own by title, then those of each copied library |
 | `POST /photos/albums` | `{title, files?, folder?, library?}`: with these photos, or all of a folder and the folders in it; in this copied library, or for everyone | Summary. Event `photos` |
 | `GET /photos/albums/{id}` | — | `{album: summary, photos: [photo], new: [photo]}` |

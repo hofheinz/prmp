@@ -310,15 +310,34 @@ QString Player::albumPath(const QString &id, const QString &rest)
     return u"/photos/albums/"_s + QString::fromLatin1(QUrl::toPercentEncoding(id)) + rest;
 }
 
-QNetworkReply *Player::image(const Photo &p, int size)
+namespace
 {
-    Query q{{u"file"_s, p.file}, {u"size"_s, QString::number(size)}};
+/// Which photo, turned and cropped as it is to be shown.
+Query asShown(const Photo &p)
+{
+    Query q{{u"file"_s, p.file}};
     if (p.rotate != 0) {
         q.append({u"rotate"_s, QString::number(p.rotate)});
     }
     if (!p.crop.whole()) {
         q.append({u"crop"_s, p.crop.text()});
     }
+    return q;
+}
+}
+
+QNetworkReply *Player::file(const Photo &p)
+{
+    auto r = request(u"/photos/file"_s, asShown(p));
+    // A large HEIC photo can take ten seconds.
+    r.setTransferTimeout(2 * Patience);
+    return m_files.get(r);
+}
+
+QNetworkReply *Player::image(const Photo &p, int size)
+{
+    auto q = asShown(p);
+    q.append({u"size"_s, QString::number(size)});
     if (!p.version.isEmpty()) {
         q.append({u"version"_s, p.version});
     }

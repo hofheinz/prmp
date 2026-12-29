@@ -20,6 +20,7 @@
 pub mod album;
 pub mod change;
 mod exif;
+pub mod export;
 mod head;
 mod heif;
 mod jpeg;

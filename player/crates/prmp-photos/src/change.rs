@@ -22,7 +22,7 @@ use crate::{bad, exif, jpeg};
 use image::codecs::{png, webp};
 use image::{DynamicImage, ImageDecoder, ImageEncoder};
 use std::fs::{self, File};
-use std::io::{BufWriter, Cursor};
+use std::io::{BufWriter, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -179,7 +179,8 @@ impl Changer {
                 match (kind, crop) {
                     (Kind::Jpeg, Some(c)) => fs::write(&new.0, jpeg::cut(&data, view.rotate, c)?)?,
                     (Kind::Heif, _) => self.heif(path, &data, &view, &new.0)?,
-                    _ => redrawn(&data, kind, &view, &new.0)?,
+                    _ if moves(&data, kind)? => return Err(Refusal::Moves),
+                    _ => redrawn(&data, kind, &view, BufWriter::new(File::create(&new.0)?))?,
                 }
             }
         }
@@ -211,7 +212,7 @@ impl Changer {
         if let Colours::Icc(d) = &head.colours {
             e.set_icc_profile(d.clone()).map_err(bad)?;
         }
-        if let Some(d) = about(head.exif.as_deref(), &img) {
+        if let Some(d) = about(head.exif.as_deref(), img.width(), img.height()) {
             e.set_exif_metadata(d).map_err(bad)?;
         }
         img.write_with_encoder(e).map_err(bad)?;
@@ -238,11 +239,12 @@ impl Changer {
     }
 }
 
-/// What the Exif data of a photo say about this part of it, which is upright.
-fn about(exif: Option<&[u8]>, img: &DynamicImage) -> Option<Vec<u8>> {
+/// What the Exif data of a photo say about a part of it, upright and `width` ×
+/// `height` pixels large.
+pub(crate) fn about(exif: Option<&[u8]>, width: u32, height: u32) -> Option<Vec<u8>> {
     let d = exif?;
     let d = if exif::read(d).orientation.is_some() { exif::with_orientation(d, 1)? } else { d.to_vec() };
-    Some(exif::cut(&d, img.width(), img.height()))
+    Some(exif::cut(&d, width, height))
 }
 
 /// What `view` shows of a picture that lies in its file like this.
@@ -257,30 +259,36 @@ fn part(img: DynamicImage, orientation: Option<u8>, view: &View) -> DynamicImage
     }
 }
 
-/// A PNG or WebP file, stored anew with every pixel as it was.
-fn redrawn(data: &[u8], kind: Kind, view: &View, to: &Path) -> Result<()> {
+/// Whether a PNG or WebP file is an animation.
+fn moves(data: &[u8], kind: Kind) -> crate::Result<bool> {
     let moves = match kind {
         Kind::Png => png::PngDecoder::new(Cursor::new(data)).and_then(|d| d.is_apng()),
         _ => webp::WebPDecoder::new(Cursor::new(data)).map(|d| d.has_animation()),
     };
-    if moves.map_err(bad)? {
-        return Err(Refusal::Moves);
-    }
+    moves.map_err(bad)
+}
+
+/// A PNG or WebP file, stored anew in `out` with every pixel as it was.
+pub(crate) fn redrawn(data: &[u8], kind: Kind, view: &View, out: impl Write) -> crate::Result<()> {
     let mut d = decoder(Cursor::new(data))?;
     let exif = d.exif_metadata().ok().flatten();
     let icc = d.icc_profile().ok().flatten();
     let img = DynamicImage::from_decoder(d).map_err(bad)?;
     let img = part(img, exif.as_deref().and_then(|e| exif::read(e).orientation), view);
-    let exif = about(exif.as_deref(), &img);
-    let out = BufWriter::new(File::create(to)?);
-    fn write(mut e: impl ImageEncoder, img: &DynamicImage, icc: Option<Vec<u8>>, exif: Option<Vec<u8>>) -> Result<()> {
+    let exif = about(exif.as_deref(), img.width(), img.height());
+    fn write(
+        mut e: impl ImageEncoder,
+        img: &DynamicImage,
+        icc: Option<Vec<u8>>,
+        exif: Option<Vec<u8>>,
+    ) -> crate::Result<()> {
         if let Some(d) = icc {
             e.set_icc_profile(d).map_err(bad)?;
         }
         if let Some(d) = exif {
             e.set_exif_metadata(d).map_err(bad)?;
         }
-        Ok(img.write_with_encoder(e).map_err(bad)?)
+        img.write_with_encoder(e).map_err(bad)
     }
     match kind {
         Kind::Png => {
@@ -292,7 +300,7 @@ fn redrawn(data: &[u8], kind: Kind, view: &View, to: &Path) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::picture::Fit;
     use image::codecs::jpeg::JpegEncoder;
@@ -300,7 +308,7 @@ mod tests {
     use std::io::BufReader;
 
     /// A picture whose every part is another one, soft as a photo is.
-    fn scene(w: u32, h: u32) -> image::RgbImage {
+    pub fn scene(w: u32, h: u32) -> image::RgbImage {
         image::RgbImage::from_fn(w, h, |x, y| {
             let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
             let wave = (u * 23.0).sin() * (v * 17.0).cos() * 30.0;
@@ -308,7 +316,7 @@ mod tests {
         })
     }
 
-    fn jpeg_file(img: &image::RgbImage, parts: &[Vec<u8>]) -> Vec<u8> {
+    pub fn jpeg_file(img: &image::RgbImage, parts: &[Vec<u8>]) -> Vec<u8> {
         let mut f = Vec::new();
         JpegEncoder::new_with_quality(&mut f, 80).encode_image(img).unwrap();
         f.splice(2..2, parts.concat());
@@ -326,13 +334,13 @@ mod tests {
         f
     }
 
-    fn segment(kind: u8, body: &[&[u8]]) -> Vec<u8> {
+    pub fn segment(kind: u8, body: &[&[u8]]) -> Vec<u8> {
         let body = body.concat();
         [&[0xff, kind][..], &(body.len() as u16 + 2).to_be_bytes(), &body].concat()
     }
 
     /// The largest and the average difference of two pictures.
-    fn apart(a: &image::RgbImage, b: &image::RgbImage) -> (u8, f64) {
+    pub fn apart(a: &image::RgbImage, b: &image::RgbImage) -> (u8, f64) {
         assert_eq!(a.dimensions(), b.dimensions());
         let d: Vec<u8> = a.as_raw().iter().zip(b.as_raw()).map(|(a, b)| a.abs_diff(*b)).collect();
         (*d.iter().max().unwrap(), d.iter().map(|d| *d as f64).sum::<f64>() / d.len() as f64)
@@ -545,16 +553,19 @@ mod tests {
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
     }
 
-    /// With the programs `ffmpeg` (7 or later) and `heif-enc`, if they are here.
-    #[test]
-    fn heic_files() {
+    /// The programs `ffmpeg` and `heif-enc`, if they are here.
+    pub fn heic_programs() -> Option<(PathBuf, PathBuf)> {
         let program = |name: &str| {
             let path = std::env::var_os("PATH")?;
             std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file())
         };
-        let (Some(ffmpeg), Some(heif_enc)) = (program("ffmpeg"), program("heif-enc")) else {
-            return eprintln!("skipped: no ffmpeg or heif-enc");
-        };
+        Some((program("ffmpeg")?, program("heif-enc")?))
+    }
+
+    /// With the programs `ffmpeg` (7 or later) and `heif-enc`, if they are here.
+    #[test]
+    fn heic_files() {
+        let Some((ffmpeg, heif_enc)) = heic_programs() else { return eprintln!("skipped: no ffmpeg or heif-enc") };
         let d = tempfile::tempdir().unwrap();
         let reader = Reader { ffmpeg: Some(ffmpeg) };
         let c = Changer { reader: reader.clone(), heif_enc: Some(heif_enc.clone()), temp: d.path().join("temp") };

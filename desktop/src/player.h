@@ -175,6 +175,9 @@ public:
     QNetworkReply *image(const Photo &photo, int size);
     static constexpr int Sizes[] = {240, 480, 1080, 2160, 3840};
 
+    /// A photo as it is to be shown, as a file in full size.
+    QNetworkReply *file(const Photo &photo);
+
     /// Send a file, named by its SHA-256.
     QNetworkReply *upload(const QString &sha256, const Query &about, QIODevice *file);
     /// What came with a finished request.

@@ -13,8 +13,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddToPhotos
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
@@ -50,6 +52,7 @@ import io.github.hofheinz.prmp.api.Photo
 import io.github.hofheinz.prmp.api.PhotoAlbum
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Loader
+import io.github.hofheinz.prmp.data.PhotoTarget
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.components.EmptyText
@@ -123,6 +126,7 @@ fun PhotoViewScreen(onBack: () -> Unit) {
 @Composable
 private fun Pages(vm: PhotoViewViewModel, s: PhotoViewViewModel.Shown, onBack: () -> Unit) {
     val nav = LocalNavigator.current
+    val export = LocalContext.current.app.photoExport
     val pager = rememberPagerState(initialPage = vm.start(s)) { s.photos.size }
     val p = s.photos.getOrNull(pager.currentPage) ?: return
     val album = s.album
@@ -130,6 +134,7 @@ private fun Pages(vm: PhotoViewViewModel, s: PhotoViewViewModel.Shown, onBack: (
     Column(Modifier.fillMaxSize()) {
         AppBar(p.title, onBack, help = "photos", subtitle = stringResource(R.string.photos_position, pager.currentPage + 1, s.photos.size)) {
             IconButton(onClick = { vm.showOnTv(p) }, enabled = !p.missing) { Icon(Icons.Filled.Tv, stringResource(R.string.photos_show_from_here)) }
+            ShareButton(listOf(p))
             if (album?.ours == true) {
                 IconButton(onClick = { nav.photos(PhotoEditRoute(album.id, p.index)) }, enabled = !p.missing) {
                     Icon(Icons.Filled.Crop, stringResource(R.string.photo_edit))
@@ -137,6 +142,8 @@ private fun Pages(vm: PhotoViewViewModel, s: PhotoViewViewModel.Shown, onBack: (
             }
             MoreMenu {
                 MenuItem(R.string.photos_add_to_album, Icons.Filled.AddToPhotos, enabled = !p.missing) { adding = p.file }
+                MenuItem(R.string.photos_copy, Icons.Filled.ContentCopy, enabled = !p.missing) { export.start(listOf(p), PhotoTarget.CLIPBOARD) }
+                MenuItem(R.string.photos_save, Icons.Filled.Download, enabled = !p.missing) { export.start(listOf(p), PhotoTarget.DEVICE) }
                 if (album != null) {
                     MenuItem(R.string.photos_open_folder, Icons.Filled.Folder, enabled = !p.missing) { nav.photos(PhotoFolderRoute(p.folder)) }
                     if (album.ours) MenuItem(R.string.photos_remove, Icons.Filled.Delete) { vm.remove(album, p) }

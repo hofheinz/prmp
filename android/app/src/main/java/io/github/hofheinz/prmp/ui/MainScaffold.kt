@@ -121,6 +121,7 @@ import io.github.hofheinz.prmp.ui.photos.PhotoRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoTutorialsRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoUploadRoute
 import io.github.hofheinz.prmp.ui.photos.PhotoViewRoute
+import io.github.hofheinz.prmp.ui.photos.PhotosOut
 import io.github.hofheinz.prmp.ui.photos.PhotosTab
 import io.github.hofheinz.prmp.ui.photos.SlideshowSettingsRoute
 import io.github.hofheinz.prmp.ui.photos.TutorialBar
@@ -660,6 +661,7 @@ fun MainScaffold(onPairAgain: () -> Unit, onSendToComputer: () -> Unit, open: Ap
     }
 
     addTo?.let { src -> AddToPlaylistDialog(src) { addTo = null } }
+    PhotosOut()
 
     takeOver?.let { ev ->
         ConfirmDialog(

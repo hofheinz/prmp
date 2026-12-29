@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AddToPhotos
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Tv
@@ -49,6 +50,7 @@ import io.github.hofheinz.prmp.api.Photo
 import io.github.hofheinz.prmp.api.PhotoAlbum
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.EditableList
+import io.github.hofheinz.prmp.data.PhotoTarget
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.Row
 import io.github.hofheinz.prmp.ui.LocalNavigator
@@ -126,6 +128,7 @@ internal fun PlayerRepository.isMine(library: String) = command {
 fun PhotoAlbumScreen(onBack: () -> Unit) {
     val vm: PhotoAlbumViewModel = viewModel()
     val repo = LocalContext.current.app.repository
+    val export = LocalContext.current.app.photoExport
     val nav = LocalNavigator.current
     val mine = myLibrary()
     val state by vm.list.state.collectAsStateWithLifecycle()
@@ -147,14 +150,20 @@ fun PhotoAlbumScreen(onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         when {
-            chosen.isNotEmpty() -> AppBar(plural(R.plurals.photos_chosen, chosen.size), clear, help = "photos") {
-                IconButton(onClick = { marked = rows.map { it.key } }) { Icon(Icons.Filled.SelectAll, stringResource(R.string.photos_choose_all)) }
+            // Without the help button: on a narrow phone the number would be cut off.
+            chosen.isNotEmpty() -> AppBar(plural(R.plurals.photos_chosen, chosen.size), clear) {
+                val photos = rows.filter { it.key in chosen }.map { it.entry }
+                ShareButton(photos)
                 IconButton(onClick = { adding = true }) { Icon(Icons.Filled.AddToPhotos, stringResource(R.string.photos_add_to_album)) }
-                if (a?.ours == true) {
-                    IconButton(onClick = {
-                        vm.remove(chosen.toSet())
-                        clear()
-                    }) { Icon(Icons.Filled.Delete, stringResource(R.string.photos_remove)) }
+                MoreMenu {
+                    MenuItem(R.string.photos_choose_all, Icons.Filled.SelectAll) { marked = rows.map { it.key } }
+                    MenuItem(R.string.photos_save, Icons.Filled.Download, enabled = photos.any { !it.missing }) { export.start(photos, PhotoTarget.DEVICE) }
+                    if (a?.ours == true) {
+                        MenuItem(R.string.photos_remove, Icons.Filled.Delete) {
+                            vm.remove(chosen.toSet())
+                            clear()
+                        }
+                    }
                 }
             }
             arranging -> AppBar(stringResource(R.string.photos_arrange), { arranging = false }, help = "photos", subtitle = a?.title) {

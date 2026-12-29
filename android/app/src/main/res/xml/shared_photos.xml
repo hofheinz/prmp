@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app lets others read: photos on their way to them (PhotoExport). -->
+<paths>
+    <cache-path name="photos" path="shared/" />
+</paths>

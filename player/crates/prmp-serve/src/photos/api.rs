@@ -9,11 +9,12 @@ use crate::api::{ApiError, ApiResult, Body, IfMatch, Path, Query, blocking, imag
 use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use prmp_photos::Error;
 use prmp_photos::album::{self, Album, Entry, Stored};
+use prmp_photos::export::Export;
 use prmp_photos::picture::View;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -51,6 +52,7 @@ pub fn routes() -> Router<Arc<Photos>> {
         .route("/photos/folder", get(folder))
         .route("/photos/loose", get(loose))
         .route("/photos/image", get(image))
+        .route("/photos/file", get(file))
         .route("/photos/albums", get(albums).post(album_create))
         .route("/photos/albums/{id}", get(album_get).put(album_put).delete(album_delete))
         .route("/photos/albums/{id}/photos", post(album_add).put(album_arrange))
@@ -213,17 +215,19 @@ struct ImageQ {
     _version: Option<String>,
 }
 
-impl ImageQ {
-    fn view(&self) -> Option<View> {
-        let crop = match &self.crop {
+/// How a photo is turned and cropped, as a request says it.
+fn view(rotate: u16, crop: Option<&str>) -> Result<View, ApiError> {
+    let of = || {
+        let crop = match crop {
             Some(c) => {
                 let v: Vec<f32> = c.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
                 Some(v.try_into().ok()?)
             }
             None => None,
         };
-        View { rotate: self.rotate, crop }.checked()
-    }
+        View { rotate, crop }.checked()
+    };
+    of().ok_or_else(|| ApiError::bad("rotate: 0, 90, 180 or 270; crop: left,top,right,bottom from 0 to 1"))
 }
 
 /// A photo, small or as large as a screen, as a picture.
@@ -232,10 +236,30 @@ async fn image(State(ph): Library, headers: HeaderMap, Query(q): Query<ImageQ>) 
     if !SIZES.contains(&size) {
         return Err(ApiError::bad(format!("size must be one of {SIZES:?}")));
     }
-    let view =
-        q.view().ok_or_else(|| ApiError::bad("rotate: 0, 90, 180 or 270; crop: left,top,right,bottom from 0 to 1"))?;
+    let view = view(q.rotate, q.crop.as_deref())?;
     let (data, modified) = blocking(move || Ok(ph.small(&q.file, &view, size)?)).await?;
     Ok(image_response(&headers, data, modified))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportQ {
+    file: String,
+    #[serde(default)]
+    rotate: u16,
+    crop: Option<String>,
+    #[serde(default)]
+    common: bool,
+}
+
+/// A photo as a file, in full size, for other programs.
+async fn file(State(ph): Library, Query(q): Query<ExportQ>) -> Result<Response, ApiError> {
+    let view = view(q.rotate, q.crop.as_deref())?;
+    let (path, of, mime) = blocking(move || Ok(ph.export(&q.file, &view, q.common)?)).await?;
+    match of {
+        Export::Itself => whole(path, mime).await,
+        Export::Made(data) => Ok(([(header::CONTENT_TYPE, mime)], data).into_response()),
+    }
 }
 
 // ---- albums ----
@@ -692,7 +716,7 @@ async fn inbox_settle(State(ph): Library, Path(name): Path<String>, Body(r): Bod
 }
 
 async fn inbox_file(State(ph): Library, Query(q): Query<FileQ>) -> Result<Response, ApiError> {
-    whole(blocking(move || Ok(ph.inbox_path(&q.file)?)).await?).await
+    whole(blocking(move || Ok(ph.inbox_path(&q.file)?)).await?, ANY).await
 }
 
 // ---- copies of other libraries ----
@@ -810,11 +834,14 @@ async fn library_file(
     Path(name): Path<String>,
     Query(q): Query<FileQ>,
 ) -> Result<Response, ApiError> {
-    whole(blocking(move || Ok(copies(&ph)?.path(&name, &q.file)?)).await?).await
+    whole(blocking(move || Ok(copies(&ph)?.path(&name, &q.file)?)).await?, ANY).await
 }
 
+/// The type of a file that can be anything.
+const ANY: &str = "application/octet-stream";
+
 /// The file at `path`, as it is.
-async fn whole(path: std::path::PathBuf) -> Result<Response, ApiError> {
+async fn whole(path: std::path::PathBuf, mime: &str) -> Result<Response, ApiError> {
     let (file, md) = blocking(move || {
         let gone = |e: std::io::Error| ApiError::from(Error::Io(e));
         let file = std::fs::File::open(&path).map_err(|_| ApiError::not_found())?;
@@ -838,7 +865,7 @@ async fn whole(path: std::path::PathBuf) -> Result<Response, ApiError> {
         }
     });
     let stream = futures_util::stream::unfold(rx, |mut rx| async { Some((rx.recv().await?, rx)) });
-    let response = Response::builder().header(header::CONTENT_TYPE, "application/octet-stream");
+    let response = Response::builder().header(header::CONTENT_TYPE, mime);
     response.header(header::CONTENT_LENGTH, md.len()).body(axum::body::Body::from_stream(stream)).map_err(internal)
 }
 

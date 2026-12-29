@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddToPhotos
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PhotoAlbum
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Tv
@@ -47,6 +50,7 @@ import io.github.hofheinz.prmp.api.PhotoAlbum
 import io.github.hofheinz.prmp.api.PhotoFolder
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Loader
+import io.github.hofheinz.prmp.data.PhotoTarget
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.components.AddToListDialog
 import io.github.hofheinz.prmp.ui.components.AppBar
@@ -55,6 +59,7 @@ import io.github.hofheinz.prmp.ui.components.Hint
 import io.github.hofheinz.prmp.ui.components.ListChoice
 import io.github.hofheinz.prmp.ui.components.LoadBox
 import io.github.hofheinz.prmp.ui.components.MenuItem
+import io.github.hofheinz.prmp.ui.components.MoreMenu
 import io.github.hofheinz.prmp.ui.components.NameDialog
 import io.github.hofheinz.prmp.ui.plural
 import java.time.format.DateTimeFormatter
@@ -104,7 +109,7 @@ internal fun LibraryRoot() {
     BackHandler(enabled = chosen.isNotEmpty()) { chosen = emptyList() }
     Column(Modifier.fillMaxSize()) {
         // The tab's own bar stays; what can be done with the photos chosen is below it.
-        if (chosen.isNotEmpty()) ChosenActions(vm, chosen, inline = true) { chosen = emptyList() }
+        if (chosen.isNotEmpty()) ChosenActions(vm, chosen, inline = true) { chosen = it }
         FolderContent(vm, chosen) { chosen = it }
     }
 }
@@ -131,14 +136,15 @@ fun PhotoFolderScreen(onBack: () -> Unit, onAdded: () -> Unit) {
     val where = vm.folder.substringBeforeLast('/', "").takeIf { it.isNotEmpty() && !choosing }
     val adding = vm.into?.let { stringResource(R.string.photos_for_album, target.value?.title.orEmpty()) }
     Column(Modifier.fillMaxSize()) {
-        AppBar(title, if (choosing) clear else onBack, help = "photos", subtitle = adding ?: where) {
+        // While photos are chosen without the help button: on a narrow phone the number would be cut off.
+        AppBar(title, if (choosing) clear else onBack, help = "photos".takeUnless { choosing }, subtitle = adding ?: where) {
             val photos = content.value?.photos.orEmpty()
-            if (choosing || (vm.into != null && photos.isNotEmpty())) {
+            if (vm.into != null && photos.isNotEmpty()) {
                 IconButton(onClick = { chosen = photos.map { it.file } }) { Icon(Icons.Filled.SelectAll, stringResource(R.string.photos_choose_all)) }
             }
             if (choosing) {
                 if (vm.into == null) {
-                    ChosenActions(vm, chosen, onDone = clear)
+                    ChosenActions(vm, chosen) { chosen = it }
                 } else {
                     TextButton(onClick = {
                         vm.add(chosen) { a ->
@@ -153,26 +159,34 @@ fun PhotoFolderScreen(onBack: () -> Unit, onAdded: () -> Unit) {
     }
 }
 
-/** What can be done with the photos [chosen]; [inline]: with a line saying how many, for a screen whose top bar is taken. */
-@OptIn(ExperimentalLayoutApi::class)
+/** What can be done with the photos [chosen]; [inline]: in a line that also says how many, for a screen whose top bar is taken. */
 @Composable
-private fun ChosenActions(vm: PhotoFolderViewModel, chosen: List<String>, inline: Boolean = false, onDone: () -> Unit) {
+private fun ChosenActions(vm: PhotoFolderViewModel, chosen: List<String>, inline: Boolean = false, onChoose: (List<String>) -> Unit) {
+    val export = LocalContext.current.app.photoExport
     var adding by rememberSaveable { mutableStateOf(false) }
+    val content by vm.content.state.collectAsStateWithLifecycle()
+    val all = content.value?.photos.orEmpty()
+    // In the order they are shown, not the one they were tapped in.
+    val marks = chosen.toSet()
+    val photos = all.filter { it.file in marks }
+    val buttons = @Composable {
+        ShareButton(photos)
+        IconButton(onClick = { adding = true }) { Icon(Icons.Filled.AddToPhotos, stringResource(R.string.photos_add_to_album)) }
+        MoreMenu {
+            MenuItem(R.string.photos_choose_all, Icons.Filled.SelectAll) { onChoose(all.map { it.file }) }
+            MenuItem(R.string.photos_save, Icons.Filled.Download) { export.start(photos, PhotoTarget.DEVICE) }
+        }
+    }
     if (inline) {
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(plural(R.plurals.photos_chosen, chosen.size))
-            TextButton(onClick = { adding = true }) { Text(stringResource(R.string.photos_add_to_album)) }
-            TextButton(onClick = onDone) { Text(stringResource(R.string.action_cancel)) }
+        Row(Modifier.padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChoose(emptyList()) }) { Icon(Icons.Filled.Close, stringResource(R.string.action_cancel)) }
+            Text(plural(R.plurals.photos_chosen, chosen.size), Modifier.weight(1f))
+            buttons()
         }
     } else {
-        IconButton(onClick = { adding = true }) { Icon(Icons.Filled.AddToPhotos, stringResource(R.string.photos_add_to_album)) }
+        buttons()
     }
-    if (adding) {
-        val content by vm.content.state.collectAsStateWithLifecycle()
-        // In the order they are shown, not the one they were tapped in.
-        val shown = content.value?.photos.orEmpty().map { it.file }.filter { it in chosen }
-        AddToAlbumDialog(shown, onDone = onDone) { adding = false }
-    }
+    if (adding) AddToAlbumDialog(photos.map { it.file }, onDone = { onChoose(emptyList()) }) { adding = false }
 }
 
 /** Add [files] to an existing or a new album. */

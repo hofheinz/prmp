@@ -119,6 +119,7 @@ other document. A new version's record goes before the last chapter.
 - [1.4.0](#140-photos-from-phones-and-tutorials) Photos from phones, and tutorials
 - [1.5.0](#150-ones-own-albums-in-the-app-too) One's own albums, in the app too
 - [1.6.0](#160-photos-put-right-for-good) Photos put right for good
+- [1.7.0](#170-photos-for-other-programs) Photos for other programs
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -6287,6 +6288,46 @@ hide in a photo (for HDR and depth), which a crop drops on purpose.
 
 *Not done*: small pictures that were made of such green JPEG files stay green in the
 cache until the file changes or the cache is emptied (`cache_dir/photos/`).
+
+## 1.7.0 Photos for other programs
+
+*Why*: a photo in prmp could be looked at, but not sent to somebody, unless one had its
+file at hand. With the phone in one's hand, the album on the player is often the only
+place where all photos are.
+
+*Changed* (DESIGN §8.21, §8.22):
+
+- **The app shares photos**, one or up to 100, from albums and folders, with any app that
+  takes them. It copies one to the clipboard, and saves them on the device.
+- **prmp Photos copies photos** (Ctrl+C), for folders, e-mails, documents and chats.
+- From an album, photos leave as they are turned and cropped there, in full size.
+- When several photos are chosen in the app, **Choose all** is in the menu (⋮) now, and
+  sharing has its place in the bar. The help button makes room for the number meanwhile,
+  which was cut off on narrow phones.
+- The interface: `GET /photos/file`.
+
+*Found on the way*, and put right: while an album was being arranged, the status bar of
+prmp Photos could say for some seconds that some files could not be copied to the player.
+The album had changed while it was sent. It is sent once more at once now.
+
+*Considered*:
+
+- **Android's Photo Picker or a document provider**, so that other apps find prmp's photos
+  by themselves: much more to build, and the photos are there only at home.
+- **Links to photos** on the player instead of files: they would work at home only, and
+  open the player to people who are not paired with it.
+- **Removing the place** from photos that are shared: Android's own gallery apps ask or
+  leave it, too. A photo without it is of less use in the family, and a messenger removes
+  it in most cases. The help says that it goes along.
+- **HEIC as it is** when sharing: smaller, but websites and older devices do not show it.
+  Saving on the device and copying on the computer keep the file.
+- **Dragging photos out of prmp Photos** into other programs: they are sent as files of
+  the program's own at the moment, to its albums and folders. Copy and paste does it.
+
+*Tried* with a player, the service and the program running: photos of a folder, of an album
+with turned ones, 200 at once, and from the player; read from the clipboard as files,
+JPEG and PNG, on X11 and on Wayland (there also while another window was in front). *Not
+tried*: with Plasma's own Wayland, and with other apps on a real phone.
 
 ## The configuration file's format, version by version
 

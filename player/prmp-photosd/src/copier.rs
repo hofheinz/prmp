@@ -586,10 +586,10 @@ impl Service {
             let f = files.remove(next).expect("there is one");
             self.tell(|t| (t.file, t.sent) = (Some(f.file.clone()), 0));
             match self.send_one(r, ph, place, s, &f).await {
-                Ok(()) => {
+                Ok(sent) => {
                     failed = 0;
                     if let Some(t) = self.copier.there.lock().unwrap().as_mut() {
-                        t.insert(f.file.clone(), (f.bytes, f.modified));
+                        t.insert(sent.file, (sent.bytes, sent.modified));
                     }
                 }
                 Err(e @ (Trouble::Away(_) | Trouble::Stranger)) => return Err(e),
@@ -614,21 +614,44 @@ impl Service {
         Ok(true)
     }
 
-    async fn send_one(&self, r: &mut Remote, ph: &Photos, place: &str, s: &Settings, f: &Found) -> Result<(), Trouble> {
+    /// Send a file, and once more if it changed meanwhile, as an album does
+    /// that is being arranged. What was sent.
+    async fn send_one(
+        &self,
+        r: &mut Remote,
+        ph: &Photos,
+        place: &str,
+        s: &Settings,
+        f: &Found,
+    ) -> Result<Found, Trouble> {
         let path = ph.root().join(&f.file);
-        let sha256 = {
-            let path = path.clone();
-            tokio::task::spawn_blocking(move || system::sha256_of(&path)).await.expect("reading a file ends")?
-        };
-        let modified = f.modified.to_string();
-        let about = [("id", s.id.as_str()), ("file", &f.file), ("sha256", &sha256), ("modified", &modified)];
-        let sent = Arc::new(AtomicU64::new(0));
         let url = format!("{place}/file");
-        let mut sending = std::pin::pin!(r.send(&url, &about, &path, f.bytes as u64, sent.clone()));
+        let mut refused: Option<(String, Trouble)> = None;
         loop {
-            match tokio::time::timeout(TELL, &mut sending).await {
-                Ok(done) => return done,
-                Err(_) => self.tell(|t| t.sent = sent.load(Ordering::Relaxed)),
+            let f = found(&path, &f.file).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+            let sha256 = {
+                let path = path.clone();
+                tokio::task::spawn_blocking(move || system::sha256_of(&path)).await.expect("reading a file ends")?
+            };
+            let again = match refused.take() {
+                Some((before, why)) if before == sha256 => return Err(why),
+                before => before.is_some(),
+            };
+            let modified = f.modified.to_string();
+            let about = [("id", s.id.as_str()), ("file", &f.file), ("sha256", &sha256), ("modified", &modified)];
+            let sent = Arc::new(AtomicU64::new(0));
+            let done = {
+                let mut sending = std::pin::pin!(r.send(&url, &about, &path, f.bytes as u64, sent.clone()));
+                loop {
+                    match tokio::time::timeout(TELL, &mut sending).await {
+                        Ok(done) => break done,
+                        Err(_) => self.tell(|t| t.sent = sent.load(Ordering::Relaxed)),
+                    }
+                }
+            };
+            match done {
+                Err(e @ Trouble::Refused { .. }) if !again => refused = Some((sha256, e)),
+                done => return done.map(|()| f),
             }
         }
     }

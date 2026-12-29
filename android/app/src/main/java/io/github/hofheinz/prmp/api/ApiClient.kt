@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp.api
 import io.github.hofheinz.prmp.data.ServerConfig
 import io.github.hofheinz.prmp.data.Token
 import java.io.IOException
+import java.io.InputStream
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
@@ -189,7 +190,7 @@ class ApiClient(
             (if (slow) slowHttp else http).newCall(req.build()).text(giveUp = method == "GET")
         }
 
-    /** For requests that make the player download (several sites, one after the other). */
+    /** For requests that make the player download (several sites, one after the other), or work on a large photo. */
     private val slowHttp: OkHttpClient by lazy { http.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
 
     /** `GET` [path] and decode the answer as [T]. */
@@ -1149,6 +1150,25 @@ class ApiClient(
         "crop" to crop?.joinToString(","),
         "version" to photo.version,
     ).toString()
+
+    /**
+     * `GET /photos/file`: [photo] in full size as a file, turned and cropped
+     * as given; [common]: HEIC and AVIF photos as JPEG, which every program
+     * reads. [read] gets the file's type and its bytes, off the main thread.
+     */
+    suspend fun <T> photoFile(photo: Photo, common: Boolean, read: (type: String, bytes: InputStream) -> T): T {
+        val url = url(
+            "photos/file",
+            "file" to photo.file,
+            "rotate" to photo.rotate.takeIf { it != 0 },
+            "crop" to photo.crop?.joinToString(","),
+            "common" to common.takeIf { it },
+        )
+        return slowHttp.newCall(Request.Builder().url(url).build()).answer(giveUp = true) { r ->
+            if (!r.isSuccessful) r.bodyOrThrow()
+            read(r.header("Content-Type") ?: "image/jpeg", r.body.byteStream())
+        }
+    }
 
     /** `GET /photos/libraries`: the copies of the photo libraries on people's computers. */
     suspend fun photoLibraries(): List<PhotoLibrary> = get<PhotoLibraryList>("photos/libraries").libraries

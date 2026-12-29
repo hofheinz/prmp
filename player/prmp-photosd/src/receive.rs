@@ -340,7 +340,9 @@ mod tests {
         assert_eq!(get(&mut Remote::new(at("wrong".into())), "/status").await.0, 401);
         let mut phone = Remote::new(at(part(&link, "k")));
         assert_eq!(get(&mut phone, "/status").await.1["server"]["name"], "anna");
-        for no in ["/photos", "/photos/folder", "/library", "/photos/image?file=a.jpg&size=240"] {
+        for no in
+            ["/photos", "/photos/folder", "/library", "/photos/image?file=a.jpg&size=240", "/photos/file?file=a.jpg"]
+        {
             assert_eq!(get(&mut phone, no).await.0, 404, "{no}");
         }
         // A photo, as the app sends it.

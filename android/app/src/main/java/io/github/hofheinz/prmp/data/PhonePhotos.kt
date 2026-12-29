@@ -64,8 +64,11 @@ enum class PhotoAccess {
     }
 }
 
-/** The photos on this device. The app never writes there. */
+/** The photos on this device. The app adds only what the user saves from the player ([PhotoExport]). */
 object PhonePhotos {
+    /** The folder for those. They came from a library, so they are not sent to one again. */
+    const val SAVED = "Pictures/prmp/"
+
     /** Where Android tells of new ones. */
     val uri: Uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
 
@@ -97,7 +100,7 @@ object PhonePhotos {
     }
 
     /**
-     * All of them the app may read. Blocks: not on the main thread. Throws
+     * All of them the app may read, but for those in [SAVED]. Blocks: not on the main thread. Throws
      * [SecurityException] without the permission.
      */
     fun list(ctx: Context): List<PhonePhoto> {
@@ -115,6 +118,7 @@ object PhonePhotos {
         ctx.contentResolver.query(uri, columns, which, KINDS, null)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
+                if (c.getString(2) == SAVED) continue
                 out += PhonePhoto(
                     id = id,
                     name = c.getString(1) ?: "$id.jpg",

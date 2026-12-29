@@ -21,6 +21,7 @@ that belong to Plasma. Player and program should have the same version.
 - [Folders](#folders)
 - [Albums](#albums)
 - [Slideshows](#slideshows)
+- [Passing photos on](#passing-photos-on)
 - [The copy on the player](#the-copy-on-the-player)
 - [On a trip](#on-a-trip)
 - [Photos from a phone](#photos-from-a-phone)
@@ -237,6 +238,20 @@ they come with the first touch.
 
 The time per photo, the fade and the captions are in **Settings**, on the page
 **Slideshow**.
+
+## Passing photos on
+
+Choose photos and press Ctrl+C, or take **Copy** from the menu of a right click. Then
+paste them with Ctrl+V: into a folder in Dolphin, an e-mail, a chat in the browser. A
+single photo can also be pasted as a picture, into a document or a picture editor.
+
+- They are copied in full size: from an album as they are turned and cropped there, from
+  a folder as they are. The library's own files do not change by it.
+- Photos on the player can be copied too. They are fetched first; with many, a message
+  says how far they are.
+- The date and the place where a photo was taken go with it, if they are in the file.
+
+The app has this as **Share**, **Copy** and **Save on this device**: see its help.
 
 ## The copy on the player
 

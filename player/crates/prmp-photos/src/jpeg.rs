@@ -236,6 +236,23 @@ fn kept(p: &Part, data: &[u8], size: (u32, u32)) -> Result<Vec<u8>> {
     }
 }
 
+/// A picture as a file of its own of this quality (1 to 100), with these Exif
+/// data (without them if they are too long for a JPEG file).
+pub fn new(p: &crate::picture::Rgb, exif: Option<&[u8]>, quality: u8) -> Result<Vec<u8>> {
+    let size = |v: u32| u16::try_from(v).map_err(|_| bad("the picture is too large for a JPEG file"));
+    let mut out = Vec::new();
+    let mut e = Encoder::new(&mut out, quality);
+    e.set_sampling_factor(SamplingFactor::F_2_2);
+    e.set_chroma_subsampling_method(ChromaSubsamplingMethod::Average);
+    if let Some(d) = exif
+        && let Err(e) = e.add_exif_metadata(d)
+    {
+        tracing::debug!("photos: Exif data: {e}");
+    }
+    e.encode(&p.data, size(p.width)?, size(p.height)?, ColorType::Rgb).map_err(bad)?;
+    Ok(out)
+}
+
 /// The part `crop` of the picture once it is turned clockwise by `rotate`
 /// degrees (edges from 0 to 1), as a file of its own.
 pub fn cut(data: &[u8], rotate: u16, crop: [f32; 4]) -> Result<Vec<u8>> {

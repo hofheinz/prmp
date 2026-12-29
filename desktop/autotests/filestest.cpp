@@ -1,4 +1,5 @@
 #include "files.h"
+#include "outgoing.h"
 #include "own.h"
 
 #include <QDir>
@@ -147,6 +148,17 @@ private Q_SLOTS:
         QCOMPARE(in.size(), 1);
         QCOMPARE(in[0].path, u"Day 10/Boats"_s);
         QCOMPARE(in[0].name, u"Boats"_s);
+    }
+
+    /// Files on the clipboard: named as the photos, by their kind, and none twice.
+    void namesOfCopies()
+    {
+        QSet<QString> taken;
+        QCOMPARE(Outgoing::nameFor(u"IMG_1.heic"_s, u"image/heic"_s, &taken), u"IMG_1.heic"_s);
+        QCOMPARE(Outgoing::nameFor(u"IMG_1.heic"_s, u"image/jpeg"_s, &taken), u"IMG_1.jpg"_s);
+        QCOMPARE(Outgoing::nameFor(u"IMG_1.JPG"_s, u"image/jpeg"_s, &taken), u"IMG_1 (2).JPG"_s);
+        QCOMPARE(Outgoing::nameFor(u"img_1.jpeg"_s, u"image/jpeg"_s, &taken), u"img_1.jpeg"_s);
+        QCOMPARE(Outgoing::nameFor(u"Sea 1.5.png"_s, u"image/png"_s, &taken), u"Sea 1.5.png"_s);
     }
 
     void howTheCopyIsDoing()

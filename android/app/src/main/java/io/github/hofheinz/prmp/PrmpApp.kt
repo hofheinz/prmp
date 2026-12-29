@@ -9,6 +9,7 @@ import coil3.request.crossfade
 import io.github.hofheinz.prmp.data.LrcLib
 import io.github.hofheinz.prmp.data.LyricsRepository
 import io.github.hofheinz.prmp.data.MusicBrainz
+import io.github.hofheinz.prmp.data.PhotoExport
 import io.github.hofheinz.prmp.data.PhotoHandover
 import io.github.hofheinz.prmp.data.PhotoSender
 import io.github.hofheinz.prmp.data.PhotoUploads
@@ -113,6 +114,9 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
 
     /** Sends photos of this device to a computer that shows a code for it. */
     val photoHandover: PhotoHandover by lazy { PhotoHandover(this, scope, photoSender, photoUploads) }
+
+    /** Takes photos from the player to other apps, the clipboard or this device's own. */
+    val photoExport: PhotoExport by lazy { PhotoExport(this, repository, scope) }
 
     /** Lyrics from the player, else lrclib.net if enabled in the settings. */
     val lyrics: LyricsRepository by lazy {

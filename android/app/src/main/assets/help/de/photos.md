@@ -10,7 +10,7 @@ Der Reiter **Ordner** zeigt die Bibliothek, wie sie ist, Ordner für Ordner.
 - **Auf dem Fernseher zeigen** zeigt alle Fotos eines Ordners und der Ordner darin.
 - **Album daraus machen** legt ein Album mit denselben Fotos an. Es kann wie der Ordner heißen oder anders.
 - Tippe auf ein Foto, um es groß zu sehen. Wische zum vorigen und zum nächsten, und vergrößere es mit zwei Fingern. Die Schaltfläche mit dem Fernseher zeigt es auf dem Fernseher, und die Diashow geht von dort weiter.
-- Halte ein Foto gedrückt, um mehrere auszuwählen: Tippe auf die anderen, oder wähle mit der Schaltfläche oben alle aus. Danach fügst du sie zu einem Album hinzu oder zu einem neuen.
+- Halte ein Foto gedrückt, um mehrere auszuwählen: Tippe auf die anderen, oder auf **Alle auswählen** im Menü (⋮). Danach kannst du sie zu einem Album oder einem neuen hinzufügen. Oder du teilst oder speicherst sie (siehe unten *Teilen und speichern*).
 
 Neue Fotos in der Bibliothek erscheinen nach kurzer Zeit von selbst. **Nach neuen Fotos suchen** im Menü (⋮) des Reiters Fotos sucht sofort.
 
@@ -19,7 +19,7 @@ Der Reiter **Alben** enthält alle Alben. **+** legt ein neues an, das noch leer
 - Die Schaltfläche mit dem Fernseher zeigt das Album auf dem Fernseher. Im Menü (⋮) steht auch **In zufälliger Reihenfolge zeigen**.
 - Die Schaltfläche daneben fügt Fotos hinzu: Öffne einen Ordner, tippe auf die Fotos und dann auf **Hinzufügen**, oder füge den ganzen Ordner hinzu.
 - **Sortieren** im Menü zeigt die Fotos als Liste. Ziehe sie am Griff, oder verschiebe ein Foto über sein Menü an den Anfang oder ans Ende.
-- Halte ein Foto gedrückt, um mehrere auszuwählen und aus dem Album zu entfernen. Die Fotos bleiben in der Bibliothek.
+- Halte ein Foto gedrückt, um mehrere auszuwählen. Über das Menü (⋮) entfernst du sie dann aus dem Album. In der Bibliothek bleiben sie.
 - Wurde das Album aus einem Ordner gemacht und sind dort Fotos dazugekommen, sagt das Album es. **Hinzufügen** hängt sie hinten an, nach **Nicht gewünscht** werden sie nicht mehr angeboten. Auch ein Foto, das du entfernt hast, wird nicht wieder angeboten.
 - **Löschen** löscht das Album, für alle Geräte. Die Fotos bleiben.
 
@@ -29,6 +29,14 @@ Der Reiter **Alben** enthält alle Alben. **+** legt ein neues an, das noch leer
 - Ziehe an den Kanten oder Ecken des Rahmens. Was darin liegt, wird gezeigt. Ziehst du innerhalb des Rahmens, verschiebst du ihn. *16:9 (Fernseher)* behält die Form des Fernsehers bei, sodass das Foto ihn ausfüllt. *Wie das Foto* behält die Form des Fotos bei.
 - Die **Bildunterschrift** erscheint auf dem Fernseher am unteren Rand des Fotos.
 - **Speichern** übernimmt die Änderungen für dieses Album. **Drehen und Zuschneiden zurücknehmen** im Menü führt zum Foto zurück, wie es ist.
+
+## Teilen und speichern
+Fotos lassen sich aus der App weitergeben: aus einem Album so, wie sie dort gedreht und zugeschnitten sind, aus einem Ordner, wie sie sind. Der Player schickt sie dafür in voller Größe.
+- **Teilen**, oben bei einem Foto oder bei mehreren ausgewählten, öffnet Androids Liste der Apps, zum Beispiel um sie mit einem Messenger zu verschicken. Höchstens 100 auf einmal.
+- **Kopieren**, im Menü (⋮) eines Fotos, legt es in die Zwischenablage. In vielen Apps kannst du es einfügen, etwa in einem Messenger oder in Notizen.
+- **Auf diesem Gerät speichern**, im selben Menü, legt Fotos zu denen auf diesem Gerät, in den Ordner „prmp“. Von dort lädt die App sie nicht wieder hoch.
+
+HEIC- und AVIF-Fotos werden als JPEG geteilt und kopiert, weil nicht jede App sie öffnen kann. Datum und Aufnahmeort gehen mit, wenn sie in der Datei stehen. Die App, mit der du ein Foto teilst, entfernt sie vielleicht, vielleicht auch nicht.
 
 ## Wenn sich Fotos ändern
 - Ein verschobenes oder umbenanntes Foto wird wiedergefunden, auch in seinen Alben.
