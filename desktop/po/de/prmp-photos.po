@@ -536,7 +536,7 @@ msgstr "Die Fotos sind im Album „%1“."
 #, kde-format
 msgctxt "@info"
 msgid "They could not be added to the album: %1"
-msgstr "Sie konnten nicht zum Album hinzugefügt werden: %1"
+msgstr "Die Fotos konnten nicht zum Album hinzugefügt werden: %1"
 
 #, kde-format
 msgctxt "@action:button"
@@ -700,7 +700,7 @@ msgstr "Ist das der Player?"
 #, kde-format
 msgctxt "@action:button two fingerprints"
 msgid "They Are the Same"
-msgstr "Sie sind gleich"
+msgstr "Stimmt überein"
 
 #, kde-format
 msgctxt "@info"
@@ -1144,9 +1144,9 @@ msgid ""
 "breaks. Everyone who is paired with the player can see it."
 msgstr ""
 "Mit der Kopie können Fernseher und App deine Fotos zeigen, während dieser "
-"Computer ausgeschaltet oder unterwegs ist. Sie ist auch ein zweiter Ort für "
-"sie, falls dieser Computer kaputtgeht. Alle, die mit dem Player gekoppelt "
-"sind, können sie sehen."
+"Computer ausgeschaltet oder unterwegs ist. Außerdem gibt es sie so an einem "
+"zweiten Ort, falls dieser Computer kaputtgeht. Alle, die mit dem Player "
+"gekoppelt sind, können sie sehen."
 
 #, kde-format
 msgctxt "@info"
@@ -1601,8 +1601,8 @@ msgstr[0] ""
 "%1 Foto hat eine andere Größe als beim Drehen oder Zuschneiden. Es wird so "
 "gezeigt, wie es ist, bis du es neu bearbeitest."
 msgstr[1] ""
-"%1 Fotos haben eine andere Größe als beim Drehen oder Zuschneiden. Sie "
-"werden so gezeigt, wie sie sind, bis du sie neu bearbeitest."
+"%1 Fotos haben eine andere Größe als beim Drehen oder Zuschneiden. Bis du "
+"sie neu bearbeitest, werden sie so gezeigt, wie sie sind."
 
 #, kde-format
 msgid "%1 folder"
@@ -2187,10 +2187,10 @@ msgstr ""
 "„Fotos mit prmp Fotos kopieren“ in der Meldung der Arbeitsfläche, oder die "
 "Karte links in diesem Programm, unter „Karten und Laufwerke“.</li><li>Fotos, "
 "die deine Bibliothek noch nicht hat, haben ein Häkchen. Drücke „Kopieren“. "
-"Sie kommen in einen Ordner für ihren Monat, etwa 2026/2026-07, oder in "
-"einen, dem du einen Namen gibst.</li><li>Wenn das Programm sagt, dass sie in "
-"der Bibliothek sind, kannst du die Karte herausnehmen und wieder verwenden.</"
-"li></ol>"
+"Die kopierten kommen in einen Ordner für ihren Monat, etwa 2026/2026-07, "
+"oder in einen, dem du einen Namen gibst.</li><li>Wenn das Programm sagt, "
+"dass sie in der Bibliothek sind, kannst du die Karte herausnehmen und wieder "
+"verwenden.</li></ol>"
 
 #, kde-format
 msgctxt "@info"

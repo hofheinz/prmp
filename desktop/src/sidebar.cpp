@@ -280,7 +280,7 @@ Sidebar::Sidebar(Player *player, Own *own, Thumbs *thumbs, Cards *cards, QWidget
     }
     connect(m_model, &PlacesModel::filled, this, [this] {
         if (m_deeper) {
-            show(m_place);
+            mark();
         }
     });
     connect(player, &Player::stateChanged, this, &Sidebar::arrange);
@@ -296,10 +296,10 @@ Sidebar::Sidebar(Player *player, Own *own, Thumbs *thumbs, Cards *cards, QWidget
     connect(this, &QTreeView::clicked, this, [this](const QModelIndex &i) {
         if (kind(i) == M::Card) {
             Q_EMIT cardChosen(i.data(M::IdRole).toString());
-            show(m_place);
+            mark();
         } else if (kind(i) == M::SetUp) {
             Q_EMIT setUpWanted();
-            show(m_place);
+            mark();
         }
     });
     connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
@@ -314,7 +314,7 @@ Sidebar::Sidebar(Player *player, Own *own, Thumbs *thumbs, Cards *cards, QWidget
             Q_EMIT menuWanted({Place::Albums, {}, m_own->isSetUp() ? Side::Own : Side::Player}, to);
         } else if (k == M::Card) {
             Q_EMIT cardMenuWanted(i.data(M::IdRole).toString(), to);
-            show(m_place);
+            mark();
         }
     });
     arrange();
@@ -376,7 +376,7 @@ void Sidebar::fillAlbums(const Part &part)
     }
     expand(part.albums->index());
     m_filling = false;
-    show(m_place);
+    mark();
 }
 
 void Sidebar::fillNumbers(const Part &part)
@@ -413,15 +413,22 @@ void Sidebar::fillCards()
     setRowHidden(m_drives->row(), {}, all.isEmpty());
     expand(m_drives->index());
     m_filling = false;
-    show(m_place);
+    mark();
 }
 
 void Sidebar::show(const Place &place)
 {
+    m_seek = m_seek || place != m_place;
     m_place = place;
+    mark();
+}
+
+void Sidebar::mark()
+{
     m_filling = true;
     m_deeper = false;
     QModelIndex at;
+    const auto &place = m_place;
     const auto &part = partOf(place.side);
     if (place.kind == Place::Loose) {
         at = part.loose->index();
@@ -448,8 +455,15 @@ void Sidebar::show(const Place &place)
         }
     }
     if (at.isValid()) {
+        // The view scrolls to a new current entry by itself.
+        const bool before = hasAutoScroll();
+        setAutoScroll(m_seek);
         setCurrentIndex(at);
-        scrollTo(at);
+        setAutoScroll(before);
+        if (m_seek) {
+            scrollTo(at);
+            m_seek = m_deeper;
+        }
     } else {
         clearSelection();
     }

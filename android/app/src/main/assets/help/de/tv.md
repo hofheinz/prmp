@@ -36,7 +36,7 @@ Im Menü **⋮** → **Sender bearbeiten**:
 Die Sender sind in der Reihenfolge der Liste nummeriert. Auf dem Player kann **prmpctl live-tv** dasselbe: **add**, **edit** (auch zum Ausblenden), **move** und **remove**.
 
 ## Sender ansehen
-Tippe auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Ansicht [Läuft gerade](now-playing) zeigt dann den Sender. Ihre Schaltflächen **Nächster Sender** und **Vorheriger Sender** schalten um. Bei langen Listen helfen die Suche und die Gruppen-Schaltflächen oben.
+Tippe auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Ansicht [Läuft gerade](now-playing) zeigt dann den Sender. Die Schaltflächen **Nächster Sender** und **Vorheriger Sender** schalten um. Bei langen Listen helfen die Suche und die Gruppen-Schaltflächen oben.
 
 Mit der TV-Fernbedienung (HDMI-CEC) oder einer Fernbedienung, die mit dem Player verbunden ist:
 - **CH+** und **CH−** schalten um, ebenso die Pfeiltasten **Nach oben** und **Nach unten**, während das Fernsehen läuft. **CH+** und **CH−** starten das Fernsehen auch mit dem zuletzt gesehenen Sender. Während das [Radio](radio) läuft, wechseln sie stattdessen den Radiosender.
@@ -96,7 +96,7 @@ Auch das bebilderte TV-Programm gibt es auf dem Fernseher: sechs Sender nebenein
 - **Zurück** geht immer einen Schritt zurück: von den Details zur Seite, vom Auswählen zum Blättern, von einer anderen Zeit zu jetzt. Danach schließt es das TV-Programm. Die meisten anderen Tasten schließen es ebenfalls.
 - Während ein Sender läuft, führt die **blaue** Taste zur Liste der Sender.
 
-Was gerade läuft, läuft dahinter weiter. Nach fünf Minuten ohne Tastendruck schließt sich das TV-Programm von selbst. Die Bilder lädt der Player selbst. Sie erscheinen also nur, wenn Downloads auf ihm eingeschaltet sind (**[downloads] enabled**).
+Was gerade läuft, läuft dahinter weiter. Nach fünf Minuten ohne Tastendruck schließt sich das TV-Programm von selbst. Die Bilder lädt der Player selbst. Zu sehen sind sie also nur, wenn Downloads auf ihm eingeschaltet sind (**[downloads] enabled**).
 
 ## Das TV-Programm einrichten
 Der Player holt das TV-Programm selbst, von einer Adresse, die unter [Einstellungen](settings) → TV & Video → **TV-Programm** festgelegt ist. Ein Administrator-Gerät legt sie fest. Andere Geräte sehen die Einstellung und das letzte Ergebnis. Solange es noch kein TV-Programm gibt, führt in der bebilderten Ansicht die Schaltfläche **TV-Programm einrichten** dorthin.

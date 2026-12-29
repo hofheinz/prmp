@@ -304,7 +304,7 @@
     <string name="settings_tv">Fernseher und Fernbedienung</string>
     <string name="settings_library">Bibliothek</string>
     <string name="settings_lyrics">Liedtexte und MusicBrainz</string>
-    <string name="settings_not_yet">Diese Einstellungen liegen auf dem Player. Sie erscheinen, sobald dieses Gerät mit ihm verbunden ist.</string>
+    <string name="settings_not_yet">Diese Einstellungen liegen auf dem Player und erscheinen, sobald dieses Gerät mit ihm verbunden ist.</string>
     <string name="settings_players">Player</string>
     <string name="settings_players_note">Die App bedient jeweils einen; tippe auf einen anderen, um zu ihm zu wechseln</string>
     <string name="action_pair_another">Mit einem weiteren Player koppeln</string>
@@ -521,7 +521,7 @@
     <string name="surround_presets">Voreinstellungen</string>
     <string name="surround_tuning">Feineinstellung</string>
     <string name="surround_tuning_text">Änderungen sind sofort zu hören und werden als „Eigene“ gespeichert.</string>
-    <string name="surround_soundbar_hint">Tipp: Stelle die Soundbar auf den Klangmodus „Standard“. Ihr eigener „Surround“-Modus verteilt Stereo ebenfalls auf alle Lautsprecher und verdeckt so den Unterschied. Vergleiche mit „Direkt“.</string>
+    <string name="surround_soundbar_hint">Tipp: Stelle die Soundbar auf den Klangmodus „Standard“. Der „Surround“-Modus der Soundbar verteilt Stereo ebenfalls auf alle Lautsprecher und verdeckt so den Unterschied. Vergleiche mit „Direkt“.</string>
     <string name="surround_reset">Zurück zu %1$s</string>
     <string name="section_centre">Mitte</string>
     <string name="section_front">Front</string>
@@ -809,7 +809,7 @@
     <string name="video_first_episode_title">Erste Folge auf dieser Disc</string>
     <string name="video_first_episode_text">Welche Folge der Staffel %1$d kommt auf dieser Disc zuerst?</string>
     <string name="video_count_again">Automatisch zählen</string>
-    <string name="video_titles_unknown">Die Titel dieser Disc sind noch nicht bekannt. Sie werden beim Abspielen gelesen.</string>
+    <string name="video_titles_unknown">Die Titel dieser Disc sind noch nicht bekannt. Beim Abspielen werden sie gelesen.</string>
     <string name="video_episodes_source">Folgen: TVmaze (CC BY-SA)</string>
     <string name="video_lookup_series">Details und Folgen nachschlagen</string>
     <string name="video_lookup_series_hint">Holt anhand der IMDb-ID Besetzung und ein Plakat von Wikidata und Wikipedia sowie Titel und Inhalt der Folgen von TVmaze (auf Englisch). Der Player stellt die Anfragen und speichert die Ergebnisse für alle Discs der Serie.</string>
@@ -1216,7 +1216,7 @@
     <string name="online_search_hint">YouTube durchsuchen</string>
     <string name="online_search_playlists_hint">YouTube-Playlists durchsuchen</string>
     <string name="online_search_videos">Videos</string>
-    <string name="online_search_intro">Suche nach Videos oder spiele eine Adresse ab (Link-Schaltfläche oben). Sie laufen auf dem Fernseher, wie deine eigenen Filme.</string>
+    <string name="online_search_intro">Suche nach Videos oder spiele eine Adresse ab (Link-Schaltfläche oben). Alles läuft auf dem Fernseher, wie deine eigenen Filme.</string>
     <string name="online_search_playlists_intro">Suche nach Playlists, die Kanäle auf YouTube veröffentlichen. Tippe eine an, um sie abzuspielen. Mit „Als Playlist speichern“ in ihrem Menü behältst du sie.</string>
     <string name="online_search_mediathek">Mediatheken</string>
     <string name="online_search_mediathek_hint">In den Mediatheken suchen, z. B. tatort !ard</string>
@@ -1763,7 +1763,7 @@
     <string name="photo_guide_show">So funktioniert es</string>
     <string name="photo_guide_read">Verstanden</string>
     <string name="photo_way_card">Kamera</string>
-    <string name="photo_way_card_text">Ihre Speicherkarte, oder ein Laufwerk</string>
+    <string name="photo_way_card_text">Speicherkarte oder Laufwerk</string>
     <string name="photo_way_copy">du kopierst, mit prmp Fotos</string>
     <string name="photo_way_computer">Dein Computer</string>
     <string name="photo_way_computer_text">Deine Fotobibliothek. Hier bewahrst du deine Fotos auf, sortierst sie in Ordner und stellst Alben zusammen.</string>
@@ -1826,7 +1826,7 @@
     <string name="upload_is_on">Neue Fotos gehen an den Player</string>
     <string name="upload_is_off">Aus</string>
     <string name="upload_switch">Neue Fotos hochladen</string>
-    <string name="upload_switch_text">Die Fotos dieses Geräts werden auf den Player kopiert, auch wenn die App geschlossen ist. Sie kommen dort unverändert an, mit Datum und Aufnahmeort. Gelöscht wird nichts, weder hier noch dort.</string>
+    <string name="upload_switch_text">Die Fotos dieses Geräts werden auf den Player kopiert, auch wenn die App geschlossen ist. Dort kommen sie unverändert an, mit Datum und Aufnahmeort. Gelöscht wird nichts, weder hier noch dort.</string>
     <string name="upload_state">Stand</string>
     <string name="upload_running">Wird hochgeladen…</string>
     <string name="upload_none_waiting">Keine wartenden Fotos</string>
@@ -1880,7 +1880,7 @@
     </plurals>
     <plurals name="photos_changed_hint">
         <item quantity="one">%1$d Foto hat eine andere Größe als beim Drehen oder Zuschneiden. Es wird so gezeigt, wie es ist, bis du es wieder bearbeitest.</item>
-        <item quantity="other">%1$d Fotos haben eine andere Größe als beim Drehen oder Zuschneiden. Sie werden so gezeigt, wie sie sind, bis du sie wieder bearbeitest.</item>
+        <item quantity="other">%1$d Fotos haben eine andere Größe als beim Drehen oder Zuschneiden. Bis du sie wieder bearbeitest, werden sie so gezeigt, wie sie sind.</item>
     </plurals>
     <plurals name="photos_missing_hint">
         <item quantity="one">%1$d Foto ist nicht mehr in der Bibliothek. Die Diashow überspringt es.</item>

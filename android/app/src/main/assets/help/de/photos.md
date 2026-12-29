@@ -2,7 +2,7 @@
 
 Fotos aus einem Ordner auf dem Rechner des Players, auf dem Fernseher als Diashow. Den Reiter gibt es, sobald Fotos in der Konfiguration des Players eingeschaltet sind (**[photos] enabled**, mit dem Ordner in **[photos] path**).
 
-Die **Fotobibliothek** ist dieser Ordner mit den Ordnern darin. Ihre Fotos kommen von den Computern der Menschen im Haushalt, von Smartphones oder wurden von Hand dorthin kopiert: siehe [Woher Fotos kommen](photo-libraries). Diese App verschiebt, benennt, dreht oder löscht dort kein Foto. Ein **Album** ist eine Liste von Fotos aus der Bibliothek. Drehung, Ausschnitt, Bildunterschrift und Reihenfolge gehören zum Album. Ein Foto kann deshalb in mehreren Alben sein und in jedem anders aussehen.
+Die **Fotobibliothek** ist dieser Ordner mit den Ordnern darin. Die Fotos darin kommen von den Computern der Menschen im Haushalt, von Smartphones oder wurden von Hand dorthin kopiert: siehe [Woher Fotos kommen](photo-libraries). Diese App verschiebt, benennt, dreht oder löscht dort kein Foto. Ein **Album** ist eine Liste von Fotos aus der Bibliothek. Drehung, Ausschnitt, Bildunterschrift und Reihenfolge gehören zum Album. Ein Foto kann deshalb in mehreren Alben sein und in jedem anders aussehen.
 
 ## Ordner
 Der Reiter **Ordner** zeigt die Bibliothek, wie sie ist, Ordner für Ordner.
@@ -50,7 +50,7 @@ Eine Taste der Fernbedienung kann die zuletzt gezeigten Fotos starten oder ein b
 Die **Einstellungen der Diashow** (im Menü des Reiters Fotos und unter [Einstellungen](settings) → TV & Video) enthalten die Zeit pro Foto, das Überblenden, Bildunterschriften, zufällige Reihenfolge und die Reihenfolge der Fotos eines Ordners. Sie gelten für alle Geräte. Dort stehen auch die Dateien, die der Player nicht lesen konnte.
 
 ## Hochladen von diesem Gerät
-Neue Fotos eines Smartphones oder Tablets können von selbst an den Player gehen. Sie kommen in einen Ordner der Fotobibliothek, den **[photos] uploads** in der Konfiguration des Players nennt. Ist das leer, nimmt der Player keine an. Jedes Gerät hat dort einen eigenen Ordner, mit einem für jeden Monat.
+Neue Fotos eines Smartphones oder Tablets können von selbst an den Player gehen, in einen Ordner der Fotobibliothek, den **[photos] uploads** in der Konfiguration des Players nennt. Ist das leer, nimmt der Player keine an. Jedes Gerät hat dort einen eigenen Ordner, mit einem für jeden Monat.
 
 **Hochladen von diesem Gerät** steht im Menü des Reiters Fotos und unter [Einstellungen](settings) → App.
 - **Neue Fotos hochladen** schaltet es ein. Android fragt dann, ob die App die Fotos lesen darf. Wähle den Zugriff auf alle: Beim Zugriff nur auf ausgewählte Fotos gehören neue nicht dazu.

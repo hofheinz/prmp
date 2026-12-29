@@ -34,7 +34,7 @@ Langes Drücken auf die Schaltfläche in Läuft gerade zeigt die Seiten in der A
 ## Fußball
 Wähle bis zu acht Ligen, von der Bundesliga bis zu den Staffeln der Regionalliga. Die Seite zeigt den aktuellen Spieltag; laufende Spiele haben ein rotes Ergebnis. Ganz gezeigt hat eine Liga ihre Torschützen und die Tabelle.
 
-Unter **Lieblingsmannschaften** wählst du bis zu 20 Mannschaften aus diesen Ligen. Ihre Spiele stehen zuerst und sind markiert. So siehst du sie auch dann, wenn für den ganzen Spieltag kein Platz ist. **Lieblingsmannschaften in der Tabelle hervorheben** markiert sie auch dort; das lässt sich ausschalten.
+Unter **Lieblingsmannschaften** wählst du bis zu 20 Mannschaften aus diesen Ligen. Deren Spiele stehen zuerst und sind markiert. So siehst du sie auch dann, wenn für den ganzen Spieltag kein Platz ist. **Lieblingsmannschaften in der Tabelle hervorheben** markiert sie auch dort; das lässt sich ausschalten.
 
 Die Ergebnisse kommen von OpenLigaDB, einer Datenbank, die Freiwillige pflegen. In der Bundesliga erscheinen Tore meist innerhalb weniger Minuten. In kleineren Ligen kommen sie manchmal erst nach dem Spiel, oder eine Liga fehlt für eine Saison. Einen Liveticker ersetzt das also nicht.
 

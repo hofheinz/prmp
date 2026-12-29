@@ -22,7 +22,7 @@ Alle im Haushalt haben ihre Fotos auf ihrem eigenen Computer, in einem gewöhnli
 **Woher Fotos kommen** im Menü (⋮) des Reiters Fotos nennt die Bibliotheken auf dem Player und sagt, wann jede Kopie zuletzt vollständig war.
 
 ## Fotos eines Smartphones
-Diese App kann neue Fotos an den Player schicken: **Hochladen von diesem Gerät** im Menü (⋮) des Reiters Fotos. Sie kommen auf dem Player in den Ordner für hochgeladene Fotos, und der Fernseher kann sie sofort zeigen. In die Bibliothek auf deinem Computer kommen sie noch nicht von selbst. Um sie dort zu haben, schließe das Smartphone mit einem USB-Kabel an den Computer an und kopiere sie in einen Ordner deiner Bibliothek.
+Diese App kann neue Fotos an den Player schicken: **Hochladen von diesem Gerät** im Menü (⋮) des Reiters Fotos. Auf dem Player kommen sie in den Ordner für hochgeladene Fotos, und der Fernseher kann sie sofort zeigen. In die Bibliothek auf deinem Computer kommen sie noch nicht von selbst. Um sie dort zu haben, schließe das Smartphone mit einem USB-Kabel an den Computer an und kopiere sie in einen Ordner deiner Bibliothek.
 
 ## Auf Reisen
 Nimm den Computer mit und mach weiter wie zu Hause: Kopiere Fotos von der Kamera, sortiere sie, stelle Alben zusammen, zeige eine Diashow auf dem Computer. prmp Fotos sagt, wie viele Fotos warten. Wieder zu Hause, werden sie von selbst kopiert.

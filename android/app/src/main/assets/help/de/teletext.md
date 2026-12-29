@@ -19,7 +19,7 @@ Während ein Sender läuft, öffnen die Seiten-Schaltfläche im Reiter [Fernsehe
 
 ## Auf dem Fernseher
 Während ein Sender läuft, zeigt die **Text**-Taste der TV-Fernbedienung oder eine der **Farbtasten** den Videotext auf dem Fernseher (wenn der Fernseher diese Tasten an den Player weitergibt). Dann:
-- Die **Zifferntasten** wählen eine Seite. Ihre Ziffern stehen beim Tippen oben.
+- Die **Zifferntasten** wählen eine Seite. Beim Tippen stehen die Ziffern oben.
 - **Nach oben** und **Nach unten** oder **CH+** und **CH−** zeigen die nächste und vorherige Seite. **Links** und **Rechts** zeigen die anderen Unterseiten.
 - Die **Farbtasten** folgen den farbigen Verweisen unten auf der Seite.
 - **OK** zeigt die Seite über dem Bild und wieder davor. **Text** tut dasselbe und schließt den Videotext beim zweiten Mal.

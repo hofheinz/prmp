@@ -10,7 +10,7 @@ Neben dem Abbild liegt eine .nfo-Datei mit **show** statt **movie** sowie mit St
 Fehlen Staffel und Disc in der .nfo-Datei, genügt auch ein Dateiname wie **Serie-S2D3.iso**. Die Serie heißt dann nach dem, was vor S2D3 steht, oder nach dem Ordner. Statt einer .nfo-Datei kann auch eine Metadaten-Datei von prmp neben dem Abbild liegen (siehe Metadaten-Dateien unten). Alle Discs einer Serie erscheinen unter [Filme und Serien](videos) als ein Eintrag. Öffne ihn, um Staffeln und Discs zu sehen.
 
 ## Folgen
-- Die Seite einer Disc listet ihre Folgen auf. Tippe auf eine Folge, um sie abzuspielen. Sie läuft dort weiter, wo du aufgehört hast. Ihr Menü (⋮ oder ein langer Druck) spielt sie von vorn ab oder markiert sie als nicht gesehen.
+- Die Seite einer Disc listet ihre Folgen auf. Tippe auf eine Folge, um sie abzuspielen. Sie läuft dort weiter, wo du aufgehört hast. Das Menü der Folge (⋮ oder ein langer Druck) spielt sie von vorn ab oder markiert sie als nicht gesehen.
 - **Abspielen** oder **Fortsetzen: Folge …** startet die erste noch nicht gesehene Folge. Die weiteren Folgen der Disc laufen danach nacheinander.
 - **Weitere Titel** enthält den Titel mit allen Folgen am Stück und die Extras. Ist einer davon doch eine Folge, wähle in seinem Menü **Folgennummer…**.
 
@@ -53,7 +53,7 @@ Manche Discs haben eine Discnummer, aber keine Staffel. Die Staffel ist dann nic
 - Sind die Folgen nachgeschlagen, geht die Zählung über das Ende einer Staffel in die nächste über: Nach der letzten Folge von Staffel 1 kommt Staffel 2, Folge 1. Ohne Episodenführer zählen die Nummern innerhalb der Staffel weiter.
 - Legst du für einen Titel nur eine Nummer ohne Staffel fest, zählen er und die Titel danach ohne Staffel.
 
-Manche Serien haben gar keine Discs mit Staffel, etwa eine Box mit den Discs 1, 2, 3 und so weiter. Dann zählt der Player die Discs ohne Staffel wie die Discs einer Staffel von der ersten Folge der Serie an durch. Disc 2 beginnt also nach den Folgen von Disc 1 und so weiter, mit Staffeln, sobald die Folgen nachgeschlagen sind. Hat die Serie auch Discs mit Staffel, zählt der Player eine Disc ohne Staffel nicht. Ihre Titel bleiben ohne Nummer, bis du eine Nummer festlegst. Die Seite der Disc weist darauf hin.
+Manche Serien haben gar keine Discs mit Staffel, etwa eine Box mit den Discs 1, 2, 3 und so weiter. Dann zählt der Player die Discs ohne Staffel wie die Discs einer Staffel von der ersten Folge der Serie an durch. Disc 2 beginnt also nach den Folgen von Disc 1 und so weiter, mit Staffeln, sobald die Folgen nachgeschlagen sind. Hat die Serie auch Discs mit Staffel, zählt der Player eine Disc ohne Staffel nicht. Die Titel darauf bleiben ohne Nummer, bis du eine Nummer festlegst. Die Seite der Disc weist darauf hin.
 
 ## Titel und Inhalt der Folgen
 **Details und Folgen nachschlagen** holt die Serie von Wikidata und Wikipedia sowie Titel und Inhalt der Folgen von TVmaze, anhand der IMDb-ID in der .nfo-Datei. Der Player stellt die Anfragen nur, wenn du darum bittest. Er speichert die Ergebnisse für alle Discs der Serie. Die Texte von TVmaze sind auf Englisch.
@@ -79,7 +79,7 @@ Die Dateien landen im Metadaten-Ordner des Players unter **export**, in denselbe
 
 Der Export nennt die tatsächlichen Ordner, und **prmpctl videos export-metadata --to-library** übernimmt das Kopieren. Neben einem Video tritt die Datei an die Stelle der .nfo-Datei: Der Player liest sie zuerst, sodass du die .nfo-Dateien danach löschen kannst. Bei einer Neuinstallation übernimmt der Player Folgennummern, Haupttitel und Details aus diesen Dateien. Dann muss nichts neu nachgeschlagen oder nummeriert werden. Was du später in der App festlegst, geht der Datei vor. Exportiere erneut, um die Dateien auf den neuen Stand zu bringen.
 
-Die Dateien sind Textdateien (TOML) und lassen sich von Hand bearbeiten. Sie enthalten:
+Die Dateien sind Textdateien (TOML) und lassen sich von Hand bearbeiten. Darin stehen:
 - **format = 1**, dann **kind** („film“ oder „series“), **title**, **year**, **imdb**, **season**, **last_season** (bei einer Disc mit mehreren Staffeln), **disc** und **plot**,
 - einen Abschnitt **[details]**,
 - je Titel einen Abschnitt **[[titles]]** mit **id** (die Nummer des DVD-Titels ab 0 gezählt oder die Nummer der Blu-ray-Playlist), **length_ms**, **role** („episode“, „extra“, „play_all“, „main“), **episode**, **season** (nur bei einer anderen Staffel), **episode_count** (bei einem Titel mit mehreren Folgen), **name** und **title_name** (ein Name, den du dem Titel gegeben hast).

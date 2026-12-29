@@ -98,6 +98,8 @@ private:
     {
         return side == Side::Own ? m_mine : m_theirs;
     }
+    /// Mark the place shown again, after the entries changed.
+    void mark();
     void fillAlbums(const Part &part);
     void fillNumbers(const Part &part);
     void fillCards();
@@ -116,6 +118,8 @@ private:
     Part m_theirs;
     QStandardItem *m_drives;
     Place m_place;
+    /// The place shown is still to be scrolled to: once, as people scroll too.
+    bool m_seek = false;
     /// The folder shown is further down than is known here yet.
     bool m_deeper = false;
     /// Filled by the program: no choice of the user.

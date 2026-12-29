@@ -115,6 +115,7 @@ other document. A new version's record goes before the last chapter.
 - [1.2.0](#120-prmp-photos-for-the-desktop) prmp Photos for the desktop
 - [1.2.1](#121-a-soundbar-that-sleeps-and-no-stop-after-a-channel-has-come) A soundbar that sleeps, and no stop after a channel has come
 - [1.3.0](#130-a-photo-library-on-everyones-own-computer) A photo library on everyone's own computer
+- [1.3.1](#131-the-sidebar-stays-where-it-is) The sidebar stays where it is
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -6132,6 +6133,20 @@ The package was built and installed in a clean Arch system.
 
 *Not tried*: a real collection with tens of thousands of photos, Wi-Fi, a laptop that
 sleeps in the middle of copying, a real Plasma desktop.
+
+## 1.3.1 The sidebar stays where it is
+
+*Why*: in prmp Photos the sidebar, scrolled to its end, was back at its beginning a
+moment later. And some German texts read as if the reader were addressed formally.
+
+*Changed*:
+
+- **The sidebar scrolls to the place that is shown only when another place is shown.**
+  It did so whenever it was filled again: for every photo that arrived and every change
+  of the copy's state, which is all the time while something is copied. The other
+  lists were tried the same way, before and after photos arrived, and stay.
+- **German texts**: no sentence begins with "Ihr…", or with "Sie" and a plural verb,
+  where things are meant. STYLE.md has the rule.
 
 ## The configuration file's format, version by version
 

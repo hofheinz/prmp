@@ -40,6 +40,10 @@ technical knowledge for setup (config file, shell), none needed for daily use.
 ## German
 - "du" (lowercase), neutral register: friendly but not chatty. No colloquialisms
   ("geht so oder so nicht", "klappt", "mal", "einfach", "halt", "eh").
+- No sentence that begins with "Ihr…", or with "Sie" and a plural verb, about
+  people or things ("Kamera: Ihre Speicherkarte", "Sie werden gespeichert"): it
+  reads as if the reader were addressed formally. Name the thing, or begin with
+  another word ("Der Player speichert sie").
 - Avoid needless anglicisms where an established German word exists (but keep
   established terms: Playlist, Stream, Touchpad, Zoom, HDMI, App, Online-Videos).
 - Nominal style only where it reads naturally; prefer verbs ("Tippe auf …" rather

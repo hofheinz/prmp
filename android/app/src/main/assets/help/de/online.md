@@ -21,7 +21,7 @@ So zeigt **#tatort !ard >80** die neuesten Tatort-Folgen der ARD. Fassungen mit 
 ## YouTube-Playlists
 Wechsle unter dem Suchfeld von **Videos** zu **Playlists**, um nach Playlists zu suchen, die Kanäle auf YouTube veröffentlichen. Die Playlists eines Kanals findest du, wenn du seinen Namen in die Suche eingibst. Tippe auf eine Playlist, um alle ihre Videos abzuspielen.
 
-**Als Playlist speichern** im Menü einer Playlist behält sie als eine deiner Playlists. Der Player holt dazu die Videos und speichert sie unter dem Namen des Originals (höchstens 500 Videos). Eine so gespeicherte Playlist zeigt „von youtube.com“. Ihr Menü bietet **Von der Online-Playlist aktualisieren**: Der Player holt die Playlist erneut, und ihre aktuellen Videos ersetzen die Einträge. Deine Änderungen an der Reihenfolge gehen dabei verloren. Der Name bleibt erhalten.
+**Als Playlist speichern** im Menü einer Playlist behält sie als eine deiner Playlists. Der Player holt dazu die Videos und speichert sie unter dem Namen des Originals (höchstens 500 Videos). Eine so gespeicherte Playlist zeigt „von youtube.com“. Das Menü der Playlist bietet **Von der Online-Playlist aktualisieren**: Der Player holt die Playlist erneut, und ihre aktuellen Videos ersetzen die Einträge. Deine Änderungen an der Reihenfolge gehen dabei verloren. Der Name bleibt erhalten.
 
 ## Eine Adresse abspielen
 Die Link-Schaltfläche oben (**Adresse abspielen**) spielt eine Adresse (https://…) ab, z. B. eine aus dem Browser kopierte. Nach **Nachschlagen** zeigt die App, ob es ein einzelnes Video oder eine Playlist ist. Eine Playlist kannst du ganz abspielen oder als eigene Playlist speichern, wie mit **Als Playlist speichern** oben.
