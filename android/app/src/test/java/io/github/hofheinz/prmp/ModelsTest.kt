@@ -15,6 +15,7 @@ import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.api.combinedEpisodeName
 import io.github.hofheinz.prmp.data.StatusSnapshot
 import io.github.hofheinz.prmp.ui.AppScreen
+import io.github.hofheinz.prmp.ui.components.hasCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -73,6 +74,23 @@ class ModelsTest {
         assertEquals(PlayState.STOPPED, s.state)
         assertNull(s.current)
         assertNull(s.durationMs)
+    }
+
+    @Test
+    fun stoppedMusicIsNotShown() {
+        fun status(state: String) = ApiJson.decodeFromString(
+            PlayerStatus.serializer(),
+            """{"type":"status","state":"$state","mode":"music","position_ms":0,
+               "current":{"item_id":4,"track":{"id":1,"title":"One","artist":"Someone"}}}""",
+        )
+        assertEquals("One", status("playing").track?.title)
+        assertEquals("One", status("paused").track?.title)
+        assertTrue(status("paused").hasCurrent)
+        // The queue keeps its place all the same.
+        val stopped = status("stopped")
+        assertNull(stopped.track)
+        assertFalse(stopped.hasCurrent)
+        assertEquals("One", stopped.current?.track?.title)
     }
 
     @Test

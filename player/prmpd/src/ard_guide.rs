@@ -414,13 +414,11 @@ pub fn item(v: &Value, id: &str, accessible: bool) -> Option<Item> {
         id: Some(id.to_string()),
         channel: text(meta, &["publicationService", "name"]).or_else(|| text(meta, &["clipSourceName"])),
         duration_ms: meta["durationSeconds"].as_u64().map(|s| s * 1000),
-        thumbnail: None,
         kind: Kind::Video,
-        live: false,
-        resume_ms: None,
         aired: text(meta, &["broadcastedOnDateTime"]).as_deref().and_then(time),
         description: text(meta, &["synopsis"]).or_else(|| text(w, &["synopsis"])),
         page: Some(format!("{ITEM_PAGE}{id}")),
+        ..Item::default()
     }
     .clean()
 }

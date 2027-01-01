@@ -120,6 +120,7 @@ other document. A new version's record goes before the last chapter.
 - [1.5.0](#150-ones-own-albums-in-the-app-too) One's own albums, in the app too
 - [1.6.0](#160-photos-put-right-for-good) Photos put right for good
 - [1.7.0](#170-photos-for-other-programs) Photos for other programs
+- [1.8.0](#180-swiss-television-and-online-videos-without-stops) Swiss television, and online videos without stops
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -6329,6 +6330,76 @@ with turned ones, 200 at once, and from the player; read from the clipboard as f
 JPEG and PNG, on X11 and on Wayland (there also while another window was in front). *Not
 tried*: with Plasma's own Wayland, and with other apps on a real phone.
 
+## 1.8.0 Swiss television, and online videos without stops
+
+*Why*: some YouTube videos played well for minutes and were then very choppy for a few
+seconds, while the same videos were fine in a browser. The search of the Mediatheken
+found hardly anything of Swiss television. And music that had been stopped came back to
+Now playing once live TV ended, as though it were still there.
+
+*The choppy seconds: what was found.* YouTube slows a connection down that asks for more
+than 10 MiB at once; browsers ask in small pieces. yt-dlp tells mpv so, and mpv (0.42)
+passes it on to FFmpeg as `request_size`, which FFmpeg has since 8.1. prmp-mpv-rpi is
+built with FFmpeg 7.1.6, for the patches of the Pi's decoder, and that one ignores the
+option. So mpv's reserve shrinks for minutes, and where the video needs more data than
+come in, it stops, collects one second, goes on and stops again. Measured with a server
+that behaves as YouTube's is described (8 Mbit/s of video, 40 s):
+
+| | Requests | Stops | Time stopped |
+|---|---|---|---|
+| FFmpeg 7.1.6 | 1 | 5 | 7.3 s |
+| the same, collecting 5 s at a stop | 1 | 1 | 6.9 s |
+| FFmpeg 7.1.6 with the patch | 6 | 0 | — |
+
+*Changed* (DESIGN §8.5, §8.12):
+
+- **prmp-mpv-rpi** carries `ffmpeg-http-request-size.patch`, the option as FFmpeg 8.1 has
+  it, written for 7.1.6. The pieces were compared with the whole file, with servers that
+  refuse pieces, cut them short or send the request elsewhere.
+- **A stop collects 4 s** (`--cache-pause-wait`, online videos only), unless `[mpv] args`
+  say something else.
+- **The log says when a video was not smooth** (`video/smooth.rs`): how long, what was
+  dropped or waited for, how much of the video was held, and how busy, hot and fast the
+  processor was. Those seconds are over before anyone can look.
+- **Profile `software` without `--framedrop=decoder+vo`**: mpv's manual calls it "not
+  recommended", as playback can become "unwatchably choppy". FFmpeg's VP9 decoder does
+  not even know it. mpv's own default drops late pictures after decoding.
+- **Default format by size first**: the old one took VP9 at 30 fps at any size before
+  H.264, and YouTube has VP9 at 30 fps only up to 480p for videos at 60 fps. These, and
+  videos whose 1080p exists in H.264 only, came in 480p.
+- **Swiss television** in the search of the Mediatheken: Play SRF, RTS, RSI and RTR, from
+  SRG's own interface. MediathekViewWeb has only its programmes that play everywhere.
+- **Programmes that do not play where the player is** are found out and left out of the
+  results, with their number above; a switch shows them, marked. An online video that is
+  refused for that reason says so, and is not tried a second time.
+- **Now playing** shows nothing once music was stopped, like a stopped film, and
+  neither do the bar on the other screens and the notification. The queue keeps its
+  place: **Play the queue** goes on with that track. Paused music stays, as it did.
+- Configuration format 34: the two new defaults above replace the old ones, where they
+  had not been changed; `[online_video] mediathek_srg`.
+
+*Considered*:
+
+- **FFmpeg 8 in prmp-mpv-rpi**: the Raspberry Pi's patches for its decoder are made for
+  7.1. The option is a small change in one file.
+- **yt-dlp fetching the video itself** and handing it to mpv: it asks in pieces, but jumps
+  would not work.
+- **A larger reserve in mpv**: a slowed connection empties that, too, only later.
+- **The index's own note on countries**: there is none for most programmes, and
+  broadcasters' labels (DACH, EBU) say nothing about how a server decides. Asking it does.
+- **Marking them only**, without leaving them out: searches for films gave more than half
+  of their results in programmes that play only in Switzerland, when asked from elsewhere.
+- **Getting around the limits by country**: not what prmp is for.
+- **Forgetting the queue** when music is stopped: its place is worth keeping.
+
+*Tried* with the real servers of MediathekViewWeb, SRG and the ZDF, from outside
+Switzerland and Germany: what the ZDF keeps to Germany, or to the German-speaking
+countries, was refused and marked, the rest was not. SRG's interface says in a header
+(`x-location-info`) where it sees the player; its search also looks in what is said in a
+programme, so it is asked for the best results beside the newest. *Not tried*: the same
+from within Switzerland; YouTube's own servers and a Raspberry Pi. The measurements are
+from a computer with a made-up server.
+
 ## The configuration file's format, version by version
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -6362,7 +6433,8 @@ tried*: with Plasma's own Wayland, and with other apps on a real phone.
   `[audio] volume_on_tv` (0.8.33); 29 `[info_pages]` (0.8.40);
   30 `[input] number_wait`, `long_press` and `keys` with actions (0.8.47);
   31 `[cec] on_tv_standby` became `tv_standby` (0.8.59); 32 `[photos]`
-  (1.1.0); 33 `[photos] libraries` (1.3.0).
+  (1.1.0); 33 `[photos] libraries` (1.3.0); 34 `[online_video]
+  mediathek_srg`, its default `format` and the profile `software` (1.8.0).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

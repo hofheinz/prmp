@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 33;
+pub const CONFIG_VERSION: u32 = 34;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -411,6 +411,9 @@ pub struct OnlineVideoConfig {
     /// Search in the public broadcasters' Mediatheken through
     /// MediathekViewWeb (default true).
     pub mediathek: bool,
+    /// The units of Swiss television (SRG SSR) whose catch-up TV that
+    /// search asks as well ([`crate::srg::UNITS`]; default: all).
+    pub mediathek_srg: Vec<String>,
 }
 
 impl Default for OnlineVideoConfig {
@@ -423,6 +426,7 @@ impl Default for OnlineVideoConfig {
             search_results: 20,
             cookies: String::new(),
             mediathek: true,
+            mediathek_srg: crate::srg::UNITS.map(String::from).to_vec(),
         }
     }
 }
@@ -1368,6 +1372,21 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                     t.insert("photos".into(), v);
                 }
             }
+            // 33 → 34: online videos in the largest size first; the
+            // decoder no longer drops pictures (profile "software").
+            // [online_video] mediathek_srg is new (optional, on).
+            33 => {
+                if let Some(o) = t.get_mut("online_video").and_then(|o| o.as_table_mut())
+                    && o.get("format").and_then(|f| f.as_str()) == Some(ONLINE_VIDEO_FORMAT_20)
+                {
+                    o.insert("format".into(), toml::Value::String(ONLINE_VIDEO_FORMAT.into()));
+                }
+                if let Some(p) = t.get_mut("mpv").and_then(|m| m.get_mut("profiles")).and_then(|p| p.as_table_mut())
+                    && p.get("software").is_some_and(is_software_12)
+                {
+                    p.remove("software");
+                }
+            }
             // 29 → 30: `[input] keys` gives a key an action, not the name
             // of a key it stands for.
             29 => {
@@ -1401,7 +1420,7 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                 if let Some(o) = t.get_mut("online_video").and_then(|o| o.as_table_mut())
                     && o.get("format").and_then(|f| f.as_str()) == Some(ONLINE_VIDEO_FORMAT_19)
                 {
-                    o.insert("format".into(), toml::Value::String(ONLINE_VIDEO_FORMAT.into()));
+                    o.insert("format".into(), toml::Value::String(ONLINE_VIDEO_FORMAT_20.into()));
                 }
                 if let Some(p) = t.get_mut("mpv").and_then(|m| m.get_mut("profiles")).and_then(|p| p.as_table_mut()) {
                     match v20_software_hd(p) {
@@ -1536,6 +1555,16 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
                 out = photos_comments_33(&out);
                 out = add_to_section(&out, "photos", LIBRARIES_COMMENT);
             }
+            33 => {
+                out = out.replace(ONLINE_VIDEO_FORMAT_COMMENT_20, ONLINE_VIDEO_FORMAT_COMMENT);
+                out = out.replace(
+                    &format!("format = \"{ONLINE_VIDEO_FORMAT_20}\""),
+                    &format!("format = \"{ONLINE_VIDEO_FORMAT}\""),
+                );
+                out = out.replace(MPV_PROFILES_COMMENT_20, &mpv_profiles_comment());
+                out = v34_profiles_text(&out);
+                out = add_to_section(&out, "online_video", MEDIATHEK_SRG_COMMENT);
+            }
             30 => {
                 out = out.replace("on_tv_standby", "tv_standby");
                 for (old, new) in V31_COMMENTS {
@@ -1551,10 +1580,10 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
                 }
             }
             19 => {
-                out = out.replace(ONLINE_VIDEO_FORMAT_COMMENT_19, ONLINE_VIDEO_FORMAT_COMMENT);
+                out = out.replace(ONLINE_VIDEO_FORMAT_COMMENT_19, ONLINE_VIDEO_FORMAT_COMMENT_20);
                 out = out.replace(
                     &format!("format = \"{ONLINE_VIDEO_FORMAT_19}\""),
-                    &format!("format = \"{ONLINE_VIDEO_FORMAT}\""),
+                    &format!("format = \"{ONLINE_VIDEO_FORMAT_20}\""),
                 );
                 out = out.replace(MPV_PROFILES_COMMENT_12, &mpv_profiles_comment());
                 out = v20_profiles_text(&out);
@@ -1605,22 +1634,65 @@ fn v13_lights_on(t: &toml::Table) -> bool {
     set("zigbee_device") || set("mqtt_host")
 }
 
-/// The default `[online_video] format`: VP9 up to 1080p at 30 fps, which
-/// the Pi 5 decodes in software and which looks clearly better than
-/// YouTube's H.264; else H.264 up to 1080p (60 fps).
-pub const ONLINE_VIDEO_FORMAT: &str = "bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]";
+/// The default `[online_video] format`: of the largest size up to 1080p,
+/// VP9 at 30 fps, which the Pi 5 decodes in software and which looks
+/// clearly better than YouTube's H.264; else H.264 of that size (60 fps).
+pub const ONLINE_VIDEO_FORMAT: &str = "(bestvideo[height>720][height<=1080][fps<=30][vcodec~='^vp0?9']/bestvideo[height>720][height<=1080][vcodec^=avc1]/bestvideo[height>480][height<=1080][fps<=30][vcodec~='^vp0?9']/bestvideo[height>480][height<=1080][vcodec^=avc1]/bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9'])+bestaudio/best[height<=1080]";
+/// The default of versions 20 to 33: a video at 60 fps has VP9 at 30 fps
+/// only up to 480p, which this took before H.264 in 1080p. 33 → 34
+/// replaces it.
+const ONLINE_VIDEO_FORMAT_20: &str = "bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]";
 /// The default until version 19 (H.264 only); 19 → 20 replaces it.
 const ONLINE_VIDEO_FORMAT_19: &str = "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]";
 const ONLINE_VIDEO_FORMAT_COMMENT_19: &str = "\
 # Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
 # in hardware; H.264 up to 1080p plays well, VP9 and AV1 do not.
 ";
-const ONLINE_VIDEO_FORMAT_COMMENT: &str = "\
+const ONLINE_VIDEO_FORMAT_COMMENT_20: &str = "\
 # Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
 # in hardware (YouTube has none), the others in software: VP9 up to 1080p at
 # 30 fps (looks better than YouTube's H.264), else H.264 up to 1080p.
 # AV1 and VP9 at 60 fps are more work.
 ";
+const ONLINE_VIDEO_FORMAT_COMMENT: &str = "\
+# Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
+# in hardware (YouTube has none), the others in software. Of the largest size
+# up to 1080p: VP9 at 30 fps (looks better than YouTube's H.264), else H.264
+# (videos at 60 fps). AV1 and VP9 at 60 fps are more work.
+";
+
+/// `[mpv.profiles] software` as prmpd had it from version 12 to 33: the
+/// decoder dropped pictures too when it was late, which mpv's manual
+/// advises against.
+const SOFTWARE_12: [&str; 2] = ["--vd-lavc-threads=4", "--framedrop=decoder+vo"];
+
+/// 33 → 34 on the text: a `software = …` line of `[mpv.profiles]` that is
+/// prmpd's old value removed.
+fn v34_profiles_text(text: &str) -> String {
+    let t: toml::Table = toml::from_str(text).unwrap_or_default();
+    let software = t.get("mpv").and_then(|m| m.get("profiles")).and_then(|p| p.get("software"));
+    if !software.is_some_and(is_software_12) {
+        return text.to_string();
+    }
+    let mut section = None;
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if let Some(h) = header_name(line) {
+            section = Some(h);
+        }
+        let own = line.trim_start().strip_prefix("software").is_some_and(|r| r.trim_start().starts_with('='));
+        // (A list over several lines stays, and is then the user's own.)
+        if section.as_deref() == Some("mpv.profiles") && own && line.contains(']') {
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+fn is_software_12(v: &toml::Value) -> bool {
+    v.as_array().is_some_and(|a| a.iter().map(|x| x.as_str()).eq(SOFTWARE_12.map(Some)))
+}
 
 /// 19 → 20: `[mpv.profiles] software-hd` until version 19 (the deblocking
 /// skipped for all software-decoded HD, streams too).
@@ -1846,6 +1918,14 @@ pub const MEDIATHEK_COMMENT: &str = "\
 # mediathek = true
 ";
 
+/// 33 → 34: `[online_video] mediathek_srg`, documented (commented out).
+pub const MEDIATHEK_SRG_COMMENT: &str = "\
+# That search also asks Swiss television itself (SRG SSR: Play SRF and its
+# sisters): srf (German), rts (French), rsi (Italian), rtr (Romansh); []: none.
+# The index above has only those of its programmes that play everywhere.
+# mediathek_srg = [\"srf\", \"rts\", \"rsi\", \"rtr\"]
+";
+
 /// 22 → 23: `[cec] volume_target = "tv"` becomes "auto", with its new
 /// comment in place of the old one.
 fn auto_volume_target(text: &str) -> String {
@@ -1998,7 +2078,25 @@ const MPV_PROFILES_COMMENT_12: &str = "\
 # hdr = [\"--tone-mapping=clip\", \"--hdr-compute-peak=no\"]
 ";
 
-/// 10 → 11 (and 11 → 12, 19 → 20): the profiles, documented (commented out) in
+/// The comment on the profiles as versions 20 to 33 wrote it (33 → 34
+/// replaces it as a whole when unchanged).
+const MPV_PROFILES_COMMENT_20: &str = "\
+# Options per kind of video, chosen by prmpd (shown in the log and the app):
+# \"hevc\" (hardware decoding on the Pi 5), \"software\" (other codecs),
+# \"software-hd\" (in addition for HD and larger), \"software-hd-local\" (in
+# addition for HD files and discs: no deblocking; streams keep it, their
+# low bitrates would look blocky), \"hdr\" (HDR on an SDR TV).
+# A list here replaces prmpd's own; [] switches a profile off. The args
+# above apply to every video and win over these.
+# [mpv.profiles]
+# hevc = [\"--deband=no\", \"--scale=bilinear\", \"--cscale=bilinear\", \"--dscale=bilinear\"]
+# software = [\"--vd-lavc-threads=4\", \"--framedrop=decoder+vo\"]
+# software-hd = [\"--vd-lavc-fast\"]
+# software-hd-local = [\"--vd-lavc-skiploopfilter=all\"]
+# hdr = [\"--tone-mapping=clip\", \"--hdr-compute-peak=no\"]
+";
+
+/// 10 → 11 (and 11 → 12, 19 → 20, 33 → 34): the profiles, documented (commented out) in
 /// `[mpv]`, from prmpd's own [`crate::video::picture::PROFILES`].
 pub fn mpv_profiles_comment() -> String {
     let mut s = String::from(
@@ -2591,6 +2689,11 @@ impl Config {
             !self.photos.enabled || !self.photos.path.as_os_str().is_empty(),
             "[photos] enabled = true needs a path"
         );
+        anyhow::ensure!(
+            self.online_video.mediathek_srg.iter().all(|u| crate::srg::UNITS.contains(&u.as_str())),
+            "[online_video] mediathek_srg: a list of {}",
+            crate::srg::UNITS.join(", ")
+        );
         // Not up out of the library, and not where a scan would not find it.
         anyhow::ensure!(
             [self.photos.uploads_in_library(), self.photos.libraries_in_library()]
@@ -2950,7 +3053,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = 20\n[mpv]\nargs = []\n{}\n[online_video]\n{ONLINE_VIDEO_FORMAT_COMMENT}format = \"{ONLINE_VIDEO_FORMAT}\"\n",
+                "version = 20\n[mpv]\nargs = []\n{}\n[online_video]\n{ONLINE_VIDEO_FORMAT_COMMENT_20}format = \"{ONLINE_VIDEO_FORMAT_20}\"\n",
                 mpv_profiles_comment()
             )
         );
@@ -2978,6 +3081,56 @@ mod tests {
         migrate_table_to(&mut t, 19, 20);
         assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
         assert_eq!(migrate_text_to(&new, 19, 20), new);
+    }
+
+    #[test]
+    fn migration_33_to_34_format_by_size_and_no_decoder_drops() {
+        // As versions 20 to 33 wrote it: replaced.
+        let old = format!(
+            "version = 33\n[mpv]\nargs = []\n{MPV_PROFILES_COMMENT_20}\n[online_video]\n{ONLINE_VIDEO_FORMAT_COMMENT_20}format = \"{ONLINE_VIDEO_FORMAT_20}\"\n"
+        );
+        let new = migrate_text_to(&old, 33, 34);
+        assert_eq!(
+            new,
+            format!(
+                "version = 34\n[mpv]\nargs = []\n{}\n[online_video]\n{ONLINE_VIDEO_FORMAT_COMMENT}format = \"{ONLINE_VIDEO_FORMAT}\"\n{MEDIATHEK_SRG_COMMENT}",
+                mpv_profiles_comment()
+            )
+        );
+        assert_eq!(migrate_text_to(&new, 33, 34), new);
+        let cfg = Config::parse(&new).unwrap().0;
+        assert_eq!(cfg.online_video.mediathek_srg, crate::srg::UNITS);
+        let mut t: toml::Table = toml::from_str(&old).unwrap();
+        migrate_table_to(&mut t, 33, 34);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        let example = include_str!("../../../deploy/prmp.toml.example");
+        assert!(example.contains(MEDIATHEK_SRG_COMMENT) && example.contains(ONLINE_VIDEO_FORMAT_COMMENT));
+        // The profile as prmpd had it goes, an own one stays; so does an
+        // own format.
+        for (set, want) in [
+            (
+                "version = 33\n[mpv.profiles]\nsoftware = [\"--vd-lavc-threads=4\", \"--framedrop=decoder+vo\"]\nsoftware-hd = []\n",
+                "version = 34\n[mpv.profiles]\nsoftware-hd = []\n",
+            ),
+            (
+                "version = 33\n[mpv.profiles]\nsoftware = [\"--vd-lavc-threads=4\", \"--vd-lavc-fast\", \"--framedrop=decoder+vo\"]\n",
+                "version = 34\n[mpv.profiles]\nsoftware = [\"--vd-lavc-threads=4\", \"--vd-lavc-fast\", \"--framedrop=decoder+vo\"]\n",
+            ),
+            ("version = 33\nonline_video.format = \"best\"\n", "version = 34\nonline_video.format = \"best\"\n"),
+        ] {
+            assert_eq!(migrate_text_to(set, 33, 34), want);
+            let mut t: toml::Table = toml::from_str(set).unwrap();
+            migrate_table_to(&mut t, 33, 34);
+            assert_eq!(t, toml::from_str::<toml::Table>(want).unwrap());
+        }
+        // Only known units.
+        let units = |u: &str| {
+            Config::parse(&format!("version = 34\n[online_video]\nmediathek_srg = {u}\n"))
+                .and_then(|(c, _)| c.validate().map(|_| c.online_video.mediathek_srg))
+        };
+        assert_eq!(units("[\"srf\"]").unwrap(), ["srf"]);
+        assert!(units("[]").unwrap().is_empty());
+        assert!(units("[\"orf\"]").is_err());
     }
 
     #[test]

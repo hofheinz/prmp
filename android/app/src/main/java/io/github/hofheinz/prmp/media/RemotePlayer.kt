@@ -237,7 +237,8 @@ class RemotePlayer(
                 .setPlaybackState(STATE_READY)
                 .build()
         }
-        val current = s?.current
+        // Music that was stopped is not shown either (see [PlayerStatus.track]).
+        val current = s?.current?.takeIf { s.state != PlayState.STOPPED }
         if (s == null || current == null || api == null) {
             windowIds = emptyList()
             return builder.setPlaybackState(STATE_IDLE).build()

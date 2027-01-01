@@ -399,6 +399,12 @@ data class PlayerStatus(
     /** The parts of the player that are switched on; null: not known yet. */
     val parts: Set<Part>? get() = server?.parts
 
+    /**
+     * The track that plays or is paused. None once the music was stopped,
+     * like a film: the queue keeps its place, [current], to go on from.
+     */
+    val track: Track? get() = current?.track?.takeIf { state != PlayState.STOPPED }
+
     /** What does not play yet, but will: what is being [starting], or the [video] that is still being opened. */
     val begins: Starting? get() = starting ?: video?.takeIf { it.loading }?.let(Starting::of)
 
@@ -1746,6 +1752,8 @@ data class OnlineItem(
     val description: String? = null,
     /** The programme's page (Mediathek programmes); the player has its picture. */
     val page: String? = null,
+    /** The broadcaster does not send it to where the player is (Mediathek programmes just found). */
+    val blocked: Boolean = false,
 ) {
     val isPlaylist: Boolean get() = kind == "playlist"
 }

@@ -3,6 +3,7 @@
 use super::*;
 use crate::guide_images::ImageError;
 use crate::player::tv_ctl::Pick;
+use crate::reach::Verdict;
 use crate::tv::{Channels, ImportMode, ListError};
 use crate::tv_guide_update::StartError;
 
@@ -364,7 +365,7 @@ struct GuideMediathekQ {
 /// A programme's video in the ARD Mediathek (its id from the guide) as an
 /// online video, to play like a Mediathek search result.
 async fn guide_mediathek(State(app): State<AppState>, Query(q): Query<GuideMediathekQ>) -> ApiResult {
-    app.player.online()?;
+    let online = app.player.online()?;
     if !crate::ard_guide::valid_id(&q.id) {
         return Err(ApiError::bad("not a Mediathek programme"));
     }
@@ -377,6 +378,13 @@ async fn guide_mediathek(State(app): State<AppState>, Query(q): Query<GuideMedia
         })
     })
     .await?;
+    // The app starts it at once: better no start than a failing one.
+    if let Some(m) = online.mediathek.clone() {
+        let url = item.url.clone();
+        if blocking(move || Ok(m.reach(&url))).await? == Some(Verdict::NotHere) {
+            return Err(crate::online::OnlineError::NotHere.into());
+        }
+    }
     Ok(Json(json!(item)))
 }
 

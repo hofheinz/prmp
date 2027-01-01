@@ -78,12 +78,13 @@ pub struct Answer {
     pub mime: Option<String>,
     /// Where a redirect leads.
     pub location: Option<String>,
+    pub headers: ureq::http::HeaderMap,
     pub body: Vec<u8>,
 }
 
 impl Answer {
     /// The body of a success.
-    fn good(self, url: &str) -> Result<Vec<u8>, NetError> {
+    pub fn good(self, url: &str) -> Result<Vec<u8>, NetError> {
         match self.status {
             200..300 => Ok(self.body),
             404 => Err(NetError::NotFound),
@@ -136,7 +137,8 @@ impl Net {
     pub fn ask(&self, url: &str, ask: &Ask) -> Result<Answer, NetError> {
         let failed = |e: String| NetError::Failed(format!("{}: {e}", short_url(url)));
         let resp = self.send(url, ask)?;
-        let header = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let headers = resp.headers().clone();
+        let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
         let mime = header("content-type").map(|m| m.split(';').next().unwrap_or("").trim().to_ascii_lowercase());
         let (status, location) = (resp.status().as_u16(), header("location"));
         let mut body = Vec::new();
@@ -144,7 +146,18 @@ impl Net {
         if body.len() as u64 > ask.max {
             return Err(failed(format!("larger than {} kB", ask.max / 1000)));
         }
-        Ok(Answer { status, mime, location, body })
+        Ok(Answer { status, mime, location, headers, body })
+    }
+
+    /// The status `url` is answered with when its first byte is asked for;
+    /// nothing of the answer is read.
+    pub fn first_byte(&self, url: &str, timeout: Duration) -> Result<u16, NetError> {
+        if !self.enabled {
+            return Err(NetError::Disabled);
+        }
+        let r = self.agent.get(url).header("Range", "bytes=0-0").config().timeout_global(Some(timeout)).build();
+        let r = r.call().map_err(|e| NetError::Failed(format!("{}: {e}", short_url(url))))?;
+        Ok(r.status().as_u16())
     }
 
     fn send(&self, url: &str, ask: &Ask) -> Result<ureq::http::Response<ureq::Body>, NetError> {

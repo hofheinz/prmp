@@ -423,6 +423,10 @@ pub struct State {
     /// ([`Mpv::stood_still`]).
     #[serde(skip)]
     pub stood: Duration,
+    /// Stops to wait for data so far, their time, and since when it waits
+    /// now ([`super::smooth`]).
+    #[serde(skip)]
+    pub waits_for_data: (u32, Duration, Option<Instant>),
     /// Messages of a decoder that has joined a broadcast between two
     /// complete pictures ([`joins_late`]).
     #[serde(skip)]
@@ -544,6 +548,12 @@ impl State {
     /// just before, or could not: another try gets new ones.
     pub fn refused(&self) -> bool {
         !self.started && self.messages.iter().any(|m| m.contains("HTTP error 403") || m.contains("HTTP error 5"))
+    }
+
+    /// The server did not let it have the video.
+    pub fn forbidden(&self) -> bool {
+        let no = |m: &String| m.contains("HTTP error 403") || m.contains("HTTP error 451");
+        !self.started && self.messages.iter().any(no)
     }
 
     /// How a run that nobody here stopped came to its end, for the log.
@@ -745,6 +755,7 @@ const OBSERVED: &[&str] = &[
     "frame-drop-count",
     "decoder-frame-drop-count",
     "vo-delayed-frame-count",
+    "paused-for-cache",
 ];
 
 /// What mpv holds of a live channel ahead of the picture.
@@ -861,6 +872,17 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
             *slot = new;
             let new = new.unwrap_or(0);
             return (old == 0) != (new == 0) || old / DROPS_PER_EVENT != new / DROPS_PER_EVENT;
+        }
+        "paused-for-cache" => {
+            let w = &mut st.waits_for_data;
+            if data.as_bool().unwrap_or(false) {
+                if w.2.is_none() {
+                    *w = (w.0 + 1, w.1, Some(Instant::now()));
+                }
+            } else if let Some(t) = w.2.take() {
+                w.1 += t.elapsed();
+            }
+            return false;
         }
         "core-idle" => {
             let idle = data.as_bool().unwrap_or(false);
@@ -1302,6 +1324,7 @@ impl Mpv {
         if spec.window {
             tokio::spawn(mpv.clone().report_decoder());
             tokio::spawn(mpv.clone().report_sound());
+            tokio::spawn(mpv.clone().report_choppy());
             if spec.black_bars {
                 tokio::spawn(mpv.clone().remove_black_bars(false));
             }
@@ -1443,6 +1466,37 @@ impl Mpv {
             None => String::new(),
         };
         tracing::info!("video: {line}{how}");
+    }
+
+    /// Log when it did not play smoothly, and what the player was busy with
+    /// then ([`super::smooth`]).
+    async fn report_choppy(self: Arc<Self>) {
+        use super::smooth::{Counts, EVERY, Machine, Smooth};
+        let mut smooth = Smooth::default();
+        let tell = |c: super::smooth::Choppy| tracing::info!("video: {c}");
+        let mut exited = self.exited.clone();
+        loop {
+            let ended = tokio::time::timeout(EVERY, exited.wait_for(|e| *e)).await.is_ok();
+            if ended {
+                smooth.end().into_iter().for_each(tell);
+                return;
+            }
+            let st = self.state();
+            let (waits, waited, now) = st.waits_for_data;
+            let counts = Counts {
+                dropped: st.decoder.dropped.unwrap_or(0),
+                decoder: st.decoder.decoder_dropped.unwrap_or(0),
+                waits,
+                waited: waited + now.map_or(Duration::ZERO, |t| t.elapsed()),
+            };
+            smooth.look(counts, st.restarts, !st.mpv_paused, st.position_ms.unwrap_or(0)).into_iter().for_each(tell);
+            let Some(c) = smooth.now() else { continue };
+            let held = self.command(json!(["get_property", "demuxer-cache-duration"])).await.ok();
+            c.saw(held.and_then(|v| v.as_f64()));
+            if c.machine.is_none() {
+                c.machine = tokio::task::spawn_blocking(Machine::look).await.ok();
+            }
+        }
     }
 
     /// Log once where the sound goes.
@@ -2548,6 +2602,11 @@ mod tests {
         // Not paused but standing still (seeking, waiting for data): the
         // position does not run on.
         apply(&mut st, "pause", &json!(false));
+        // Waiting for data is counted, with its time.
+        for (v, n) in [(true, 1), (true, 1), (false, 1), (false, 1), (true, 2)] {
+            assert!(!apply(&mut st, "paused-for-cache", &json!(v)));
+            assert_eq!((st.waits_for_data.0, st.waits_for_data.2.is_some()), (n, v));
+        }
         assert!(apply(&mut st, "core-idle", &json!(true)));
         let held = st.position_now().unwrap();
         std::thread::sleep(Duration::from_millis(30));
@@ -3164,7 +3223,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(mpv.picture().unwrap().profiles, ["software"]);
-        assert_eq!(get(&mpv, "framedrop").await, json!("decoder+vo"));
+        assert_eq!(get(&mpv, "framedrop").await, json!("vo"));
         assert_eq!(get(&mpv, "vd-lavc-threads").await, json!(4));
         mpv.seek_shown(&[json!(10.0), json!("absolute")]).await.expect("seek with OSD");
         until(&mpv, "seek", |s| s.position_ms.is_some_and(|p| p >= 9_900)).await;
@@ -3483,11 +3542,11 @@ mod tests {
         };
         assert_eq!(st.messages[2], "EDL: Could not open source file 'https://r1.example.org/videoplayback?…'.");
         assert_eq!(st.not_played(), "no audio or video data played: https: HTTP error 403 Forbidden");
-        assert!(st.refused());
+        assert!(st.refused() && st.forbidden());
         st.started = true;
-        assert!(!st.refused());
+        assert!(!st.refused() && !st.forbidden());
         let gone = State { messages: vec!["[ffmpeg] https: HTTP error 404 Not Found".into()], ..Default::default() };
-        assert!(!gone.refused());
+        assert!(!gone.refused() && !gone.forbidden());
         // Short ones stay, and so do those of a box (what it tunes to).
         for l in ["Failed to open http://a/b?c=1.", "", &format!("rtsp://192.0.2.2/?freq=1&{query}")] {
             assert_eq!(short_addresses(l), l);

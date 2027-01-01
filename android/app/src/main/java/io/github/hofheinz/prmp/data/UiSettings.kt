@@ -355,6 +355,9 @@ data class UiPrefs(
     val tvView: TvView = TvView.CHANNELS,
     /** The illustrated TV guide with narrow columns: more channels at once. */
     val guideNarrow: Boolean = false,
+
+    /** The Mediathek search leaves out what the broadcasters do not send to where the player is. */
+    val onlyAvailable: Boolean = true,
     /** The Photos tab has explained once where the photos come from. */
     val photosExplained: Boolean = false,
     /** Albums of people's libraries ask whose this device is, until one was answered. */
@@ -503,6 +506,7 @@ class UiSettings(context: Context) {
             videoLayout = enumOf("video_layout", d.videoLayout),
             tvView = enumOf("tv_view", d.tvView),
             guideNarrow = prefs.getBoolean("guide_narrow", d.guideNarrow),
+            onlyAvailable = prefs.getBoolean("only_available", d.onlyAvailable),
             photosExplained = prefs.getBoolean("photos_explained", d.photosExplained),
             askWhose = prefs.getBoolean("ask_whose", d.askWhose),
             tutorial = prefs.getString("tutorial", null),
@@ -554,6 +558,7 @@ class UiSettings(context: Context) {
             putString("video_layout", p.videoLayout.name)
             putString("tv_view", p.tvView.name)
             putBoolean("guide_narrow", p.guideNarrow)
+            putBoolean("only_available", p.onlyAvailable)
             putBoolean("photos_explained", p.photosExplained)
             putBoolean("ask_whose", p.askWhose)
             putString("tutorial", p.tutorial)

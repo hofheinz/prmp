@@ -92,6 +92,17 @@ class OnlineTest {
     }
 
     @Test
+    fun decodesWhatIsNotAvailableHere() {
+        val s = ApiJson.decodeFromString(
+            OnlineSearch.serializer(),
+            """{"query":"berge","kind":"video","source":"mediathek","results":[
+                {"url":"https://www.srf.ch/play/tv/-/video/-?urn=urn:srf:video:a","title":"Berge","channel":"SRF 1","blocked":true},
+                {"url":"https://cdn.example.org/b.mp4","title":"Täler","channel":"ARD"}]}""",
+        )
+        assertEquals(listOf(true, false), s.results.map { it.blocked })
+    }
+
+    @Test
     fun sourceHosts() {
         assertEquals("youtube.com", sourceHost("https://www.youtube.com/playlist?list=PLa"))
         assertEquals("youtube.com", sourceHost("https://m.youtube.com/playlist?list=PLa"))

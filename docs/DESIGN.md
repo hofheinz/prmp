@@ -201,7 +201,7 @@ also say why.
 | Music | `scan.rs`, `watch.rs`, `playlists.rs`, `lyrics.rs`, `artist_images.rs` |
 | Videos | `video/` (`mod.rs` has an overview) |
 | Live TV | `tv.rs` (channels), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `ard_guide.rs`, `dvb_guide.rs`, `guide_images.rs`, `guide_kind.rs`; `screen_guide.rs`, `player_guide.rs` (the list guide), `guide_page/`, `player_guide_page.rs` (the illustrated one), `guide_common.rs`; `recordings.rs`; `teletext.rs`, `player_teletext.rs` |
-| Radio, online videos, web | `radio.rs`, `online.rs`, `mediathek.rs`, `web.rs` |
+| Radio, online videos, web | `radio.rs`, `online.rs`, `mediathek.rs`, `srg.rs`, `reach.rs`, `web.rs` |
 | Information pages | `info.rs`, `player_info.rs` |
 | Photos | `photos.rs` (what is prmpd's own of them; the rest is in the crate `prmp-serve`), `player_photos.rs` |
 | Lights | `lights.rs`, `lights/routines.rs` |
@@ -736,8 +736,9 @@ picture (`video/picture.rs`), then hands over display and sound. The options:
 - **Decoding.** The Raspberry Pi 5 decodes only HEVC in hardware, and only with
   the package prmp-mpv-rpi, which `[mpv] program = "auto"` prefers. All else is
   the CPU's work. Option profiles go by the kind of video: cheap scaling for
-  HEVC, more threads and late frames dropped for the rest, no deblocking for HD
-  from files and discs. Streams keep the deblocking, as low bit rates look
+  HEVC, more threads for the rest, no deblocking for HD from files and discs.
+  Late pictures are dropped only after decoding: a decoder that leaves them out
+  turns a short delay into seconds of choppy picture (HISTORY 1.8.0). Streams keep the deblocking, as low bit rates look
   blocky without it. `[mpv] args` wins over a profile.
 - **HDR** is converted to SDR, unless `[mpv] hdr_mode` is `"passthrough"`. Then
   the decoded frames go to a display plane untouched, the GPU draws only the
@@ -1131,10 +1132,17 @@ connect to all kinds of sites. Setting up: `deploy/INSTALL.md`, "Online videos".
   The same video chosen again is ignored. Next and previous during a look-up are
   added up, and only the video they lead to is asked for: each question to the
   site counts towards its limit.
-- **Format.** YouTube has no HEVC, so the Pi decodes in software. The default is
-  VP9 up to 1080p at 30 fps, else H.264 up to 1080p: YouTube's H.264 looks
-  clearly worse, while VP9 at 60 fps and AV1 are too much work (HISTORY 0.8.12).
+- **Format.** YouTube has no HEVC, so the Pi decodes in software. At each size,
+  1080p first, the default takes VP9 at 30 fps, else H.264: YouTube's H.264
+  looks clearly worse, while VP9 at 60 fps and AV1 are too much work (HISTORY
+  0.8.12, 1.8.0).
   If a video has none of these, prmpd takes the best up to 1080p.
+- **In pieces.** YouTube slows a connection down that asks for a whole video at
+  once. yt-dlp names the size of the pieces to ask for (10 MiB), mpv's hook
+  passes it on, and FFmpeg does so from version 8.1 on. prmp-mpv-rpi has FFmpeg
+  7.1, for the Pi's decoder, and carries a patch for it (HISTORY 1.8.0). When
+  the data run out all the same, mpv collects 4 s before it goes on, rather than
+  stop again at once.
 - **Live streams.** yt-dlp's answer says whether a video is live, not the list
   it came from. prmpd plays one HLS format with picture and sound together, as
   mpv gives up when one stream of a pair does not open. Pausing works as with
@@ -1162,6 +1170,18 @@ connect to all kinds of sites. Setting up: `deploy/INSTALL.md`, "Online videos".
   description, sign language or clear speech only if asked for. What it finds
   are plain media files, which play without yt-dlp, as does any address that
   ends in `.mp4`, `.m3u8` or the like.
+- **Swiss television** (`srg.rs`) is asked beside that index, which has only the
+  programmes of SRG that play everywhere: its own public interface, for Play SRF,
+  RTS, RSI and RTR (`[online_video] mediathek_srg`). yt-dlp plays them from the
+  programme's page. A programme that both have is shown once, and the parts of a
+  broadcast only if the whole is not found as well.
+- **What plays where the player is** (`reach.rs`). Broadcasters send many
+  programmes only to their own country, and no index says so reliably. So the
+  player asks each video's server for its first byte, twelve at a time, and marks
+  what is refused (`blocked`); SRG's interface says it itself. The app leaves these
+  out unless told otherwise. What is gone is not listed at all. Answers count for three hours. A server that does not answer in time
+  says nothing, and the programme stays unmarked. prmpd only finds out what its
+  place allows; it does nothing to get around it.
 - **Pictures** are not in that index. The player fetches them from the
   programme's page, for the ARD from its interface, only over https and from
   public host names, and keeps them in memory only (HISTORY 0.8.25).
@@ -2042,7 +2062,7 @@ no tab and no settings for it.
 | Films and series | `[video]`, `[mpv]`, `[display]` | `video/`, `player_video.rs` | `videos` | §8.4, §8.5 | `videos`, `videos-series` | Films and series, Video performance |
 | Live TV, guide, recordings, teletext | `[live_tv]`, `[recordings]`, `[downloads]` | `tv*.rs`, `*guide*.rs`, `guide_page/`, `recordings.rs`, `teletext.rs`; `prmp-dvb`, `prmp-teletext` | `tv` | §8.6–§8.10 | `tv`, `recordings`, `teletext` | Live TV |
 | Internet radio | `[radio]` | `radio.rs`, `player_radio.rs` | `radio` | §8.11 | `radio` | Internet radio |
-| Online videos | `[online_video]` | `online.rs`, `mediathek.rs`, `player_online.rs` | `online` | §8.12 | `online` | Online videos |
+| Online videos | `[online_video]` | `online.rs`, `mediathek.rs`, `srg.rs`, `reach.rs`, `player_online.rs` | `online` | §8.12 | `online` | Online videos |
 | Web pages | `[web]` | `web.rs`, `player_web.rs` | `web` | §8.13 | `web` | Web pages on the TV |
 | Information pages | `[info_pages]`, `[downloads]` | `info.rs`, `player_info.rs`; `prmp-info` | `pages` | §8.14 | `info-pages` | Information pages |
 | Photos | `[photos]` | `photos.rs`, `player_photos.rs`; `prmp-photos`, `prmp-serve`; `prmp-photosd` | `photos`; `desktop/` | §8.21–§8.24 | `photos`, `photo-libraries` | Photos; DESKTOP.md |

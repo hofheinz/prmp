@@ -8,15 +8,17 @@ Im Reiter Online-Videos spielt der Player Videos von YouTube und vielen anderen 
 Tippe im Reiter **Suche** in das Suchfeld und drücke die Suchtaste der Tastatur. Die Ergebnisse zeigen Vorschaubild, Titel, Kanal und Länge. Tippe auf ein Video, um es abzuspielen. Über das Menü (⋮) neben einem Video oder durch langes Drücken fügst du es zu einer Playlist oder zu den Favoriten hinzu.
 
 ## Mediatheken
-Unter dem Suchfeld durchsucht **Mediatheken** die Sendungen der öffentlich-rechtlichen Sender: ARD mit den dritten Programmen, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF und weitere. Der Player fragt dazu den Index von MediathekViewWeb (mediathekviewweb.de), der auflistet, was die Sender anbieten, die neuesten Sendungen zuerst. Die Sendungen laufen dann direkt von den Sendern, oft in 1080p. Die Ergebnisse zeigen den Sender, die Sendereihe (etwa Tatort), den Tag der Ausstrahlung und die Länge. **Über diese Sendung** im Menü einer Sendung zeigt ihre Beschreibung.
+Unter dem Suchfeld durchsucht **Mediatheken** die Sendungen der öffentlich-rechtlichen Sender: ARD mit den dritten Programmen, ZDF, arte, 3sat, KiKA, phoenix, ORF, das Schweizer Fernsehen (Play SRF, RTS, RSI, RTR) und weitere. Der Player fragt dazu den Index von MediathekViewWeb (mediathekviewweb.de), der auflistet, was die Sender anbieten, und das Schweizer Fernsehen selbst. Die neuesten Sendungen stehen oben. Die Sendungen laufen dann direkt von den Sendern, oft in 1080p. Die Ergebnisse zeigen den Sender, die Sendereihe (etwa Tatort), den Tag der Ausstrahlung und die Länge. **Über diese Sendung** im Menü einer Sendung zeigt ihre Beschreibung.
 
 Wörter werden in Titeln und Themen gesucht. Einige Zeichen grenzen die Suche ein:
-- **!ard**, **!zdf**, **!arte**: nur ein Sender.
+- **!ard**, **!zdf**, **!arte**, **!srf**: nur ein Sender.
 - **#tatort**: das Thema (die Sendereihe).
 - **+wort**: der Titel; ***wort**: die Beschreibung.
 - **>60**: länger als 60 Minuten; **<30**: kürzer als 30.
 
-So zeigt **#tatort !ard >80** die neuesten Tatort-Folgen der ARD. Fassungen mit Audiodeskription oder Gebärdensprache bleiben weg, außer du suchst nach ihnen (**audiodeskription**, **gebärdensprache**). Manche Sendungen sind nur in Deutschland (oder Österreich, der Schweiz) abrufbar. Die Suche lässt sich auf dem Player ausschalten (**[online_video] mediathek = false**).
+So zeigt **#tatort !ard >80** die neuesten Tatort-Folgen der ARD. Fassungen mit Audiodeskription oder Gebärdensprache bleiben weg, außer du suchst nach ihnen (**audiodeskription**, **gebärdensprache**). Die Suche lässt sich auf dem Player ausschalten (**[online_video] mediathek = false**).
+
+Viele Sendungen gibt es nur im Land des Senders. Dabei zählt, wo der Player steht, nicht dieses Gerät. Der Player findet das für jedes Ergebnis heraus. Was er dort nicht abspielen kann, wird ausgeblendet; die Zahl dieser Sendungen steht über den Ergebnissen. Schalte **Nur Verfügbares** aus, um auch sie zu sehen; dann steht bei ihnen **Am Standort des Players nicht verfügbar**. Die App merkt sich deine Wahl.
 
 ## YouTube-Playlists
 Wechsle unter dem Suchfeld von **Videos** zu **Playlists**, um nach Playlists zu suchen, die Kanäle auf YouTube veröffentlichen. Die Playlists eines Kanals findest du, wenn du seinen Namen in die Suche eingibst. Tippe auf eine Playlist, um alle ihre Videos abzuspielen.

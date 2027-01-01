@@ -50,7 +50,7 @@ import io.github.hofheinz.prmp.ui.videos.startingText
 import io.github.hofheinz.prmp.ui.web.webStateText
 
 /** Whether there is anything for [MiniPlayer] and [TopPlayer] to show. */
-val PlayerStatus.hasCurrent: Boolean get() = begun != null || video != null || radio != null || web != null || current?.track != null
+val PlayerStatus.hasCurrent: Boolean get() = begun != null || video != null || radio != null || web != null || track != null
 
 /** What is being started, if it has a name to show. */
 private val PlayerStatus.begun: Starting? get() = begins?.takeIf { it.name.isNotEmpty() }
@@ -73,7 +73,7 @@ private class Overview(
     val picture: @Composable (Dp) -> Unit,
 )
 
-/** What is being started, a video, the radio, a web page or the current track, in that order; null without any of them. */
+/** What is being started, a video, the radio, a web page or the music, in that order; null without any of them. */
 @Composable
 private fun overview(snap: StatusSnapshot?): Overview? {
     val s = snap?.status ?: return null
@@ -127,7 +127,7 @@ private fun overview(snap: StatusSnapshot?): Overview? {
             picture = { h -> Icon(Icons.Filled.Language, null, Modifier.size(h).padding(4.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         )
     }
-    val track = s.current?.track ?: return null
+    val track = s.track ?: return null
     return Overview(
         title = track.title,
         line = track.artist,

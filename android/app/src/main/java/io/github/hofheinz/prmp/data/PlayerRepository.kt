@@ -75,6 +75,7 @@ private val ERRORS = mapOf(
     "online_timeout" to R.string.error_online_timeout,
     "bot_check" to R.string.error_bot_check,
     "cookies_expired" to R.string.error_cookies_expired,
+    "not_here" to R.string.error_not_here,
     "disk_full" to R.string.error_disk_full,
     "unreadable" to R.string.error_photo_unreadable,
     "library_album" to R.string.error_library_album,

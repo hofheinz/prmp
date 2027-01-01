@@ -8,11 +8,11 @@
 //!
 //! mpv option profiles are chosen by simple rules from the kind of video:
 //! `hevc` (decoded in hardware on the Pi 5: cheap scaling, no debanding),
-//! `software` (any other codec: more decoder threads, frames dropped
-//! rather than late), `software-hd` (in addition for software-decoded HD
-//! and larger: faster decoding), `software-hd-local` (in addition for such
-//! files and discs: no deblocking, which their high bitrates need little;
-//! streams keep it, as SD does, they would look blocky without it),
+//! `software` (any other codec: more decoder threads), `software-hd` (in
+//! addition for software-decoded HD and larger: faster decoding),
+//! `software-hd-local` (in addition for such files and discs: no
+//! deblocking, which their high bitrates need little; streams keep it, as
+//! SD does, they would look blocky without it),
 //! `hdr` (HDR on an SDR output: cheap tone mapping). `[mpv.profiles]` replaces their options; `[mpv] args`
 //! apply to every video and win over the profiles.
 
@@ -219,7 +219,7 @@ pub fn valid_setting(s: &str) -> bool {
 /// The profiles and their options.
 pub const PROFILES: &[(&str, &[&str])] = &[
     ("hevc", &["--deband=no", "--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear"]),
-    ("software", &["--vd-lavc-threads=4", "--framedrop=decoder+vo"]),
+    ("software", &["--vd-lavc-threads=4"]),
     ("software-hd", &["--vd-lavc-fast"]),
     ("software-hd-local", &["--vd-lavc-skiploopfilter=all"]),
     ("hdr", &["--tone-mapping=clip", "--hdr-compute-peak=no"]),

@@ -16,7 +16,7 @@
 # (no music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 33
+version = 34
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -79,10 +79,10 @@ enabled = false
 # The yt-dlp program (a name is looked up in PATH).
 yt_dlp = "yt-dlp"
 # Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
-# in hardware (YouTube has none), the others in software: VP9 up to 1080p at
-# 30 fps (looks better than YouTube's H.264), else H.264 up to 1080p.
-# AV1 and VP9 at 60 fps are more work.
-format = "bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]"
+# in hardware (YouTube has none), the others in software. Of the largest size
+# up to 1080p: VP9 at 30 fps (looks better than YouTube's H.264), else H.264
+# (videos at 60 fps). AV1 and VP9 at 60 fps are more work.
+format = "(bestvideo[height>720][height<=1080][fps<=30][vcodec~='^vp0?9']/bestvideo[height>720][height<=1080][vcodec^=avc1]/bestvideo[height>480][height<=1080][fps<=30][vcodec~='^vp0?9']/bestvideo[height>480][height<=1080][vcodec^=avc1]/bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9'])+bestaudio/best[height<=1080]"
 # TCP ports mpv and yt-dlp may connect to (the sandbox blocks all others).
 tcp_ports = [443, 80]
 # Results of a search.
@@ -97,6 +97,10 @@ search_results = 20
 # ORF, SRF and more) through MediathekViewWeb's index
 # (mediathekviewweb.de); the programmes then play from the broadcasters.
 # mediathek = true
+# That search also asks Swiss television itself (SRG SSR: Play SRF and its
+# sisters): srf (German), rts (French), rsi (Italian), rtr (Romansh); []: none.
+# The index above has only those of its programmes that play everywhere.
+# mediathek_srg = ["srf", "rts", "rsi", "rtr"]
 
 [audio]
 # Music playback (prmpd's own audio engine); mpv uses the same device.
@@ -166,7 +170,7 @@ subtitle_languages = ""
 # above apply to every video and win over these.
 # [mpv.profiles]
 # hevc = ["--deband=no", "--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear"]
-# software = ["--vd-lavc-threads=4", "--framedrop=decoder+vo"]
+# software = ["--vd-lavc-threads=4"]
 # software-hd = ["--vd-lavc-fast"]
 # software-hd-local = ["--vd-lavc-skiploopfilter=all"]
 # hdr = ["--tone-mapping=clip", "--hdr-compute-peak=no"]

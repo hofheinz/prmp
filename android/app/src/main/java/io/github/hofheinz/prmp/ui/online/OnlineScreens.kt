@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -28,8 +30,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -45,6 +50,7 @@ import io.github.hofheinz.prmp.data.Lookup
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.ChoiceChip
 import io.github.hofheinz.prmp.ui.components.ChoiceChips
 import io.github.hofheinz.prmp.ui.components.ClearHistory
 import io.github.hofheinz.prmp.ui.components.ContentColumn
@@ -220,7 +226,35 @@ private fun SearchTab(vm: OnlineViewModel, list: @Composable (List<OnlineItem>, 
             if (kind != OnlineKind.MEDIATHEKEN) Text(stringResource(R.string.online_error_hint), style = MaterialTheme.typography.bodySmall)
         }
         result == null -> EmptyText(stringResource(kind.intro))
-        else -> list(result, stringResource(R.string.online_search_list, found.query?.text.orEmpty()))
+        else -> {
+            // What does not play where the player is is left out, unless the user wants to see it.
+            val settings = LocalContext.current.app.settings
+            val prefs by settings.state.collectAsStateWithLifecycle()
+            val (elsewhere, here) = remember(result) { result.partition { it.blocked } }
+            if (elsewhere.isNotEmpty()) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ChoiceChip(stringResource(R.string.online_only_available), prefs.onlyAvailable) {
+                        settings.update { it.copy(onlyAvailable = !it.onlyAvailable) }
+                    }
+                    if (prefs.onlyAvailable) {
+                        Text(
+                            stringResource(R.string.online_left_out, elsewhere.size),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (prefs.onlyAvailable && here.isEmpty() && elsewhere.isNotEmpty()) {
+                EmptyText(pluralStringResource(R.plurals.online_all_elsewhere, elsewhere.size, elsewhere.size))
+            } else {
+                list(if (prefs.onlyAvailable) here else result, stringResource(R.string.online_search_list, found.query?.text.orEmpty()))
+            }
+        }
     }
 }
 

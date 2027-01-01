@@ -28,7 +28,7 @@ impl From<OnlineError> for ApiError {
         let status = match e {
             E::Spawn(_) => StatusCode::SERVICE_UNAVAILABLE,
             E::Timeout => StatusCode::GATEWAY_TIMEOUT,
-            E::BotCheck | E::CookiesExpired | E::Failed(_) => StatusCode::BAD_GATEWAY,
+            E::BotCheck | E::CookiesExpired | E::NotHere | E::Failed(_) => StatusCode::BAD_GATEWAY,
             E::Bad(m) => return Self::bad(m),
         };
         Self::new(status, e.code(), e.to_string())
@@ -79,7 +79,7 @@ fn mediathek(o: &Online) -> Result<Arc<Mediathek>, Off> {
 }
 
 /// Search videos or playlists (YouTube, through yt-dlp), or the
-/// Mediatheken (`source=mediathek`, through MediathekViewWeb).
+/// Mediatheken (`source=mediathek`, see `mediathek.rs`).
 async fn search(State(app): State<AppState>, Query(q): Query<SearchQ>) -> ApiResult {
     let o = app.player.online()?;
     let n = q.limit.unwrap_or(o.cfg.search_results).clamp(1, 50);

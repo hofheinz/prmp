@@ -616,9 +616,17 @@ regional channels, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF and more):
 prmpd asks the public index of MediathekViewWeb (`mediathekviewweb.de`)
 and plays the programmes in mpv straight from the broadcasters (no
 yt-dlp needed for them). Their pictures come from the programmes' pages,
-fetched by prmpd for the app. `[online_video] mediathek = false` switches
-this search off. The Mediatheken also open as pages in the Web tab (see
+fetched by prmpd for the app. That index has little of Swiss television, so
+prmpd also asks SRG's own interface (`il.srgssr.ch`) for the programmes of Play
+SRF, Play RTS, Play RSI and RTR, which yt-dlp plays.
+`[online_video] mediathek_srg` names the ones to search (`["srf"]` for the
+German ones only, `[]` for none). `[online_video] mediathek = false` switches
+the whole search off. The Mediatheken also open as pages in the Web tab (see
 below), but this search is quicker.
+
+Many programmes are sent only to the broadcaster's own country. prmpd tries
+each one found for a moment; the app leaves out those that do not play where the
+player is, or shows them marked.
 
 Sites change often, and an older yt-dlp then stops working for them:
 searches or videos fail with an `ERROR:` from yt-dlp. Keep yt-dlp updated
@@ -636,10 +644,10 @@ tries once more; if it fails for every video, update yt-dlp.
 
 `[online_video] format` chooses the stream. The Pi 5 decodes only HEVC
 in hardware, and YouTube offers none, so online videos are decoded in
-software. The default takes VP9 up to 1080p at 30 frames per second,
-which looks clearly better than YouTube's H.264, and H.264 up to 1080p
-otherwise (60 fps videos: VP9 at 60 fps and AV1 are more work). If a video has
-nothing that matches `format`, prmpd takes what there is up to 1080p. To
+software. The default takes the best size up to 1080p: in VP9 at up to
+30 frames per second, which looks clearly better than YouTube's H.264, and
+in H.264 otherwise (60 fps videos: VP9 at 60 fps and AV1 are more work). If a
+video has nothing that matches `format`, prmpd takes what there is up to 1080p. To
 check what a video offers, run `yt-dlp -F URL`.
 
 For a live stream, prmpd plays the format with picture and sound in one
@@ -691,8 +699,25 @@ When the sign-in in the file no longer counts, the app says that the cookie
 file has probably expired, and prmpd's log `the sign-in in the cookie file
 has expired`. Export it again then.
 
-If a video stutters (dropped frames in the app's Now playing), use
-`height<=720` instead of `height<=1080`. With the sandbox on, mpv and
+If a video is choppy for some seconds now and then, prmpd's log says what it
+saw then:
+
+- `video: not smooth for about 15 s from 0:07:10: waited for data 3 times,
+  6.2 s in all`: the site, or the internet connection, sent the video more
+  slowly than it plays. YouTube slows down players that ask for a whole video at
+  once; prmp-mpv-rpi asks for it in pieces since 1.8.0, and Alpine's mpv does so
+  by itself.
+- `… 180 pictures dropped (0 of them by the decoder); 31 s of it held in
+  advance at the least; processor: 1500 of 2400 MHz, 84 °C, busiest: mpv 320 %`:
+  the processor did not keep up. See whether another program is busy, or whether
+  the Pi is hot or its power supply too weak. Otherwise use `height<=720`
+  instead of `height<=1080` (three times) in `format`.
+
+Options of your own for the profiles `software` and `software-hd`, or
+`--framedrop=decoder+vo` in `[mpv] args`, can be the cause, too: see
+[Display mode and profiles](#display-mode-and-profiles).
+
+With the sandbox on, mpv and
 yt-dlp can connect only to the ports in `[online_video] tcp_ports` (443
 and 80).
 
@@ -1323,8 +1348,8 @@ does the app's Now playing:
 
 - `hevc` (decoded in hardware): `--deband=no --scale=bilinear
   --cscale=bilinear --dscale=bilinear`;
-- `software` (every other codec: H.264, MPEG-2, VC-1):
-  `--vd-lavc-threads=4 --framedrop=decoder+vo`;
+- `software` (every other codec: H.264, VP9, MPEG-2, VC-1):
+  `--vd-lavc-threads=4`;
 - `software-hd` (software decoding above 720 lines): `--vd-lavc-fast`;
 - `software-hd-local` (in addition for such files and discs, not for
   streams): `--vd-lavc-skiploopfilter=all`, which skips H.264's
@@ -1336,7 +1361,11 @@ does the app's Now playing:
   `[mpv] args` ask for an HDR output (`--target-trc=pq`).
 
 `[mpv.profiles]` replaces a profile's options (`software = []` switches
-it off); see `prmp.toml.example`. `[mpv] args` apply to every video and
+it off); see `prmp.toml.example`. A profile set there stays as it is when a new
+version has better defaults, so leave out what you did not change on purpose.
+Do not use `--framedrop=decoder+vo`: the decoder then leaves out pictures when
+it is late, and mpv's manual warns that this can make playback unwatchably
+choppy. `[mpv] args` apply to every video and
 win over the profiles, so options like `--deinterlace=auto` belong
 there. HDR, and the codec of streams, is known only once mpv decodes.
 Such a profile is then set while the video plays; options that only act
@@ -1511,6 +1540,9 @@ service.
   may stutter`). The app's Now playing shows the same, with the dropped
   frames. See
   [Video performance on the Raspberry Pi 5](#video-performance-on-the-raspberry-pi-5).
+- *A video is choppy for some seconds, then fine again*: the log says what
+  prmpd saw then (`video: not smooth for about …`), for any kind of video.
+  What the lines mean is under [Online videos](#online-videos).
 - *A film plays without sound* (often DTS): surround formats in
   `[mpv] audio_passthrough` go to the TV or soundbar undecoded, and a
   device without that decoder stays silent. prmpd passes through only

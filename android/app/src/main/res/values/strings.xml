@@ -122,6 +122,7 @@
     <!-- Now playing -->
     <string name="now_nothing">Nothing is playing.\nPick music, a film or a TV channel.</string>
     <string name="now_not_connected">Not connected to the player.\nThe Music, Films and other tabs appear once the player can be reached.</string>
+    <string name="now_play_queue">Play the queue</string>
     <string name="now_connecting">Connecting to the player…</string>
     <string name="takeover_title">TV is in use</string>
     <string name="takeover_text">The TV is showing another input. Switch it to the player and start playing?</string>
@@ -1228,7 +1229,14 @@
     <string name="online_search_playlists_intro">Search for playlists that channels publish on YouTube. Tap one to play it, or keep it with “Save as playlist” in its menu.</string>
     <string name="online_search_mediathek">Mediatheken</string>
     <string name="online_search_mediathek_hint">Search the Mediatheken, e.g. tatort !ard</string>
-    <string name="online_search_mediathek_intro">Search the programmes of ARD, ZDF, arte, 3sat, the regional channels, ORF, SRF and more, newest first. Words are looked for in titles and topics. !zdf limits the search to one channel, #tatort to a topic, >60 to programmes longer than 60 minutes (&lt;30: shorter than 30).</string>
+    <string name="online_search_mediathek_intro">Search the programmes of ARD, ZDF, arte, 3sat, the regional channels, ORF, Swiss television and more, newest first. Words are looked for in titles and topics. !zdf limits the search to one channel, #tatort to a topic, >60 to programmes longer than 60 minutes (&lt;30: shorter than 30).</string>
+    <string name="online_not_here">Not available where the player is</string>
+    <string name="online_only_available">Only what is available</string>
+    <string name="online_left_out">Left out: %1$d</string>
+    <plurals name="online_all_elsewhere">
+        <item quantity="one">%1$d programme found. It is not available where the player is.</item>
+        <item quantity="other">%1$d programmes found. None of them is available where the player is.</item>
+    </plurals>
     <string name="online_about">About this programme</string>
     <string name="online_search_list">Search: %1$s</string>
     <string name="online_error_hint">Video sites change now and then. If this keeps happening, see “Troubleshooting” in the help.</string>
@@ -1642,6 +1650,7 @@
     <string name="error_zigbee_timeout">The light or the Zigbee network did not answer in time.</string>
     <string name="error_online_timeout">The site did not answer in time.</string>
     <string name="error_bot_check">YouTube wants proof that the player is not a bot, and plays no videos until then. This usually passes after some hours. See “Troubleshooting” in the help.</string>
+    <string name="error_not_here">This video is not available where the player is. It is offered in other countries only.</string>
     <string name="error_cookies_expired">YouTube no longer accepts the player’s cookie file. It has probably expired and has to be exported again. See “Troubleshooting” in the help.</string>
     <string name="error_part_off">This part of the player is switched off.</string>
     <string name="error_unreachable">The player cannot be reached.</string>

@@ -20,6 +20,7 @@ pub mod metafile;
 pub mod mpv;
 pub mod picture;
 pub mod series;
+pub mod smooth;
 pub mod view;
 pub mod wake;
 
@@ -309,6 +310,12 @@ impl Videos {
         // one for no longer than it has to.
         if matches!(&target, Target::Stream(u) if comes_in_real_time(u)) && !has(&args, "--cache-pause") {
             args.push(NO_CACHE_PAUSE.into());
+        }
+        // An online video whose data came too slowly stops; mpv would go on
+        // with a second of it in reserve, and stop again at once. Better one
+        // longer stop than many short ones.
+        if matches!(target, Target::Online(..)) && !has(&args, "--cache-pause-wait") {
+            args.push("--cache-pause-wait=4".into());
         }
         let sink = if has(&args, "--audio-spdif") { None } else { prmp_audio::hdmi::hdmi_sink(&self.audio_device) };
         let passthrough = passthrough_for(&self.mpv.audio_passthrough, &self.audio_device, sink.as_ref());
@@ -1013,6 +1020,17 @@ mod tests {
             !online.iter().any(|a| a.starts_with("--cache=") || a.starts_with("--demuxer-max-bytes")),
             "{online:?}"
         );
+        // Online videos collect more before they go on after a stop, unless
+        // the configuration says how much.
+        let waits = |v: &Videos, t: Target| {
+            v.spec(t, 0, None).args.iter().filter(|a| a.starts_with("--cache-pause-wait")).cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(waits(&v, Target::Online("https://example.org/v".into())), ["--cache-pause-wait=4"]);
+        assert!(waits(&v, Target::Stream("https://example.org/a.m3u8".into())).is_empty());
+        cfg.mpv.args.push("--cache-pause-wait=10".into());
+        let meta = Arc::new(crate::metadata::MetaStore::open(&d.path().join("metadata")).unwrap());
+        let v = Videos::new(&cfg, meta).unwrap();
+        assert_eq!(waits(&v, Target::Online("https://example.org/v".into())), ["--cache-pause-wait=10"]);
     }
 
     #[test]

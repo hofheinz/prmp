@@ -124,10 +124,12 @@ fn print(list: &[Value]) {
     for (i, v) in list.iter().enumerate() {
         let channel = v["channel"].as_str().map(|c| format!("  ({c})")).unwrap_or_default();
         let kind = if v["kind"] == "playlist" { "  [playlist]" } else { "" };
+        // The broadcaster does not send it to where the player is.
+        let blocked = if v["blocked"] == true { "  [not available here]" } else { "" };
         // A Mediathek programme's broadcast day.
         let aired = v["aired"].as_i64().map(local);
         let aired = aired.map(|d| format!("  {}-{:02}-{:02}", d.year, d.month, d.day)).unwrap_or_default();
-        println!("{:>3}  {:>8}  {}{channel}{aired}{kind}", i + 1, duration(v), s(&v["title"]));
+        println!("{:>3}  {:>8}  {}{channel}{aired}{kind}{blocked}", i + 1, duration(v), s(&v["title"]));
         println!("     {:>8}  {}", "", v["url"].as_str().unwrap_or(""));
     }
 }

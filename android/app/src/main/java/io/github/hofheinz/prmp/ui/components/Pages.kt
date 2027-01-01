@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** The widest a screen's text and rows get; wider windows show them in the middle. */
@@ -46,10 +47,13 @@ fun <T : Enum<T>> TabPages(
 ) {
     val row = @Composable {
         for (t in tabs) {
+            val name = stringResource(label(t))
+            // Two lines for several words; a single one stays whole, and runs into the space beside it if need be.
+            val lines = if (scroll || ' ' !in name) 1 else 2
             Tab(
                 selected = t == selected,
                 onClick = { onSelect(t) },
-                text = { Text(stringResource(label(t)), maxLines = if (scroll) 1 else 2, textAlign = TextAlign.Center) },
+                text = { Text(name, maxLines = lines, softWrap = lines > 1, overflow = TextOverflow.Visible, textAlign = TextAlign.Center) },
             )
         }
     }

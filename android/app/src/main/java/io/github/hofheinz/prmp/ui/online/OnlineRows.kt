@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PublicOff
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -157,12 +158,15 @@ internal fun OnlineRow(
         leadingContent = { Thumbnail(picture) },
         headlineContent = { Text(i.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
-            Text(
-                onlineDetails(i, here),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (here != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
-            )
+            Column {
+                Text(
+                    onlineDetails(i, here),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (here != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                )
+                if (i.blocked) NotHere()
+            }
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -197,6 +201,15 @@ internal fun OnlineRow(
     if (about) AboutDialog(i, picture) { about = false }
 }
 
+/** The note on a programme that the broadcaster does not send to where the player is. */
+@Composable
+private fun NotHere() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(Icons.Filled.PublicOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.online_not_here), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+}
+
 /** A Mediathek programme's title, channel, day, length and description. */
 @Composable
 private fun AboutDialog(i: OnlineItem, picture: String?, onDismiss: () -> Unit) {
@@ -207,6 +220,7 @@ private fun AboutDialog(i: OnlineItem, picture: String?, onDismiss: () -> Unit) 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (picture != null) Thumbnail(picture, width = 280)
                 Text(onlineDetails(i), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (i.blocked) NotHere()
                 i.description?.let { Text(it) }
             }
         },

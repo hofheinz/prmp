@@ -18,6 +18,9 @@
 # before 0.42. With libcurl it would check certificates by default, for
 # FFmpeg's own connections too, and FFmpeg 7.1 knows no list of authorities.
 #
+# FFmpeg carries one patch of prmp's: request_size, FFmpeg 8.1's way to read
+# a file over HTTP in pieces, which mpv uses for YouTube.
+#
 # mpv carries two patches of prmp's (see their headers):
 # --drm-video-colorspace, which tells the TV the video's colour space (HDR)
 # when the video bypasses the GPU (--gpu-hwdec-interop=drmprime-overlay), and
@@ -28,7 +31,7 @@ _ffver=7.1.6
 _rpipatch=ffmpeg-7.1.6-rpi_31.patch
 # RPi-Distro/ffmpeg, branch pios/trixie (Debian 7.1.6-0+deb13u1+rpt1).
 _rpicommit=5acff286bae43cb76e471973fb6ff444d728cb9c
-pkgrel=0
+pkgrel=1
 pkgdesc="mpv with Raspberry Pi hardware video decoding (HEVC) for prmp"
 url="https://github.com/hofheinz/prmp"
 arch="aarch64"
@@ -60,6 +63,7 @@ options="!check"
 source="https://ffmpeg.org/releases/ffmpeg-$_ffver.tar.xz
 	$_rpipatch::https://raw.githubusercontent.com/RPi-Distro/ffmpeg/$_rpicommit/debian/patches/$_rpipatch
 	https://github.com/mpv-player/mpv/archive/v$pkgver/mpv-v$pkgver.tar.gz
+	ffmpeg-http-request-size.patch
 	mpv-drm-video-colorspace.patch
 	mpv-hwdec-threads.patch
 	"
@@ -68,9 +72,10 @@ _ffsrc="$srcdir/ffmpeg-$_ffver"
 _ffinst="$srcdir/ffinst"
 
 prepare() {
-	# Not default_prepare: it would apply the FFmpeg patch to mpv.
+	# Not default_prepare: it would apply FFmpeg's patches to mpv.
 	cd "$_ffsrc"
 	patch -p1 -i "$srcdir/$_rpipatch"
+	patch -p1 -i "$srcdir/ffmpeg-http-request-size.patch"
 	cd "$builddir"
 	patch -p1 -i "$srcdir/mpv-drm-video-colorspace.patch"
 	patch -p1 -i "$srcdir/mpv-hwdec-threads.patch"
@@ -160,8 +165,9 @@ build() {
 		-Drubberband=disabled \
 		. output
 	meson compile -C output
-	# The binary must carry the Raspberry Pi HEVC decoder.
+	# The binary must carry the Raspberry Pi HEVC decoder and the patches.
 	grep -aq hevc_v4l2request output/mpv
+	grep -aq request_size "$_ffinst"/lib/libavformat.a
 	grep -aq drm-video-colorspace output/mpv
 }
 
@@ -177,6 +183,7 @@ sha512sums="
 7f4a8e515fb73c3cba6958d665bbdcb38e9c3a807b936c8bd696b1ade9300afb579f43ea9b207de1ad94861e45d4ed4ccfc84e8d9d6b08b8780f581cebc454db  ffmpeg-7.1.6.tar.xz
 70160f03693b9b134c3e49c138400588cfe5ff33a4f648f5cc614a1393c0b6fd91529259503dccd905e4a10dbfc8f185834ff71a68ea9b9faf1e4b7c79ff94a8  ffmpeg-7.1.6-rpi_31.patch
 2ab6c7aae6e5e6352b67f7fda2cd62abe2ff29b08a4c6840dce5e3566db753cc8e90d5a17810ab7b57f685f4d476ca6820bf53cb387dd182bdb3fa41ed9c551e  mpv-v0.42.0.tar.gz
+14c306d779710c15d50d17c19a4b51bda1fb9ea53d7edba812cd843ce64d1973e20c5416aae9815c25bdb687435d33eb503789b946f8d164a74d6aecf6a02829  ffmpeg-http-request-size.patch
 a8537d7819b84aa9afe6825b3fc9e789554102421f1e8eaeb47bccafc5b449e37c1db59ca718db166b3f42be2e06da138816505ea137d613a6815f95205635b9  mpv-drm-video-colorspace.patch
 7b3b2e18636cd489e224742334372a75c323f1c588fd1707b3c08366ac69668fc33b2882572d67052abd4b81b4c18d9a28739971e2b4aef4117c2a8066e64a4f  mpv-hwdec-threads.patch
 "

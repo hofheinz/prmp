@@ -1,0 +1,146 @@
+Read a file over HTTP in pieces: the option request_size (prmp).
+
+YouTube sends the answer to a request for more than about 10 MiB slowly, so
+yt-dlp names a size for the pieces, and mpv 0.42 (ytdl_hook) passes it on as
+FFmpeg's option request_size. FFmpeg has that since 8.1; 7.1 ignored it, asked
+for a whole video at once, and playback could stop and go for some seconds
+whenever it needed more than came.
+
+After FFmpeg 8.1's libavformat/http.c (without its other changes there), and a
+piece that is refused is asked for again, like a connection that breaks off.
+
+--- a/libavformat/http.c
++++ b/libavformat/http.c
+@@ -76,7 +76,7 @@
+     /* Used if "Transfer-Encoding: chunked" otherwise -1. */
+     uint64_t chunksize;
+     int chunkend;
+-    uint64_t off, end_off, filesize;
++    uint64_t off, end_off, filesize, range_end;
+     char *uri;
+     char *location;
+     HTTPAuthState auth_state;
+@@ -145,6 +145,7 @@
+     unsigned int retry_after;
+     int reconnect_max_retries;
+     int reconnect_delay_total_max;
++    uint64_t request_size;
+     int max_redirects;
+ } HTTPContext;
+ 
+@@ -162,6 +163,7 @@
+     { "user_agent", "override User-Agent header", OFFSET(user_agent), AV_OPT_TYPE_STRING, { .str = DEFAULT_USER_AGENT }, 0, 0, D },
+     { "referer", "override referer header", OFFSET(referer), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, D },
+     { "multiple_requests", "use persistent connections", OFFSET(multiple_requests), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D | E },
++    { "request_size", "size (in bytes) of requests to make", OFFSET(request_size), AV_OPT_TYPE_INT64, { .i64 = 0 }, 0, INT64_MAX, D },
+     { "post_data", "set custom HTTP post data", OFFSET(post_data), AV_OPT_TYPE_BINARY, .flags = D | E },
+     { "mime_type", "export the MIME type", OFFSET(mime_type), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
+     { "http_version", "export the http response version", OFFSET(http_version), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
+@@ -505,6 +507,7 @@
+     return 0;
+ 
+ fail:
++    s->off = off;
+     if (s->hd)
+         ffurl_closep(&s->hd);
+     if (ret < 0)
+@@ -905,11 +908,13 @@
+ static void parse_content_range(URLContext *h, const char *p)
+ {
+     HTTPContext *s = h->priv_data;
+-    const char *slash;
++    const char *slash, *end;
+ 
+     if (!strncmp(p, "bytes ", 6)) {
+         p     += 6;
+         s->off = strtoull(p, NULL, 10);
++        if ((end = strchr(p, '-')) && strlen(end) > 0)
++            s->range_end = strtoull(end + 1, NULL, 10) + 1;
+         if ((slash = strchr(p, '/')) && strlen(slash) > 0)
+             s->filesize_from_content_range = strtoull(slash + 1, NULL, 10);
+     }
+@@ -1669,7 +1674,15 @@
+     // server supports seeking by analysing the reply headers.
+     if (!has_header(s->headers, "\r\nRange: ") && !post && (s->off > 0 || s->end_off || s->seekable != 0)) {
+         av_bprintf(&request, "Range: bytes=%"PRIu64"-", s->off);
+-        if (s->end_off)
++        if (s->request_size && s->seekable != 0) {
++            uint64_t target_off = s->off + s->request_size;
++            if (target_off < s->off) /* overflow */
++                target_off = UINT64_MAX;
++            if (s->end_off)
++                target_off = FFMIN(target_off, s->end_off);
++            if (target_off != UINT64_MAX)
++                av_bprintf(&request, "%"PRId64, target_off - 1);
++        } else if (s->end_off)
+             av_bprintf(&request, "%"PRId64, s->end_off - 1);
+         av_bprintf(&request, "\r\n");
+     }
+@@ -1728,6 +1741,7 @@
+     s->off              = 0;
+     s->icy_data_read    = 0;
+     s->filesize         = UINT64_MAX;
++    s->range_end        = 0;
+     s->willclose        = 0;
+     s->end_chunked_post = 0;
+     s->end_header       = 0;
+@@ -1820,9 +1834,12 @@
+         memcpy(buf, s->buf_ptr, len);
+         s->buf_ptr += len;
+     } else {
+-        uint64_t target_end = s->end_off ? s->end_off : s->filesize;
+-        if ((!s->willclose || s->chunksize == UINT64_MAX) && s->off >= target_end)
++        uint64_t file_end   = s->end_off   ? s->end_off   : s->filesize;
++        uint64_t target_end = s->range_end ? s->range_end : file_end;
++        if ((!s->willclose || s->chunksize == UINT64_MAX) && s->off >= file_end)
+             return AVERROR_EOF;
++        if (s->off == target_end && target_end < file_end)
++            return AVERROR(EAGAIN); /* reached end of content range */
+         len = ffurl_read(s->hd, buf, size);
+         if ((!len || len == AVERROR_EOF) &&
+             (!s->willclose || s->chunksize == UINT64_MAX) && s->off < target_end) {
+@@ -1900,12 +1917,26 @@
+     if (s->compressed)
+         return http_buf_read_compressed(h, buf, size);
+ #endif /* CONFIG_ZLIB */
++
++retry:
+     read_ret = http_buf_read(h, buf, size);
+     while (read_ret < 0) {
+         uint64_t target = h->is_streamed ? 0 : s->off;
+ 
+         if (read_ret == AVERROR_EXIT)
+             break;
++        else if (read_ret == AVERROR(EAGAIN)) {
++            /* ask for the next piece */
++            AVDictionary *options = NULL;
++            uint64_t filesize = s->filesize;
++            if (s->willclose)
++                ffurl_closep(&s->hd);
++            read_ret = http_open_cnx(h, &options);
++            av_dict_free(&options);
++            if (read_ret == 0)
++                goto retry;
++            s->filesize = filesize; /* not that of an error's answer */
++        }
+ 
+         if (h->is_streamed && !s->reconnect_streamed)
+             break;
+@@ -2119,6 +2150,8 @@
+     HTTPContext *s = h->priv_data;
+     URLContext *old_hd = s->hd;
+     uint64_t old_off = s->off;
++    uint64_t old_range_end = s->range_end;
++    uint64_t old_filesize = s->filesize;
+     uint8_t old_buf[BUFFER_SIZE];
+     int old_buf_size, ret;
+     AVDictionary *options = NULL;
+@@ -2175,6 +2208,8 @@
+         s->buf_end = s->buffer + old_buf_size;
+         s->hd      = old_hd;
+         s->off     = old_off;
++        s->range_end = old_range_end;
++        s->filesize  = old_filesize;
+         return ret;
+     }
+     av_dict_free(&options);

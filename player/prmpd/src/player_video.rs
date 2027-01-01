@@ -21,6 +21,17 @@ const CHAPTER_PAUSE: std::time::Duration = std::time::Duration::from_millis(350)
 /// Back from further into a chapter than this: to its start (as mpv does).
 const CHAPTER_BACK_MS: u64 = 5_000;
 
+/// What is known of why an online video did not play, besides mpv's own
+/// words: what yt-dlp said, or that the site refused a video whose own
+/// address this is (a broadcaster's, [`crate::reach`]).
+pub(super) fn online_why(a: &Active, fin: &crate::video::mpv::State) -> Option<OnlineError> {
+    let refused = || {
+        let url = &a.online.as_ref()?.item().url;
+        (fin.forbidden() && crate::online::is_media(url)).then_some(OnlineError::NotHere)
+    };
+    fin.ytdl_error.clone().or_else(refused)
+}
+
 /// What to change of the video on the TV.
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -204,7 +215,7 @@ impl Player {
             // the display was still busy after the one before. Once more.
             let at_once = fin.error.is_none() && fin.end.as_deref().is_none_or(|e| e == "error");
             // The site refused an online video: once more, with new addresses.
-            let refused = a.online.is_some() && fin.refused();
+            let refused = a.online.is_some() && fin.refused() && online_why(&a, &fin) != Some(OnlineError::NotHere);
             if !fin.started && !stopped(&a) && !fin.gave_up && a.channel.is_none() && !retried && (at_once || refused) {
                 retried = true;
                 tracing::info!(
@@ -340,7 +351,8 @@ impl Player {
     /// The same for an online video, with a code of its own where the app
     /// has better words.
     pub(super) fn online_error(&self, name: &str, why: &OnlineError) {
-        let code = if why.for_all() { why.code() } else { "video_error" };
+        let own = why.for_all() || *why == OnlineError::NotHere;
+        let code = if own { why.code() } else { "video_error" };
         self.emit(json!({"type": "error", "code": code, "message": format!("{name}: {why}")}));
     }
 
@@ -352,8 +364,8 @@ impl Player {
         if !fin.started && !a.stopping.load(Ordering::SeqCst) {
             let msg = fin.not_played();
             tracing::warn!("{}: {msg}", a.video.path);
-            match &fin.ytdl_error {
-                Some(e) => self.online_error(&a.video.title, e),
+            match online_why(a, fin) {
+                Some(e) => self.online_error(&a.video.title, &e),
                 None => self.video_error(&a.video.title, &msg),
             }
         }

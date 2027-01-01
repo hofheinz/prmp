@@ -10,10 +10,16 @@
 //! (the ARD Mediathek's API, else the page's `og:image`), downloaded,
 //! and kept in memory for a while.
 //!
+//! Swiss television is asked as well (`srg.rs`), and each video found is
+//! tried for whether the broadcaster sends it to where the player is
+//! (`reach.rs`).
+//!
 //! Plain blocking HTTPS (ureq); callers run it with `spawn_blocking`.
 
 use crate::net::{Answer, Ask, Net};
-use crate::online::{Item, Kind, MAX_QUERY};
+use crate::online::{Item, Kind, MAX_QUERY, is_media};
+use crate::reach::{Reach, Verdict};
+use crate::srg::Srg;
 use crate::util::web_url;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -34,7 +40,9 @@ const PICTURE_BYTES_KEPT: usize = 40 << 20;
 const NO_PICTURE_FOR: Duration = Duration::from_secs(3600);
 /// Words in titles of versions most people do not look for: shown only
 /// when the search asks for them.
-const VERSIONS: [&str; 4] = ["audiodeskription", "gebärdensprache", "hörfassung", "klare sprache"];
+pub const VERSIONS: [&str; 4] = ["audiodeskription", "gebärdensprache", "hörfassung", "klare sprache"];
+/// A search waits this long for what the videos' servers say of them.
+const TRIED_WITHIN: Duration = Duration::from_secs(2);
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediathekError {
@@ -120,7 +128,7 @@ impl Query {
     }
 
     /// Whether the search names one of [`VERSIONS`] (then they stay).
-    fn wants_versions(&self) -> bool {
+    pub fn wants_versions(&self) -> bool {
         let all = [&self.words, &self.title, &self.topic, &self.description];
         all.iter().flat_map(|w| w.iter()).any(|w| {
             let w = w.to_lowercase();
@@ -173,13 +181,11 @@ pub fn parse_results(v: &Value, q: &Query, n: usize) -> Result<Vec<Item>, Mediat
             id: s("id").map(str::to_string),
             channel,
             duration_ms: r.get("duration").and_then(Value::as_u64).filter(|d| *d > 0).map(|d| d * 1000),
-            thumbnail: None,
             kind: Kind::Video,
-            live: false,
-            resume_ms: None,
             aired: r.get("timestamp").and_then(Value::as_i64).filter(|t| *t > 0),
             description: s("description").map(str::to_string),
             page: s("url_website").map(str::to_string),
+            ..Item::default()
         };
         if let Some(i) = item.clean() {
             out.push(i);
@@ -189,6 +195,21 @@ pub fn parse_results(v: &Value, q: &Query, n: usize) -> Result<Vec<Item>, Mediat
         }
     }
     Ok(out)
+}
+
+/// The index's videos with Swiss television's, newest first. A programme
+/// in both is the index's: mpv plays its address without yt-dlp.
+fn merged(index: Vec<Item>, mut swiss: Vec<Item>, n: usize) -> Vec<Item> {
+    swiss.retain(|s| {
+        !index.iter().any(|i| i.page.as_deref().zip(s.id.as_deref()).is_some_and(|(p, id)| p.contains(id)))
+    });
+    let newest = |v: &mut Vec<Item>| v.sort_by_key(|i| std::cmp::Reverse(i.aired));
+    newest(&mut swiss);
+    swiss.truncate(n);
+    let mut all = index;
+    all.append(&mut swiss);
+    newest(&mut all);
+    all
 }
 
 /// The picture of a programme page: on the ARD Mediathek its API's first
@@ -296,18 +317,21 @@ struct Kept {
 pub struct Mediathek {
     net: Net,
     api: String,
+    srg: Option<Srg>,
+    reach: Reach,
     kept: Mutex<Kept>,
 }
 
 impl Mediathek {
-    pub fn new() -> Mediathek {
-        Mediathek::with_api(API)
+    /// With Swiss television's `units` (`[online_video] mediathek_srg`).
+    pub fn new(units: &[String]) -> Mediathek {
+        Mediathek::with_apis(API, Srg::new(units))
     }
 
-    pub fn with_api(api: &str) -> Mediathek {
+    pub fn with_apis(api: &str, srg: Option<Srg>) -> Mediathek {
         // Switched on with the online videos, not with the downloads.
         let net = Net::new(&crate::config::DownloadsConfig::default());
-        Mediathek { net, api: api.to_string(), kept: Mutex::default() }
+        Mediathek { net, api: api.to_string(), srg, reach: Reach::new(), kept: Mutex::default() }
     }
 
     fn ask(&self, url: &str, what: &str, ask: Ask) -> Result<Answer, MediathekError> {
@@ -319,9 +343,51 @@ impl Mediathek {
         Ok(a)
     }
 
-    /// Up to `n` videos for `text`, newest first.
+    /// Videos for `text`, newest first: up to `n` from MediathekViewWeb,
+    /// and up to `n` from Swiss television, which the others' would else
+    /// crowd out.
     pub fn search(&self, text: &str, n: usize) -> Result<Vec<Item>, MediathekError> {
         let q = Query::parse(text)?;
+        let (index, swiss) = std::thread::scope(|s| {
+            let swiss = self.srg.as_ref().map(|srg| s.spawn(|| srg.search(&q, n)));
+            let index = self.search_index(&q, n).map(|items| self.tried(items));
+            (index, swiss.and_then(|h| h.join().ok()))
+        });
+        match (index, swiss) {
+            (Ok(index), Some(Ok(swiss))) => Ok(merged(index, swiss, n)),
+            (Ok(items), None) => Ok(items),
+            (Ok(items), Some(Err(e))) => {
+                tracing::info!("{e}");
+                Ok(items)
+            }
+            (Err(e), Some(Ok(swiss))) if !swiss.is_empty() => {
+                tracing::info!("{e}");
+                Ok(merged(vec![], swiss, n))
+            }
+            (Err(e), _) => Err(e),
+        }
+    }
+
+    /// `items` marked as the broadcasters' servers answer the player
+    /// ([`Item::blocked`]), without those that are gone.
+    pub fn tried(&self, items: Vec<Item>) -> Vec<Item> {
+        // A page, which yt-dlp reads, says nothing of its video.
+        let urls: Vec<&str> = items.iter().map(|i| if is_media(&i.url) { i.url.as_str() } else { "" }).collect();
+        let said = self.reach.of(&urls, TRIED_WITHIN);
+        items
+            .into_iter()
+            .zip(said)
+            .filter(|(_, v)| *v != Some(Verdict::Gone))
+            .map(|(i, v)| Item { blocked: v == Some(Verdict::NotHere), ..i })
+            .collect()
+    }
+
+    /// What the server of the video at `url` says of it.
+    pub fn reach(&self, url: &str) -> Option<Verdict> {
+        self.reach.of(&[url], TRIED_WITHIN)[0]
+    }
+
+    fn search_index(&self, q: &Query, n: usize) -> Result<Vec<Item>, MediathekError> {
         // More than asked: some are other versions or the same video.
         let size = (n * 2).clamp(10, 100) as u32;
         // MediathekViewWeb takes the JSON as text/plain.
@@ -330,7 +396,7 @@ impl Mediathek {
         let body = self.ask(&self.api, "the Mediathek search", ask)?.body;
         let v: Value = serde_json::from_slice(&body)
             .map_err(|e| MediathekError::Failed(format!("the Mediathek search answered no JSON: {e}")))?;
-        parse_results(&v, &q, n).map_err(|e| match e {
+        parse_results(&v, q, n).map_err(|e| match e {
             MediathekError::Failed(m) => MediathekError::Failed(format!("the Mediathek search failed: {m}")),
             other => other,
         })
@@ -460,6 +526,26 @@ mod tests {
     }
 
     #[test]
+    fn swiss_television_beside_the_index() {
+        let i = |id: &str, page: Option<&str>, aired: i64| Item {
+            id: Some(id.into()),
+            page: page.map(String::from),
+            aired: Some(aired),
+            ..Item::default()
+        };
+        let index = vec![
+            i("a", Some("https://www.zdf.de/a"), 50),
+            i("b", Some("https://www.srf.ch/play/tv/x/video/y?urn=urn:srf:video:7"), 40),
+            i("c", None, 30),
+        ];
+        let swiss =
+            vec![i("urn:srf:video:7", None, 40), i("urn:rts:video:1", None, 10), i("urn:srf:video:8", None, 45)];
+        let ids = |n| merged(index.clone(), swiss.clone(), n).into_iter().map(|i| i.id.unwrap()).collect::<Vec<_>>();
+        assert_eq!(ids(5), ["a", "urn:srf:video:8", "b", "c", "urn:rts:video:1"]);
+        assert_eq!(ids(1), ["a", "urn:srf:video:8", "b", "c"]);
+    }
+
+    #[test]
     fn pictures() {
         assert_eq!(
             picture_source("https://www.ardmediathek.de/video/krimi/die-stille-see/das-erste/Y3JpZDovL2V4YW1wbGU"),
@@ -508,12 +594,15 @@ mod live {
     #[test]
     #[ignore]
     fn live_mediathek() {
-        let m = Mediathek::new();
+        let m = Mediathek::new(&crate::srg::UNITS.map(String::from));
         for q in ["tagesschau", "!zdf heute journal", "#tatort >80"] {
             let items = m.search(q, 5).unwrap();
             assert!(!items.is_empty(), "{q}");
             for i in &items {
-                println!("{q}: {} | {:?} | {:?} | {}", i.title, i.channel, i.duration_ms, i.url);
+                println!(
+                    "{q}: {} | {:?} | {:?} | blocked {} | {}",
+                    i.title, i.channel, i.duration_ms, i.blocked, i.url
+                );
                 if let Some(p) = i.page.as_deref().filter(|p| p.contains("ardmediathek.de") || p.contains("zdf.de")) {
                     match m.picture(p) {
                         Ok(Some(pic)) => println!("  picture {} {} bytes", pic.mime, pic.bytes.len()),

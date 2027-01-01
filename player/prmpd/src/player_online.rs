@@ -287,7 +287,10 @@ impl Player {
             *skips += 1;
             let msg = fin.not_played();
             tracing::warn!("online: {}: {msg}; next video", short_url(&o.item().url));
-            self.video_error(&a.video.title, &msg);
+            match super::video_ctl::online_why(a, fin) {
+                Some(e) => self.online_error(&a.video.title, &e),
+                None => self.video_error(&a.video.title, &msg),
+            }
         } else {
             *skips = 0;
         }

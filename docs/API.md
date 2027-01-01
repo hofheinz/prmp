@@ -105,6 +105,7 @@ below. Apps branch on `error`; `message` is English and may change.
 | `internal` | 500 | A fault in the player (see its log) |
 | `download_failed`, `online_error`, `dvb_failed`, `zigbee_error` | 502 | The site, yt-dlp, the FRITZ!Box (SAT>IP server) or the Zigbee network failed |
 | `bot_check`, `cookies_expired` | 502 | YouTube wants a sign-in before it plays any video: the player has no cookie file (`[online_video] cookies`), or the sign-in in it does not count (any more) |
+| `not_here` | 502 | An online video that its site does not send to where the player is |
 | `cec_error`, `video_error`, `radio_error`, `web_error`, `online_unavailable`, `downloads_off`, `zigbee_unreachable` | 503 | CEC, mpv, the radio stream, the browser or yt-dlp failed; `[downloads] enabled = false`; the Zigbee network is not reachable |
 | `online_timeout`, `zigbee_timeout` | 504 | yt-dlp or the Zigbee network did not answer in time |
 
@@ -213,7 +214,7 @@ changes. Largest message accepted: 64 KiB.
 | `lights` | — | Light setup or state changed (fetch `GET /lights`) |
 | `zigbee` | `event`: `changed`, `joined`, `interview`, `left`, `action`, `permit_join`, with `name`, `ieee`, `status`, `supported`, `action`, `group`, `seconds` as they apply | The Zigbee network |
 | `lights_problem` | `target`, `what` | A frame not delivered (only while the lights' debug mode is on) |
-| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `bot_check` and `cookies_expired` (see [Errors](#errors)), `radio_error`, `photo_error` (none of a slideshow's photos can be read), `tv_no_signal` (with `channel`: no picture after 10 s; the player then opens it again by itself) or `web_ended` | Something failed while playing |
+| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `not_here`, `bot_check` and `cookies_expired` (see [Errors](#errors)), `radio_error`, `photo_error` (none of a slideshow's photos can be read), `tv_no_signal` (with `channel`: no picture after 10 s; the player then opens it again by itself) or `web_ended` | Something failed while playing |
 | `notice` | `code` (`tv_standby`, `tv_input`), `action` (`stopped`, `paused`, `rewaking`, `rewake_failed`) | The TV went off or to another input, and what the player did |
 
 ## Pairing and devices
@@ -420,7 +421,7 @@ Need `[live_tv] enabled` (else 404 `no_tv`).
 | `GET /tv/guide/images/{id}` | `id`: a programme's `small_image` | JPEG, at most 640 pixels wide and high. At once if it is ready, else after the player fetched the picture. 404 `not_found`: not in the guide, no picture at its address, or `small_images` off; 502 `download_failed`. Show the picture at `image` then |
 | `DELETE /tv/guide` **admin** | — | `{"ok": true}`. Event `tv` |
 | `GET /tv/guide/channels` **admin** | — | The guide's channels `{channels: [{id, names, paired}], fetched, source}`; `paired`: the IDs of the player's channels it is used for |
-| `GET /tv/guide/mediathek` | `id` (a programme's `mediathek.id`) | The programme's video as an online video item, for `POST /online/play`. 404 `not_found` (no longer there), 404 `no_online_video`, 502 `download_failed`, 503 `downloads_off` |
+| `GET /tv/guide/mediathek` | `id` (a programme's `mediathek.id`) | The programme's video as an online video item, for `POST /online/play`. 404 `not_found` (no longer there), 404 `no_online_video`, 502 `download_failed` or `not_here` (not available where the player is), 503 `downloads_off` |
 | `GET /tv/guide/source` | — | `{url, auto, every_hours, ard, dvb, dvb_waiting, small_images, small_images_channels, images_left, downloads, running, stage, fetched, source, last, next}`. `stage` while `running`: `download`, then `signal` (reading the cable signal, for minutes; the rest of the guide is stored by then, event `tv`); else null. `ard`: details from the ARD programme guide; `dvb`: from the cable signal; `dvb_waiting`: so many channels are still to be read from it, once the box is free (`stage` is `signal` again then). `small_images` (off by default): the player fetches the pictures of the visible channels for the next two days ahead of time and keeps small copies; `small_images_channels` (default 30): only of the first so many channels in the list, 0: of all. The other channels' pictures are fetched when an app asks for them; `images_left`: so many are still to be fetched (event `tv_guide` from time to time meanwhile). `last` (the last attempt, or null): `{at, url, ok, error?, channels, programmes, guide_channels, failures, ard_channels, ard_error?, dvb_channels, dvb_error?, dvb_left?}` (`dvb_left`: the IDs of the channels still to be read); `ok` false with `ard_channels` above 0: the address failed, and the ARD guide went on top of the stored guide |
 | `PUT /tv/guide/source` **admin** | Any of `url` (null or "": none), `auto`, `every_hours`, `ard`, `dvb`, `small_images`, `small_images_channels` | As GET. Event `tv_guide`, and `tv` when `small_images` changed |
 | `POST /tv/guide/update` **admin** | — | As GET; the update runs in the background. 409 `no_source`, 409 `busy`, 503 `downloads_off`. Events `tv_guide`, `tv` |
@@ -663,14 +664,16 @@ the others get 404 `no_route`, an old or wrong key 401:
 
 Need `[online_video] enabled` (else 404 `no_online_video`). An item is
 `{url, title, id?, channel?, duration_ms?, thumbnail?, kind: "video" |
-"playlist", live?, resume_ms?, aired?, description?, page?}`; the last three
-only for Mediathek programmes: when it was broadcast (Unix seconds), what
-it is about, and its page. yt-dlp failures: 503 `online_unavailable`, 504
-`online_timeout`, 502 `online_error`, `bot_check` or `cookies_expired`.
+"playlist", live?, resume_ms?, aired?, description?, page?, blocked?}`; the
+last four only for Mediathek programmes: when it was broadcast (Unix
+seconds), what it is about, its page, and `true` if the broadcaster does not
+send it to where the player is (only in search results). yt-dlp failures: 503
+`online_unavailable`, 504 `online_timeout`, 502 `online_error`, `not_here`,
+`bot_check` or `cookies_expired`.
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /online/search` | `q`, `limit` (1–50), `kind` (`video`, `playlist`; YouTube only), `source` (`youtube`, the default, or `mediathek`: the broadcasters' Mediatheken) | `{query, kind, source, results}`; 404 `no_mediathek` with that search switched off, 502 `online_error` |
+| `GET /online/search` | `q`, `limit` (1–50), `kind` (`video`, `playlist`; YouTube only), `source` (`youtube`, the default, or `mediathek`: the broadcasters' Mediatheken, newest first, with up to `limit` programmes from Swiss television besides) | `{query, kind, source, results}`; 404 `no_mediathek` with that search switched off, 502 `online_error` |
 | `GET /online/picture` | `page` (a Mediathek programme's `page`) | Its picture; 404 if there is none or it did not load |
 | `GET /online/resolve` | `url` | `{item, entries, start}` |
 | `POST /online/play` | One of `item`, `url`, `playlist` (ID), `entries` (with `index`, `name`, `is_playlist`: an online playlist's videos, which follow each other with autoplay; otherwise each video stops at its end); `resume`, `force` | Status |

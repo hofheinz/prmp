@@ -21,12 +21,15 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
@@ -119,11 +122,11 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
         radio != null -> NowFrame("radio", onCustomize, slideshow = slideshow) { RadioNowPlaying(s, radio, rows) }
         web != null -> NowFrame("web", onCustomize, slideshow = slideshow) { WebNowPlaying(s, web, rows) }
         // Photos on the TV, and nothing to hear.
-        slideshow != null && s.current?.track == null -> NowFrame("photos", onCustomize) { SlideshowNow(slideshow) }
+        slideshow != null && s.track == null -> NowFrame("photos", onCustomize) { SlideshowNow(slideshow) }
         // The queue is a tab of Music; the button opens it from here.
         else -> NowFrame("now-playing", onCustomize, onQueue.takeIf { s.has(Part.MUSIC) }, slideshow) {
-            val track = s.current?.track
-            if (track == null) NothingPlays(R.string.now_nothing) { TvButtons(s, rows) } else MusicNowPlaying(s, track, position, prefs.now, onOpenAlbum)
+            val track = s.track
+            if (track == null) NothingPlays(R.string.now_nothing) { GoOn(s); TvButtons(s, rows) } else MusicNowPlaying(s, track, position, prefs.now, onOpenAlbum)
         }
     }
 }
@@ -158,6 +161,29 @@ private fun NothingPlays(text: Int, below: @Composable () -> Unit = {}) {
     ) {
         Text(stringResource(text), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         below()
+    }
+}
+
+/** After a stop, the queue can go on with the track it was stopped at. */
+@Composable
+private fun GoOn(s: PlayerStatus) {
+    val repo = LocalContext.current.app.repository
+    val track = s.current?.track ?: return
+    val busy by repo.playBusy.collectAsStateWithLifecycle()
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        FilledTonalButton(onClick = repo::togglePlay, enabled = !busy) {
+            Icon(Icons.Filled.PlayArrow, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.now_play_queue))
+        }
+        Text(
+            listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -262,7 +288,7 @@ private fun Transport(s: PlayerStatus, position: LongState, rows: List<List<NowB
     val duration = s.durationMs ?: s.current?.track?.durationMs ?: 0L
     val seek = rememberSeek(s.current?.itemId, { position.longValue }, duration) { ms -> repo.command { seek(ms) } }
 
-    SeekBar(seek, enabled = s.state != PlayState.STOPPED)
+    SeekBar(seek, enabled = true)
     Spacer(Modifier.height(8.dp))
     val vol = s.volume
     val info by repo.info.collectAsStateWithLifecycle()
@@ -317,7 +343,7 @@ private fun Transport(s: PlayerStatus, position: LongState, rows: List<List<NowB
                     )
                 }
             }
-            NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } }, enabled = s.state != PlayState.STOPPED)
+            NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } })
             NowButton.FAVORITE -> if (favs != null) {
                 val fav = favs.holds(FavKind.TRACK, track.favoriteKey)
                 HeartTransport(fav, z) { repo.toggleFavorite(track) }

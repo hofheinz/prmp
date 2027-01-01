@@ -94,6 +94,10 @@ pub struct Item {
     /// there, see `mediathek.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
+    /// The broadcaster does not send it to where the player is (Mediathek
+    /// programmes just found; filled in by the player, see `reach.rs`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blocked: bool,
 }
 
 impl Item {
@@ -112,6 +116,7 @@ impl Item {
         self.channel = clip_opt(self.channel.as_deref(), 200);
         self.thumbnail = self.thumbnail.filter(|t| web_url(t));
         self.resume_ms = None;
+        self.blocked = false;
         self.description = clip_opt(self.description.as_deref(), 2000);
         self.page = self.page.filter(|p| web_url(p));
         Some(self)
@@ -139,11 +144,19 @@ pub enum OnlineError {
          it has probably expired. Export the file again (see INSTALL.md)"
     )]
     CookiesExpired,
+    /// Sent only to other countries than the player's.
+    #[error("it is not available where the player is")]
+    NotHere,
     #[error("{0}")]
     Failed(String),
     #[error("{0}")]
     Bad(String),
 }
+
+/// What yt-dlp says, in lower case, of a video that is not for the
+/// player's country.
+const NOT_HERE: [&str; 5] =
+    ["in your country", "from your location", "geo restriction", "geo-restrict", "only available in switzerland"];
 
 impl OnlineError {
     /// The code for the apps (docs/API.md, "Errors").
@@ -153,6 +166,7 @@ impl OnlineError {
             OnlineError::Timeout => "online_timeout",
             OnlineError::BotCheck => "bot_check",
             OnlineError::CookiesExpired => "cookies_expired",
+            OnlineError::NotHere => "not_here",
             OnlineError::Failed(_) => "online_error",
             OnlineError::Bad(_) => "bad_request",
         }
@@ -167,13 +181,22 @@ impl OnlineError {
     /// From yt-dlp's `ERROR:` line (without that word).
     pub fn said(line: &str) -> Self {
         // Not by "sign in to confirm", which also asks for one's age.
-        if line.to_ascii_lowercase().contains("not a bot") {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("not a bot") {
             return OnlineError::BotCheck;
+        }
+        if NOT_HERE.iter().any(|n| lower.contains(n)) {
+            return OnlineError::NotHere;
         }
         // yt-dlp's advice on its own options helps nobody here.
         let line = clip(line.split(" Use --cookies").next().unwrap_or(line), 300);
         OnlineError::Failed(if line.is_empty() { "yt-dlp failed".into() } else { line })
     }
+}
+
+/// yt-dlp tells of an answer that means "not for you".
+fn refused(why: &str) -> bool {
+    ["HTTP Error 403", "HTTP Error 451"].iter().any(|e| why.contains(e))
 }
 
 /// The common yt-dlp arguments: JSON of everything at once, playlists
@@ -681,7 +704,11 @@ impl YtDlp {
     }
 
     pub async fn resolve(&self, url: &str) -> Result<Resolved, OnlineError> {
-        let v = self.run(resolve_args(&self.cache_dir, url)?, RESOLVE_TIMEOUT).await?.json;
+        let v = match self.run(resolve_args(&self.cache_dir, url)?, RESOLVE_TIMEOUT).await {
+            // A video file itself that its server refuses.
+            Err(OnlineError::Failed(why)) if is_media(url) && refused(&why) => return Err(OnlineError::NotHere),
+            answer => answer?.json,
+        };
         parse_resolved(&v, url).ok_or_else(|| OnlineError::Failed("yt-dlp found nothing to play there".into()))
     }
 
@@ -1157,7 +1184,7 @@ impl Online {
             cfg: cfg.clone(),
             ytdlp: YtDlp::new(&cfg.yt_dlp, cache, Cookies::new(&cfg.cookies)),
             store: OnlineStore::open(&state_dir.join("online.db"))?,
-            mediathek: cfg.mediathek.then(|| std::sync::Arc::new(crate::mediathek::Mediathek::new())),
+            mediathek: cfg.mediathek.then(|| std::sync::Arc::new(crate::mediathek::Mediathek::new(&cfg.mediathek_srg))),
         })
     }
 
@@ -1422,6 +1449,15 @@ mod tests {
         let said = "[youtube] x: Sign in to confirm your age. This video may be inappropriate for some users.";
         assert_eq!(OnlineError::said(age), OnlineError::Failed(said.into()));
         assert!(wants_sign_in(age) && !OnlineError::said(age).for_all());
+        for elsewhere in [
+            "[youtube] x: Video unavailable. The uploader has not made this video available in your country",
+            "[zdf] x: This video is not available from your location due to geo restriction",
+            "[srgssr] x: For legal reasons, this video is only available in Switzerland.",
+        ] {
+            assert_eq!(OnlineError::said(elsewhere), OnlineError::NotHere);
+        }
+        assert!(refused("[generic] a: Unable to download webpage: HTTP Error 403: Forbidden (caused by …)"));
+        assert!(!refused("[generic] a: Unable to download webpage: HTTP Error 404: Not Found"));
         assert!(!wants_sign_in("[youtube] x: Video unavailable"));
         assert!(wants_sign_in("[youtube:tab] PL1: YouTube said: The playlist does not exist."));
     }
@@ -1693,7 +1729,10 @@ mod tests {
             o.mpv_args("https://www.youtube.com/watch?v=x"),
             [
                 "--ytdl=yes",
-                "--ytdl-format=bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]/bestvideo[height<=?1080]+bestaudio/best[height<=?1080]",
+                &format!(
+                    "--ytdl-format={}/bestvideo[height<=?1080]+bestaudio/best[height<=?1080]",
+                    crate::config::ONLINE_VIDEO_FORMAT
+                ),
                 "--ytdl-raw-options=no-playlist=",
                 "--script-opts=ytdl_hook-ytdl_path=yt-dlp,ytdl_hook-try_ytdl_first=yes,ytdl_hook-all_formats=no",
             ]

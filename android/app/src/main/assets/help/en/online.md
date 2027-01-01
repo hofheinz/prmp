@@ -8,15 +8,17 @@ The Online videos tab. The player plays videos from YouTube and many other sites
 On the **Search** tab, type in the search field and press the search key on the keyboard. The results show the picture, title, channel and length. Tap a video to play it. The menu (⋮) next to a video, or a long press, adds it to a playlist or to the favourites.
 
 ## Mediatheken
-Below the search field, **Mediatheken** searches the programmes of the public broadcasters: ARD with its regional channels, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF and more. The player asks the index of MediathekViewWeb (mediathekviewweb.de), which lists what the broadcasters offer, newest first. The programmes then play straight from the broadcasters, often in 1080p. The results show the channel, the programme (such as Tatort), the day it was broadcast and the length. **About this programme** in a programme's menu shows its description.
+Below the search field, **Mediatheken** searches the programmes of the public broadcasters: ARD with its regional channels, ZDF, arte, 3sat, KiKA, phoenix, ORF, Swiss television (Play SRF, RTS, RSI, RTR) and more. The player asks the index of MediathekViewWeb (mediathekviewweb.de), which lists what the broadcasters offer, and Swiss television itself. The newest programmes come first. The programmes then play straight from the broadcasters, often in 1080p. The results show the channel, the programme (such as Tatort), the day it was broadcast and the length. **About this programme** in a programme's menu shows its description.
 
 Words are looked for in titles and topics. Some signs narrow the search:
-- **!ard**, **!zdf**, **!arte**: one channel only.
+- **!ard**, **!zdf**, **!arte**, **!srf**: one channel only.
 - **#tatort**: the topic (the programme's series).
 - **+word**: the title; ***word**: the description.
 - **>60**: longer than 60 minutes; **<30**: shorter than 30.
 
-For example, **#tatort !ard >80** lists the latest Tatort episodes of the ARD. Versions with audio description or sign language are left out unless you search for them (**audiodeskription**, **gebärdensprache**). Some programmes may be watched only in Germany (or Austria, Switzerland). The search can be switched off on the player (**[online_video] mediathek = false**).
+For example, **#tatort !ard >80** lists the latest Tatort episodes of the ARD. Versions with audio description or sign language are left out unless you search for them (**audiodeskription**, **gebärdensprache**). The search can be switched off on the player (**[online_video] mediathek = false**).
+
+Broadcasters send many programmes only to their own country. What counts is where the player is, not this device. The player finds out for each result and leaves out what it cannot play there. The number of these programmes is above the results. Switch off **Only what is available** to see them as well, marked **Not available where the player is**. The app remembers your choice.
 
 ## YouTube playlists
 Below the search field, switch from **Videos** to **Playlists** to search the playlists that channels publish on YouTube. To find a channel's playlists, put the channel's name in the search. Tap a playlist to play all its videos.
@@ -48,4 +50,4 @@ After a pause, the stream continues where you stopped it, some way behind live. 
 While a list plays, the skip buttons in [Now playing](now-playing) go to the next or previous video. Only a **playlist** (your own, or one from YouTube or another site) goes on to its next video by itself; search results, favourites and history stop after each video. To stop that for playlists too, turn off **Autoplay** in Now playing or in Settings → TV & video.
 
 ## When videos no longer play
-Sites like YouTube change often, and the player has to keep up. If searching or playing suddenly fails, see “Online videos no longer play” under [Troubleshooting](troubleshooting). Videos that need signing in or are age-restricted play only with the cookies of a signed-in browser (**[online_video] cookies** in the player's configuration). Region-locked videos do not play.
+Sites like YouTube change often, and the player has to keep up. If searching or playing suddenly fails, see “Online videos no longer play” under [Troubleshooting](troubleshooting). Videos that need signing in or are age-restricted play only with the cookies of a signed-in browser (**[online_video] cookies** in the player's configuration). Videos that a site does not send to the country where the player is do not play.
